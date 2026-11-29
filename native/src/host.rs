@@ -36,7 +36,7 @@ use webview2_com::{
         COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED,
         COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED, COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED,
         COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN,
-        COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT,
+        COREWEBVIEW2_NAVIGATION_KIND_BACK_OR_FORWARD, COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT,
     },
     NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, SourceChangedEventHandler,
 };
@@ -2210,7 +2210,7 @@ impl App {
                 wry::Theme::Light
             })
             .with_navigation_handler(move |url| {
-                model::is_web(&url) || url == "about:blank"
+                model::is_web(&url) || url == "about:blank" || model::is_local_file(&url)
                     || extension_id.as_deref().is_some_and(|id| {
                         url::Url::parse(&url).is_ok_and(|url| model::extension_id(&url) == Some(id))
                     })
@@ -2284,6 +2284,7 @@ impl App {
             sleep_failed_at: Cell::new(None),
         };
         page.restore_zoom(tab.zoom.unwrap_or_else(|| self.site_zoom_for(&tab.url)));
+        page.navigation.host_navigation.set(model::is_local_file(&tab.url));
         page.view.load_url(&tab.url)?;
         Ok(page)
     }
@@ -6649,17 +6650,42 @@ fn register_page_events(
     }
     let p = proxy.clone();
     let source_id = id.clone();
+    let local_navigation = Cell::new(None);
     let starting = NavigationStartingEventHandler::create(Box::new(move |_, args| {
         if let Some(args) = args {
             unsafe {
-                if navigation.host_navigation.replace(false) || !navigation.bookmarked.get() {
+                let host_navigation = navigation.host_navigation.replace(false);
+                let mut value = PWSTR::null();
+                args.Uri(&mut value)?;
+                let url = take_pwstr(value);
+                let mut kind = COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT;
+                if let Ok(args) = args.cast::<ICoreWebView2NavigationStartingEventArgs3>() {
+                    let _ = args.NavigationKind(&mut kind);
+                }
+                // A file may be opened by the address bar, by tab history, or
+                // from another local page. Web pages cannot initiate file loads.
+                if model::is_local_file(&url) {
+                    let mut id = 0;
+                    args.NavigationId(&mut id)?;
+                    let mut redirected = BOOL::default();
+                    args.IsRedirected(&mut redirected)?;
+                    let allowed = if redirected.as_bool() {
+                        // WebView2 adds a trailing slash to directory URLs.
+                        local_navigation.get() == Some(id)
+                    } else {
+                        host_navigation || kind == COREWEBVIEW2_NAVIGATION_KIND_BACK_OR_FORWARD
+                            || model::is_local_file(&navigation.current.borrow())
+                    };
+                    if allowed {
+                        local_navigation.set(Some(id));
+                    } else {
+                        args.SetCancel(true)?;
+                    }
                     return Ok(());
                 }
-                let mut kind = COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT;
-                if args
-                    .cast::<ICoreWebView2NavigationStartingEventArgs3>()
-                    .is_ok_and(|a| a.NavigationKind(&mut kind).is_ok())
-                    && kind != COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT
+                local_navigation.set(None);
+                if host_navigation || !navigation.bookmarked.get()
+                    || kind != COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT
                 {
                     return Ok(());
                 }
@@ -6667,9 +6693,6 @@ fn register_page_events(
                 let mut redirected = BOOL::default();
                 args.IsUserInitiated(&mut user)?;
                 args.IsRedirected(&mut redirected)?;
-                let mut value = PWSTR::null();
-                args.Uri(&mut value)?;
-                let url = take_pwstr(value);
                 if user.as_bool()
                     && !redirected.as_bool()
                     && crate::bookmarks::leaves_site(&navigation.current.borrow(), &url)

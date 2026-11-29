@@ -43,6 +43,17 @@ describe("command addresses and site search", () => {
 });
 
 describe("command ranking", () => {
+  it("opens local paths without ranking or requesting searches", () => {
+    const input = { ...blank, suggestions: ["unrelated suggestion"] };
+    for (const path of ["C:\\My Docs\\index.html", "C:/My Docs/index.html", "file:///C:/My%20Docs/index.html"]) {
+      expect(rankCommands(path, input).map((item) => item.kind)).toEqual([{ type: "open", url: "file:///C:/My%20Docs/index.html" }]);
+      expect(suggestionQuery(path)).toBeUndefined();
+    }
+    for (const path of ["C:", "C:page.html", '"C:\\My Docs', "./index.html", "file://server/share/index.html"]) {
+      expect(suggestionQuery(path)).toBeUndefined();
+    }
+    expect(rankCommands("./index.html", input).map((item) => item.kind)).toEqual([{ type: "note" }]);
+  });
   it("puts a named command ahead of search and a keyword match behind it", () => {
     const named = rankCommands("settings", blank);
     expect(named[0]).toMatchObject({ title: "Settings", action: "Run" });

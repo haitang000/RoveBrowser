@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { address } from "../src/lib/address";
+import { address, tabAddress } from "../src/lib/address";
 import { initialState, reduce } from "../src/lib/preview";
 describe("address boundary", () => {
   it("normalizes URL and search terms", () => {
@@ -11,6 +11,13 @@ describe("address boundary", () => {
   it("rejects privileged schemes", () => {
     for (const u of ["file:///C:/Windows", "javascript:alert(1)", "era://ui"])
       expect(() => address(u)).toThrow();
+  });
+  it("converts absolute Windows paths to file URLs for tabs", () => {
+    expect(tabAddress('"C:\\My Docs\\页面 #1%.html"')).toBe("file:///C:/My%20Docs/%E9%A1%B5%E9%9D%A2%20%231%25.html");
+    expect(tabAddress("D:/Work/")).toBe("file:///D:/Work/");
+    expect(tabAddress("file:///D:/Work/page.html#top")).toBe("file:///D:/Work/page.html#top");
+    expect(() => tabAddress("\\\\server\\share\\page.html")).toThrow();
+    expect(() => tabAddress("file://server/share/page.html")).toThrow();
   });
 });
 describe("preview state invariants", () => {

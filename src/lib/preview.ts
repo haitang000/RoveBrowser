@@ -1,6 +1,6 @@
 // Explicit standalone UI preview. Native builds use Rust as the sole state authority.
 import type { BrowserState, Command, Tab } from "./types";
-import { address, HISTORY_URL, host, isHistoryUrl } from "./address";
+import { HISTORY_URL, host, isHistoryUrl, tabAddress } from "./address";
 import { favorite, MAX_FAVORITES, sameFavoriteUrl } from "./favorites";
 import { activateTab, bookmarkCommand, openBookmark, removeBookmark, savedPage, upgradeLibrary } from "./bookmarks";
 import { tabsToDismiss } from "./command";
@@ -205,7 +205,7 @@ export function reduce(s: BrowserState, c: Command): BrowserState {
       break;
     }
     case "new": {
-      const url = address(String(c.url || ""), s.settings);
+      const url = tabAddress(String(c.url || ""), s.settings);
       const t: Tab = {
         id: crypto.randomUUID(),
         spaceId: s.activeSpace,
@@ -225,7 +225,7 @@ export function reduce(s: BrowserState, c: Command): BrowserState {
       const t = tab();
       const active = s.tabs.find((item) => item.id === s.activeTab);
       if (t && (t === active || t.id === active?.splitWith)) {
-        t.url = address(String(c.url), s.settings);
+        t.url = tabAddress(String(c.url), s.settings);
         t.title = isHistoryUrl(t.url) ? "历史记录" : isSettingsUrl(t.url) ? "设置" : host(t.url) || "New Tab";
       }
       break;

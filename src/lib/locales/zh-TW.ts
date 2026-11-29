@@ -4,6 +4,7 @@ export const traditionalChinese: Readonly<Record<string, string>> = {
   "切换标签页": "切換分頁",
   "设置分类": "設定分類",
   "搜索结果": "搜尋結果",
+  "请输入带盘符的 Windows 绝对路径": "請輸入含磁碟機代號的 Windows 絕對路徑",
   "查找设置": "尋找設定",
   "通用": "一般",
   "密码": "密碼",

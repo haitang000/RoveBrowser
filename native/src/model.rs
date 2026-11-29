@@ -722,6 +722,35 @@ pub fn is_web(url: &str) -> bool {
         .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
 }
 
+fn local_file(input: &str) -> Option<url::Url> {
+    if !input.get(..5).is_some_and(|prefix| prefix.eq_ignore_ascii_case("file:")) {
+        return None;
+    }
+    let url = url::Url::parse(input).ok()?;
+    let drive = url.path_segments()?.next()?.as_bytes();
+    if url.host_str().is_none()
+        && matches!(drive, [letter, b':'] if letter.is_ascii_alphabetic())
+        && !url.path().as_bytes().windows(3).any(|part| {
+            part == b"%00" || part.eq_ignore_ascii_case(b"%2f") || part.eq_ignore_ascii_case(b"%5c")
+        })
+        && url.to_file_path().is_ok()
+    {
+        return Some(url);
+    }
+    None
+}
+
+pub fn is_local_file(url: &str) -> bool {
+    local_file(url).is_some()
+}
+
+fn normalize_tab_url(input: &str, settings: &crate::settings::Settings) -> Result<String, String> {
+    if let Some(url) = local_file(input.trim()) {
+        return Ok(url.into());
+    }
+    normalize_with(input, settings)
+}
+
 pub fn extension_id(url: &url::Url) -> Option<&str> {
     url.host_str().filter(|id| {
         url.scheme() == "chrome-extension"
@@ -741,7 +770,7 @@ pub fn is_extension_page(url: &str) -> bool {
 }
 
 pub fn is_tab_page(url: &str) -> bool {
-    is_web(url) || is_extension_page(url)
+    is_web(url) || is_extension_page(url) || is_local_file(url)
 }
 /// The site a page belongs to for per-site settings: the lowercased host with
 /// a leading `www.` dropped, as Zigzag's `HistoryStore.normalizedHost`. IP
@@ -957,7 +986,7 @@ impl State {
         self.remember_active();
     }
     pub fn new_tab(&mut self, input: &str) -> Result<(), String> {
-        let url = normalize_with(input, &self.settings)?;
+        let url = normalize_tab_url(input, &self.settings)?;
         self.new_tab_with_url(url)
     }
 
@@ -991,7 +1020,7 @@ impl State {
         Ok(())
     }
     fn navigate_tab(&mut self, id: &str, input: &str) -> Result<(), String> {
-        let url = normalize_with(input, &self.settings)?;
+        let url = normalize_tab_url(input, &self.settings)?;
         if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
             tab.url = url;
             if !is_tab_page(&tab.url) {
@@ -1007,6 +1036,7 @@ impl State {
         Ok(())
     }
     fn open_tab_after(&mut self, id: &str, input: &str) -> Result<(), String> {
+        let url = normalize_with(input, &self.settings)?;
         let source = self.tabs.iter().enumerate()
             .find(|(_, tab)| tab.id == id)
             .map(|(index, tab)| (index, tab.space_id.clone()));
@@ -1015,13 +1045,13 @@ impl State {
                 self.remember_active();
                 self.active_space = space_id;
             }
-            self.new_tab(input)?;
+            self.new_tab_with_url(url)?;
             if let Some(tab) = self.tabs.pop() {
                 let position = (index + 1).min(self.tabs.len());
                 self.tabs.insert(position, tab);
             }
         } else {
-            self.new_tab(input)?;
+            self.new_tab_with_url(url)?;
         }
         Ok(())
     }
@@ -1626,6 +1656,19 @@ mod tests {
         assert!(normalize("example.com")
             .unwrap()
             .starts_with("https://example.com"));
+    }
+    #[test]
+    fn tabs_accept_local_drive_urls() {
+        let mut state = State::default();
+        let file = "file:///C:/My%20Docs/page%23one.html";
+        state.apply(&Command::Navigate { url: file.into(), id: None }).unwrap();
+        assert_eq!(state.active().unwrap().url, file);
+        state.apply(&Command::New { url: file.into() }).unwrap();
+        assert_eq!(state.active().unwrap().url, file);
+        for invalid in ["file://server/share/page.html", "file:///C:/%5cpage.html", "file:///tmp/page.html"] {
+            assert!(state.apply(&Command::New { url: invalid.into() }).is_err());
+        }
+        assert!(state.apply(&Command::OpenAfter { id: state.active_tab.clone(), url: file.into() }).is_err());
     }
     #[test]
     fn favorites_validate_and_update_atomically() {

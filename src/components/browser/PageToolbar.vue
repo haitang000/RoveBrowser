@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { host, isHistoryUrl } from "../../lib/address";
+import { displayFilePath, host, isHistoryUrl } from "../../lib/address";
 import { isSettingsUrl } from "../../lib/settings";
 import { codexSiteAccess } from "../../lib/codex-access";
 import type { Tab } from "../../lib/types";
@@ -19,7 +19,7 @@ const canRead = computed(() => id.value && (reading.value || waiting.value || b.
 const address = computed(() => isSettingsUrl(tab.value?.url) ? b.t("设置")
   : isHistoryUrl(tab.value?.url) ? b.t("历史记录")
   : tab.value?.url.startsWith("chrome-extension:") ? tab.value.title || b.t("扩展")
-  : host(tab.value?.url || "") || (props.pane ? b.t("新标签页") : "Search or enter address"));
+  : displayFilePath(tab.value?.url) || host(tab.value?.url || "") || (props.pane ? b.t("新标签页") : "Search or enter address"));
 const extensionsOpen = computed(() => Boolean(
   b.extensionMenuAnchor && !b.extensionMenuAnchor.extensionId && b.extensionMenuAnchor.tabId === id.value,
 ));

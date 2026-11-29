@@ -5,7 +5,7 @@
 import type { BrowserState, HistoryEntry, Tab } from "./types";
 import { isSettingsUrl, normalizeSettingsUrl, searchName } from "./settings";
 import { tabDisplayTitle } from "./tab-meta";
-import { HISTORY_URL, isHistoryUrl } from "./address";
+import { HISTORY_URL, isHistoryUrl, isLocalPath, localFileUrl, LOCAL_PATH_ERROR } from "./address";
 
 export const COMMAND_LIMIT = 8;
 const LOCAL_TLDS = new Set(["local", "lan", "internal", "test", "localhost", "home", "arpa", "corp", "intranet"]);
@@ -101,6 +101,7 @@ export function matchSite(typed: string): SiteSearch | undefined {
 
 export function urlFrom(text: string): string | undefined {
   const trimmed = text.trim();
+  if (isLocalPath(trimmed)) return localFileUrl(trimmed);
   if (isSettingsUrl(trimmed)) return normalizeSettingsUrl(trimmed);
   if (isHistoryUrl(trimmed)) return HISTORY_URL;
   if (!trimmed || /\s/.test(trimmed)) return;
@@ -129,7 +130,7 @@ export function displayUrl(value: string): string {
 }
 export function suggestionQuery(text: string): string | undefined {
   const trimmed = text.trim();
-  return trimmed.length >= 2 && !urlFrom(trimmed) ? trimmed : undefined;
+  return trimmed.length >= 2 && !isLocalPath(trimmed) && !urlFrom(trimmed) ? trimmed : undefined;
 }
 export function parseSuggestions(data: string): string[] {
   try {
@@ -254,6 +255,13 @@ export function rankCommands(text: string, input: {
   editingCurrent?: boolean;
 }): CommandRow[] {
   const query = text.trim();
+  if (query && input.editingCurrent) return [];
+  if (isLocalPath(query)) {
+    const url = localFileUrl(query);
+    return url
+      ? [row({ type: "open", url }, query, "", "globe", "Open", url)]
+      : [row({ type: "note" }, query, LOCAL_PATH_ERROR, "globe", "", "local-path")];
+  }
   const context = commandContext(input.state, input.recent);
   const results: CommandRow[] = [];
   const seen = new Set<string>();
@@ -266,7 +274,6 @@ export function rankCommands(text: string, input: {
     }
     return results;
   }
-  if (input.editingCurrent) return [];
   const words = wordsOf(query);
   const matched = matchingActions(query, context);
   const named = matched.filter((action) => isNamed(action, words));
@@ -352,7 +359,7 @@ export function looksLikeHost(text: string): boolean {
 }
 export function completionAllowed(text: string, shown: string, typed: string, deleting: boolean, caretAtEnd: boolean, composing: boolean): boolean {
   const deletion = deleting || (text === typed && shown !== typed);
-  return caretAtEnd && !composing && looksLikeHost(text) && !deletion;
+  return caretAtEnd && !composing && looksLikeHost(text) && !isLocalPath(text) && !deletion;
 }
 function normalizedHost(value: string): string {
   try { return new URL(value).hostname.replace(/^www\./, ""); } catch { return ""; }

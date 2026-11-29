@@ -3,6 +3,7 @@ export const english: Readonly<Record<string, string>> = {
   "设置": "Settings",
   "设置分类": "Settings categories",
   "搜索结果": "Search results",
+  "请输入带盘符的 Windows 绝对路径": "Enter an absolute Windows path with a drive letter",
   "查找设置": "Search settings",
   "通用": "General",
   "密码": "Passwords",

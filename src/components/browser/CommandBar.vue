@@ -145,7 +145,8 @@ function runAction(id: string) {
   b.commandOpen = false;
 }
 function open(url: string) {
-  if (b.commandMode === "edit") b.send({ type: "navigate", url, id: b.commandTabId });
+  const localFromPeek = url.startsWith("file:") && b.peek && !b.commandTabId;
+  if (b.commandMode === "edit" && !localFromPeek) b.send({ type: "navigate", url, id: b.commandTabId });
   else b.send({ type: "new", url });
   b.commandOpen = false;
 }
@@ -282,8 +283,8 @@ onBeforeUnmount(() => {
           >
             <SpaceGlyph v-if="item.glyph" :icon="item.glyph" :size="16" /><Favicon v-else-if="rowUrl(item)" :url="rowUrl(item)" /><Icon v-else :name="item.icon" :size="18" />
             <span class="result-title">{{ item.kind.type === 'action' && item.kind.id === 'history-open' ? b.t(item.title) : item.title }}</span>
-            <span class="result-detail">{{ item.detail }}</span>
-            <span v-if="index === selected" class="result-action">{{ item.action }} <kbd>↵</kbd></span>
+            <span class="result-detail">{{ item.kind.type === 'note' ? b.t(item.detail) : item.detail }}</span>
+            <span v-if="index === selected && item.action" class="result-action">{{ item.action }} <kbd>↵</kbd></span>
           </div>
         </div>
         <div v-if="b.error" class="inline-error">{{ b.error }}</div>
