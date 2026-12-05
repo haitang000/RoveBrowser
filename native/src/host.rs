@@ -424,7 +424,21 @@ struct PageScreenshot {
     id: String,
     url: String,
     title: String,
+    copy: bool,
     deadline: Instant,
+}
+
+struct ScreenshotCard {
+    ticket: String,
+    title: String,
+    png: Vec<u8>,
+    bitmap: Option<Vec<u8>>,
+    image: String,
+    size: [f64; 2],
+    flight: Option<crate::screenshot_preview::Flight>,
+    visible: bool,
+    handoff_by: Option<Instant>,
+    auto_save: bool,
 }
 
 struct App {
@@ -459,6 +473,7 @@ struct App {
     page_menu: Option<crate::page_menu::Request>,
     page_menu_ticket: u64,
     page_menu_focus: Option<HWND>,
+    screenshot_card: Option<ScreenshotCard>,
     pages: HashMap<String, Page>,
     fullscreen_page: Option<(String, isize)>,
     reader: Option<ReaderSession>,
@@ -674,6 +689,7 @@ pub fn run(update_message: Option<String>) -> Result<(), Box<dyn std::error::Err
         page_menu: None,
         page_menu_ticket: 0,
         page_menu_focus: None,
+        screenshot_card: None,
         pages: HashMap::new(),
         fullscreen_page: None,
         reader: None,
@@ -1143,7 +1159,9 @@ impl App {
             .then_some((tab, page))
     }
     fn start_screenshot(&mut self, source: Option<HWND>, copy: bool) {
-        if self.quit_pending || self.space_form_open() || self.page_screenshot.is_some() || self.page_save.is_some() {
+        if self.quit_pending || self.space_form_open() || self.page_screenshot.is_some() || self.page_save.is_some()
+            || self.screenshot_card.as_ref().is_some_and(|card| card.auto_save)
+        {
             return;
         }
         let source = source.or_else(|| self.page().map(|view| view.hwnd()));
@@ -1157,11 +1175,12 @@ impl App {
             id: tab.id.clone(),
             url: tab.url.clone(),
             title: tab.title.clone(),
+            copy,
             deadline: Instant::now() + Duration::from_secs(10),
         };
         let ticket = request.ticket;
         let proxy = self.proxy.clone();
-        match crate::capture::screenshot(&page.view, copy, move |result| {
+        match crate::capture::screenshot(&page.view, move |result| {
             let _ = proxy.send_event(Event::PageScreenshotReady(ticket, result));
         }) {
             Ok(()) => self.page_screenshot = Some(request),
@@ -1180,28 +1199,109 @@ impl App {
             self.toast("网页已切换，请重新截图", None);
             return;
         }
-        let Ok(screenshot) = result else {
+        let Ok(crate::capture::Screenshot { png, bitmap, preview }) = result else {
             self.toast("无法截取网页", None);
             return;
         };
         let Some(owner) = self.window_hwnd() else { return };
-        match screenshot {
-            crate::capture::Screenshot::Copy { png, bitmap } => {
-                let message = match crate::clipboard::write_screenshot(owner, &png, &bitmap) {
-                    Ok(()) => "网页截图已复制到剪贴板",
-                    Err(_) => "无法复制网页截图",
-                };
-                self.toast(message, None);
+        self.dismiss_screenshot_card();
+        if request.copy {
+            self.copy_screenshot(owner, &png, bitmap.as_deref());
+        }
+        let Some(preview) = preview.filter(|_| self.popup_ready) else {
+            if !request.copy {
+                self.save_screenshot(&request.title, &png);
             }
-            crate::capture::Screenshot::Save(png) => {
-                let message = match crate::page_output::screenshot_destination(owner, &request.title) {
-                    Ok(None) => return,
-                    Ok(Some(path)) if crate::page_output::save_screenshot(&path, &png).is_ok() => "网页截图已保存",
-                    _ => "无法保存网页截图",
-                };
-                self.toast(message, None);
+            return;
+        };
+        let scale = self.window.as_ref().map_or(1.0, |window| window.scale_factor());
+        let flight = if self.resize_appearance.reduce_motion || self.state.settings.reduce_motion {
+            None
+        } else {
+            crate::screenshot_preview::Flight::show(owner, request.hwnd, scale, &preview, self.fullscreen_page.is_some()).ok()
+        };
+        self.screenshot_card = Some(ScreenshotCard {
+            ticket: ticket.to_string(), title: request.title, png, bitmap,
+            size: crate::screenshot_preview::card_size(preview.size), image: preview.image,
+            flight, visible: false, handoff_by: None, auto_save: !request.copy,
+        });
+    }
+    fn copy_screenshot(&self, owner: HWND, png: &[u8], bitmap: Option<&[u8]>) {
+        let copied = bitmap.is_some_and(|bitmap| crate::clipboard::write_screenshot(owner, png, bitmap).is_ok());
+        self.toast(if copied { "网页截图已复制到剪贴板" } else { "无法复制网页截图" }, None);
+    }
+    fn save_screenshot(&self, title: &str, png: &[u8]) {
+        if self.quit_pending { return; }
+        let Some(owner) = self.window_hwnd() else { return };
+        let message = match crate::page_output::screenshot_destination(owner, title) {
+            Ok(None) => return,
+            Ok(Some(path)) if crate::page_output::save_screenshot(&path, png).is_ok() => "网页截图已保存",
+            _ => "无法保存网页截图",
+        };
+        self.toast(message, None);
+    }
+    fn emit_screenshot_card(&self, preview: serde_json::Value) {
+        if let Some(popup) = &self.popup {
+            let event = json!({"type":"screenshotPreview", "screenshotPreview":preview});
+            let _ = unsafe { popup.webview().PostWebMessageAsJson(&HSTRING::from(event.to_string())) };
+        }
+    }
+    fn dismiss_screenshot_card(&mut self) {
+        if self.screenshot_card.take().is_some_and(|card| card.visible) {
+            self.emit_screenshot_card(serde_json::Value::Null);
+            let _ = self.raise_fullscreen_surface(self.page_menu.is_some());
+        }
+    }
+    fn screenshot_card_action(&mut self, ticket: &str, action: &str) {
+        let Some(card) = self.screenshot_card.as_mut().filter(|card| card.visible && card.ticket == ticket) else { return };
+        match action {
+            "shown" => {
+                card.flight.take();
+                card.handoff_by = None;
+                if std::mem::take(&mut card.auto_save) {
+                    if let Some(card) = &self.screenshot_card { self.save_screenshot(&card.title, &card.png); }
+                }
+            }
+            "dismiss" => self.dismiss_screenshot_card(),
+            "copy" => {
+                if let (Some(owner), Some(card)) = (self.window_hwnd(), &self.screenshot_card) {
+                    self.copy_screenshot(owner, &card.png, card.bitmap.as_deref());
+                }
+            }
+            "save" => {
+                if let Some(card) = &self.screenshot_card { self.save_screenshot(&card.title, &card.png); }
+            }
+            _ => {}
+        }
+    }
+    fn advance_screenshot_card(&mut self) -> Option<Instant> {
+        let card = self.screenshot_card.as_mut()?;
+        let now = Instant::now();
+        if card.visible {
+            let deadline = card.handoff_by?;
+            if now < deadline { return Some(deadline); }
+            let ticket = card.ticket.clone();
+            self.screenshot_card_action(&ticket, "shown");
+            return None;
+        }
+        if let Some(flight) = &card.flight {
+            match flight.advance(now) {
+                crate::screenshot_preview::Step::Moving(next) => return Some(next),
+                crate::screenshot_preview::Step::Interrupted => { card.flight.take(); }
+                crate::screenshot_preview::Step::Landed => {}
             }
         }
+        card.visible = true;
+        let deadline = now + Duration::from_millis(300);
+        card.handoff_by = Some(deadline);
+        let preview = json!({
+            "ticket":card.ticket, "title":card.title, "image":card.image, "width":card.size[0], "height":card.size[1],
+            "canCopy":card.bitmap.is_some(),
+            "right":crate::screenshot_preview::RIGHT, "bottom":crate::screenshot_preview::BOTTOM,
+        });
+        let _ = self.raise_fullscreen_surface(self.page_menu.is_some());
+        self.emit_screenshot_card(preview);
+        Some(deadline)
     }
     fn publish_reader(&self) {
         let id = self.reader.as_ref().filter(|r| r.ready).map(|r| r.id.as_str());
@@ -1780,7 +1880,8 @@ impl App {
     }
     fn raise_fullscreen_surface(&self, menu_open: bool) -> windows::core::Result<()> {
         let Some((id, hwnd)) = &self.fullscreen_page else { return Ok(()) };
-        let view = if menu_open { self.popup.as_ref() } else { self.page_with_handle(id, *hwnd).map(|page| &page.view) };
+        let use_popup = menu_open || self.screenshot_card.as_ref().is_some_and(|card| card.visible);
+        let view = if use_popup { self.popup.as_ref() } else { self.page_with_handle(id, *hwnd).map(|page| &page.view) };
         if let Some(view) = view {
             unsafe { SetWindowPos(view.hwnd(), Some(HWND_TOP), 0, 0, 0, 0,
                 SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE)?; }
@@ -5042,13 +5143,13 @@ impl App {
                 if let Some(popup) = &self.popup { let _ = popup.focus(); }
                 return;
             }
-            Command::PopupLayer { regions, cutout, focus, downloads } => {
-                if regions.len() > 16 || !regions.iter().all(|r| r.valid()) || cutout.is_some_and(|r| !r.valid()) { return; }
+            Command::PopupLayer { regions, cutout, above_peek, focus, downloads } => {
+                if regions.len() + above_peek.len() > 16 || !regions.iter().chain(&above_peek).all(|r| r.valid()) || cutout.is_some_and(|r| !r.valid()) { return; }
                 self.download_popup_visible = downloads;
                 if let (Some(popup), Some(window)) = (&self.popup, &self.window) {
-                    let result = WindowClip::popup(popup.hwnd(), &regions, cutout, window.scale_factor());
+                    let result = WindowClip::popup(popup.hwnd(), &regions, cutout, &above_peek, window.scale_factor());
                     if result.is_ok() {
-                        self.popup_has_regions = !regions.is_empty();
+                        self.popup_has_regions = !regions.is_empty() || !above_peek.is_empty();
                         if focus && (self.fullscreen_page.is_none() || self.page_menu.is_some()) { let _ = popup.focus(); }
                     }
                     if let Err(e) = result { self.error(e); }
@@ -5191,6 +5292,10 @@ impl App {
             }
             Command::PageScreenshot { copy } => {
                 self.start_screenshot(None, copy);
+                return;
+            }
+            Command::ScreenshotPreviewAction { ticket, action } => {
+                self.screenshot_card_action(&ticket, &action);
                 return;
             }
             Command::FindClose => {
@@ -5589,7 +5694,7 @@ impl ApplicationHandler<Event> for App {
                 }).build_as_child(&window)?;
             self.track_webview_focus(&popup)?;
             popup.set_bounds(wry::Rect { position: LogicalPosition::new(0, 0).into(), size: window.inner_size().into() })?;
-            WindowClip::popup(popup.hwnd(), &[], None, window.scale_factor())?;
+            WindowClip::popup(popup.hwnd(), &[], None, &[], window.scale_factor())?;
             self.popup = Some(popup);
             ui.set_bounds(wry::Rect {
                 position: LogicalPosition::new(0, 0).into(),
@@ -6492,6 +6597,7 @@ impl ApplicationHandler<Event> for App {
         if self.extension_view.as_ref().and_then(|view| view.next_measure).is_some_and(|due| Instant::now() >= due) {
             self.measure_extension_view();
         }
+        let next_screenshot_card = self.advance_screenshot_card();
         let now = Instant::now();
         if self.page_screenshot.as_ref().is_some_and(|request| now >= request.deadline) {
             self.page_screenshot.take();
@@ -6503,6 +6609,7 @@ impl ApplicationHandler<Event> for App {
         let due = self.next_download_poll.into_iter().chain(self.next_session_save)
             .chain(next_tab_switcher)
             .chain(next_read_aloud)
+            .chain(next_screenshot_card)
             .chain(self.page_screenshot.as_ref().map(|request| request.deadline))
             .chain(self.extension_view.as_ref().and_then(|view| view.next_measure))
             .chain(self.next_tab_capture)
@@ -6521,6 +6628,7 @@ impl ApplicationHandler<Event> for App {
         self.permissions.inbox.take();
         self.permissions.waiting.clear();
         self.page_save.take();
+        self.screenshot_card.take();
         self.tab_captures.clear();
         self.preview_captures.clear();
         self.glass_backdrop = None;

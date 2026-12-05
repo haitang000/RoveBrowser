@@ -556,7 +556,7 @@ fn gradient(appearance: Appearance) -> Vec<u8> {
     }
     pixels
 }
-unsafe fn rounded(
+pub(crate) unsafe fn rounded(
     clip: &IDCompositionRectangleClip,
     width: f32,
     height: f32,
@@ -644,7 +644,7 @@ impl Layer {
         Ok(true)
     }
 }
-unsafe fn composition_device() -> Result<IDCompositionDevice> {
+pub(crate) unsafe fn composition_device() -> Result<IDCompositionDevice> {
     if let Some(device) = DEVICE.with(|cached| cached.borrow().clone()) {
         return Ok(device);
     }
@@ -679,7 +679,7 @@ unsafe fn composition_device() -> Result<IDCompositionDevice> {
     DEVICE.with(|cached| cached.replace(Some(device.clone())));
     Ok(device)
 }
-unsafe fn bitmap(
+pub(crate) unsafe fn bitmap(
     device: &IDCompositionDevice,
     width: u32,
     height: u32,

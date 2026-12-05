@@ -327,6 +327,8 @@ export const english: Readonly<Record<string, string>> = {
   "网页": "Page",
   "另存网页…": "Save page as…",
   "复制网页截图": "Copy page screenshot",
+  "截图预览": "Screenshot preview",
+  "关闭截图预览": "Dismiss screenshot preview",
   "保存网页截图…": "Save page screenshot…",
   "网页截图已复制到剪贴板": "Page screenshot copied to clipboard",
   "网页截图已保存": "Page screenshot saved",

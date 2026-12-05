@@ -5,6 +5,7 @@ mod agent_tabs;
 mod bookmarks;
 mod caption;
 mod capture;
+mod screenshot_preview;
 mod clipboard;
 mod clip;
 mod chrome_store;

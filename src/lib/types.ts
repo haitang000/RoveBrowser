@@ -140,6 +140,16 @@ export interface ReadAloudState {
   phase: "loading" | "speaking" | "paused";
 }
 export type Command = { type: string; [key: string]: unknown };
+export interface ScreenshotPreview {
+  ticket: string;
+  title: string;
+  image: string;
+  width: number;
+  height: number;
+  right: number;
+  bottom: number;
+  canCopy: boolean;
+}
 declare global {
   const __APP_VERSION__: string;
   interface Window {
@@ -200,6 +210,7 @@ declare global {
       kept?: string[];
       popup?: Record<string, unknown>;
       pageMenu?: import("./context-menu").PageContextMenu | null;
+      screenshotPreview?: ScreenshotPreview | null;
       layer?: number;
       count?: number;
       active?: number;

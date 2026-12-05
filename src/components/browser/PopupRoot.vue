@@ -23,6 +23,7 @@ import SplitControls from "./SplitControls.vue";
 import PermissionPrompt from "./PermissionPrompt.vue";
 import ExtensionDialog from "./ExtensionDialog.vue";
 import ExtensionMenu from "./ExtensionMenu.vue";
+import ScreenshotPreview from "./ScreenshotPreview.vue";
 import { browserKey, browserKeyUp } from "../../lib/browser-key";
 import { shadowBleed, surfaceRegion } from "../../lib/popup-layer";
 import { frameOf } from "../../lib/space-look";
@@ -78,7 +79,9 @@ function report() {
     // room or the clip cuts it into a square-cornered halo.
     return surfaceRegion(bounds, element.classList.contains("reader-options-layer") ? 24 : shadowBleed(element.className));
   });
-  const next = JSON.stringify({ regions, cutout, downloads });
+  const abovePeek = Array.from(document.querySelectorAll<HTMLElement>(".screenshot-preview, .screenshot-preview-actions"),
+    element => surfaceRegion(rect(element), 12));
+  const next = JSON.stringify({ regions, cutout, downloads, abovePeek });
   const active = b.quitOpen ? "quit" : b.extensions.popup ? "extension" : b.extensionMenuAnchor ? "extensionsMenu" : b.commandOpen ? "command" : b.settingsOpen ? "settings" : b.deskOpen ? "desk" : b.contextMenu ? "menu" : b.browserMenuOpen ? "browserMenu" : b.pageContextMenu ? "pageMenu" : b.downloadsOpen ? "downloads" : b.permissionPrompt ? "permission" : b.tabSwitcher?.visible ? "tabSwitcher" : b.splitControls ? "splitControls" : b.findOpen ? "find" : "";
   const nextFocus = active === "permission" ? b.permissionPrompt?.id ?? active
     : active === "pageMenu" ? `pageMenu-${b.pageContextMenu?.ticket}` : active;
@@ -86,7 +89,7 @@ function report() {
   focusKey = nextFocus;
   if (next !== last || focus) {
     last = next;
-    b.send({ type: "popupLayer", regions, cutout, focus, downloads });
+    b.send({ type: "popupLayer", regions, cutout, abovePeek, focus, downloads });
   }
   if (focus) {
     const selector = active === "pageMenu" ? ".page-context-menu"
@@ -122,6 +125,7 @@ onBeforeUnmount(() => {
   <Desk /><SettingsPanel /><TabMenu /><FavoriteMenu /><PinFolderMenu /><BrowserMenu /><TabPreviewCard /><ErrorToast /><DownloadsPanel />
   <PageContextMenu v-if="b.pageContextMenu" :key="b.pageContextMenu.ticket" :menu="b.pageContextMenu" />
   <ReaderControls />
+  <ScreenshotPreview v-if="b.screenshotPreview" :key="b.screenshotPreview.ticket" :preview="b.screenshotPreview" />
   <SplitControls />
   <TabSwitcher />
   <Transition name="bubble" @before-leave="leavePermission" appear>

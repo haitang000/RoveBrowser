@@ -11,6 +11,7 @@ import type {
   Point,
   PeekPhase,
   ReadAloudState,
+  ScreenshotPreview,
 } from "../lib/types";
 import { address, host } from "../lib/address";
 import { normalizeFindQuery } from "../lib/find";
@@ -38,6 +39,7 @@ export const useBrowser = defineStore("browser", () => {
   const pendingNewTab: NewTabSettings[] = [];
   const contextMenu = ref<{ x: number; y: number; tab?: Tab; favorite?: Favorite; pinFolder?: { spaceId: string; id?: string } }>();
   const pageContextMenu = ref<PageContextMenu>();
+  const screenshotPreview = shallowRef<ScreenshotPreview>();
   const contextMenuBackdrops = shallowRef<ContextMenuBackdrop[]>([]);
   let contextMenuBackdropTicket = 0;
   const popupArea = ref<Rect>({ x: 240, y: 32, width: 1032, height: 780 });
@@ -833,6 +835,7 @@ export const useBrowser = defineStore("browser", () => {
     if (native && !popupWindow) send({ type: "downloadsPanel", open });
   });
   window.__ERA_RECEIVE__ = (e) => {
+    if (e.type === "screenshotPreview" && popupWindow) screenshotPreview.value = e.screenshotPreview ?? undefined;
     if (e.type === "pageContextMenu" && popupWindow) {
       if (e.pageMenu || pageContextMenu.value?.ticket === e.ticket) pageContextMenu.value = e.pageMenu ?? undefined;
     }
@@ -1091,7 +1094,7 @@ export const useBrowser = defineStore("browser", () => {
   send({ type: popupWindow ? "popupReady" : "ready" });
   return {
     canOutputPage, pageOutputShortcut, outputPage,
-    canScreenshot, screenshot,
+    canScreenshot, screenshot, screenshotPreview,
     canReadAloud, readAloudLabel, toggleReadAloud, stopReadAloud,
     codexSharedTab,
     importSources, importBusy, importPhase, scanImports, runImport, importPasswords, defaultBrowser, extensions, extensionBackground,

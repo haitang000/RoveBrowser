@@ -138,23 +138,28 @@ impl WindowClip {
         hwnd: HWND,
         rects: &[crate::model::Rect],
         cutout: Option<crate::model::Rect>,
+        above_peek: &[crate::model::Rect],
         scale: f64,
     ) -> Result<()> {
         // SAFETY: the caller supplies a live WebView HWND and validated logical
         // rectangles. Region owns each GDI handle until USER32 accepts it.
         unsafe {
             let mut region = Region::new(CreateRectRgn(0, 0, 0, 0))?;
-            for r in rects {
-                let part = Region::new(CreateRectRgn(
-                    (r.x * scale).floor() as i32,
-                    (r.y * scale).floor() as i32,
-                    ((r.x + r.width) * scale).ceil() as i32,
-                    ((r.y + r.height) * scale).ceil() as i32,
-                ))?;
-                if CombineRgn(Some(region.handle()), Some(region.handle()), Some(part.handle()), RGN_OR).0 == 0 {
-                    return Err(Error::from_thread());
+            let extend = |rects: &[crate::model::Rect]| -> Result<()> {
+                for r in rects {
+                    let part = Region::new(CreateRectRgn(
+                        (r.x * scale).floor() as i32,
+                        (r.y * scale).floor() as i32,
+                        ((r.x + r.width) * scale).ceil() as i32,
+                        ((r.y + r.height) * scale).ceil() as i32,
+                    ))?;
+                    if CombineRgn(Some(region.handle()), Some(region.handle()), Some(part.handle()), RGN_OR).0 == 0 {
+                        return Err(Error::from_thread());
+                    }
                 }
-            }
+                Ok(())
+            };
+            extend(rects)?;
             if let Some(r) = cutout {
                 let radius = (r.corners[0] * scale).round() as i32;
                 let part = Region::new(CreateRoundRectRgn(
@@ -169,6 +174,7 @@ impl WindowClip {
                     return Err(Error::from_thread());
                 }
             }
+            extend(above_peek)?;
             if SetWindowRgn(hwnd, Some(region.handle()), true) == 0 {
                 return Err(Error::from_thread());
             }
@@ -413,7 +419,7 @@ mod tests {
         let cutout = crate::model::Rect { x: 20., y: 20., width: 30., height: 30., corners: [6.; 4] };
         for scale in [1., 1.5, 2.] {
             for hole in [None, Some(cutout)] {
-                WindowClip::popup(window.0, &surfaces, hole, scale).unwrap();
+                WindowClip::popup(window.0, &surfaces, hole, &[], scale).unwrap();
                 let actual = Region::new(unsafe { CreateRectRgn(0, 0, 0, 0) }).unwrap();
                 assert_ne!(unsafe { GetWindowRgn(window.0, actual.handle()) }.0, 0);
                 let point = |x: f64, y: f64| contains(&actual, (x * scale) as i32, (y * scale) as i32);
@@ -422,7 +428,7 @@ mod tests {
                 assert_eq!(point(30., 30.), hole.is_none());
                 assert!(point(20., 20.)); // rounded cutout corner belongs to the popup
             }
-            WindowClip::popup(window.0, &[], None, scale).unwrap();
+            WindowClip::popup(window.0, &[], None, &[], scale).unwrap();
             let empty = Region::new(unsafe { CreateRectRgn(0, 0, 0, 0) }).unwrap();
             assert_ne!(unsafe { GetWindowRgn(window.0, empty.handle()) }.0, 0);
             assert!(!contains(&empty, 15, 15));

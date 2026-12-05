@@ -576,6 +576,8 @@ pub enum Command {
     #[serde(rename = "popupLayer")]
     PopupLayer {
         regions: Vec<Rect>, cutout: Option<Rect>, focus: bool,
+        #[serde(default, rename = "abovePeek")]
+        above_peek: Vec<Rect>,
         #[serde(default)]
         downloads: bool,
     },
@@ -636,6 +638,8 @@ pub enum Command {
     SavePageAs,
     #[serde(rename = "pageScreenshot")]
     PageScreenshot { copy: bool },
+    #[serde(rename = "screenshotPreviewAction")]
+    ScreenshotPreviewAction { ticket: String, action: String },
     #[serde(rename = "reader")]
     Reader { id: Option<String> },
     #[serde(rename = "readerClose")]

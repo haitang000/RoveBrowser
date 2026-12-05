@@ -84,41 +84,51 @@ pub fn background(
 }
 
 #[derive(Debug)]
-pub enum Screenshot {
-    Save(Vec<u8>),
-    Copy { png: Vec<u8>, bitmap: Vec<u8> },
+pub struct Screenshot {
+    pub png: Vec<u8>,
+    pub bitmap: Option<Vec<u8>>,
+    pub preview: Option<Preview>,
+}
+
+#[derive(Debug)]
+pub struct Preview {
+    pub size: [u32; 2],
+    pub bgra: Vec<u8>,
+    pub image: String,
 }
 
 pub fn screenshot(
     view: &WebView,
-    copy: bool,
     done: impl FnOnce(Result<Screenshot, String>) + Send + 'static,
 ) -> windows::core::Result<()> {
     capture_png(view, move |result| {
         match result.and_then(|stream| read_png(&stream, 64 * 1024 * 1024)) {
-            Ok(png) if copy => {
-                // Convert the full-size image off the window thread. Many Windows
-                // programs paste a DIB, while others prefer the original PNG.
+            Ok(png) => {
                 std::thread::spawn(move || {
-                    done(clipboard_bitmap(&png)
-                        .map(|bitmap| Screenshot::Copy { png, bitmap })
-                        .map_err(|error| error.to_string()));
+                    let (bitmap, preview) = match decode_png(&png) {
+                        Ok(image) => (clipboard_bitmap(&image).ok(), screenshot_preview(&image)),
+                        Err(_) => (None, None),
+                    };
+                    done(Ok(Screenshot { png, bitmap, preview }));
                 });
             }
-            Ok(png) => done(Ok(Screenshot::Save(png))),
             Err(error) => done(Err(error.to_string())),
         }
     })
 }
 
-fn clipboard_bitmap(png: &[u8]) -> image::ImageResult<Vec<u8>> {
+fn decode_png(png: &[u8]) -> image::ImageResult<image::DynamicImage> {
     let mut reader = image::ImageReader::with_format(std::io::Cursor::new(png), image::ImageFormat::Png);
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(16384);
     limits.max_image_height = Some(16384);
     limits.max_alloc = Some(128 * 1024 * 1024);
     reader.limits(limits);
-    let rgb = reader.decode()?.into_rgb8();
+    reader.decode()
+}
+
+fn clipboard_bitmap(image: &image::DynamicImage) -> image::ImageResult<Vec<u8>> {
+    let rgb = image.to_rgb8();
     let mut bitmap = Vec::new();
     image::codecs::bmp::BmpEncoder::new(&mut bitmap).encode(
         &rgb, rgb.width(), rgb.height(), image::ExtendedColorType::Rgb8,
@@ -126,6 +136,25 @@ fn clipboard_bitmap(png: &[u8]) -> image::ImageResult<Vec<u8>> {
     // CF_DIB carries the bitmap info and pixels without the 14-byte file header.
     bitmap.drain(..14);
     Ok(bitmap)
+}
+
+fn screenshot_preview(image: &image::DynamicImage) -> Option<Preview> {
+    let image = image.thumbnail(1440, 1080);
+    let mut jpeg = Vec::new();
+    let thumbnail = image.thumbnail(640, 480);
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 87)
+        .encode_image(&thumbnail)
+        .ok()?;
+    let size = [image.width(), image.height()];
+    let mut bgra = image.into_rgba8().into_raw();
+    for pixel in bgra.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+        let alpha = u16::from(pixel[3]);
+        for channel in &mut pixel[..3] {
+            *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
+        }
+    }
+    Some(Preview { size, bgra, image: format!("data:image/jpeg;base64,{}", STANDARD.encode(jpeg)) })
 }
 
 #[derive(Default)]
@@ -205,14 +234,7 @@ impl ThumbnailEncoder {
 }
 
 fn small_jpeg(png: &[u8]) -> Option<String> {
-    let mut reader =
-        image::ImageReader::with_format(std::io::Cursor::new(png), image::ImageFormat::Png);
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(16384);
-    limits.max_image_height = Some(16384);
-    limits.max_alloc = Some(128 * 1024 * 1024);
-    reader.limits(limits);
-    let image = reader.decode().ok()?.thumbnail(480, 320).to_rgb8();
+    let image = decode_png(png).ok()?.thumbnail(480, 320).into_rgb8();
     let mut jpeg = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 75)
         .encode_image(&image)
