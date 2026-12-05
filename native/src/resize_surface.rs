@@ -1717,6 +1717,9 @@ mod tests {
                 {
                     let frame = surface.frame.borrow();
                     let frame = frame.as_ref().unwrap();
+                    // Sampling a frame mid-move requires full motion even
+                    // when Windows has disabled client-area animations.
+                    frame.motion.borrow_mut().reduced = false;
                     frame.relocation.borrow_mut().as_mut().unwrap().started =
                         Some(frame.now() - MOVE_DURATION / 2.);
                     frame.tick()?;
