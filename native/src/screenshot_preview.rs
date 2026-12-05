@@ -30,7 +30,9 @@ pub const BOTTOM: f64 = 52.0;
 const CORNER: f64 = 9.0;
 const REVEAL: Duration = Duration::from_millis(125);
 const FLASH_HOLD: Duration = Duration::from_millis(22);
-const TRAVEL: Duration = Duration::from_millis(365);
+const DROP: Duration = Duration::from_millis(300);
+const REBOUND_START: Duration = Duration::from_millis(260);
+const TRAVEL: Duration = Duration::from_millis(470);
 
 pub fn card_size([width, height]: [u32; 2]) -> [f64; 2] {
     let (width, height) = (f64::from(width), f64::from(height));
@@ -198,10 +200,9 @@ impl Flight {
     }
 
     fn present(&self, elapsed: Duration) -> Result<()> {
-        let time = (elapsed.saturating_sub(REVEAL).as_secs_f32() / TRAVEL.as_secs_f32()).min(1.0);
-        let progress = time * time * (3.0 - 2.0 * time);
-        let [x, y, w, h] = flight_bounds(self.from, self.to, progress);
-        let radius = self.starting_corner + (self.corner - self.starting_corner) * progress;
+        let motion = FlightMotion::at(elapsed.saturating_sub(REVEAL));
+        let [x, y, w, h] = motion.bounds(self.from, self.to, self.dpi_scale);
+        let radius = self.starting_corner + (self.corner - self.starting_corner) * motion.progress;
         let reveal = (elapsed.saturating_sub(FLASH_HOLD).as_secs_f32()
             / (REVEAL - FLASH_HOLD).as_secs_f32())
         .min(1.0);
@@ -214,26 +215,52 @@ impl Flight {
             self.white_scale.SetScaleY2(h)?;
             self.white.SetOpacity2(0.86 * (1.0 - reveal).powi(2))?;
             crate::resize_surface::rounded(&self.clip, w, h, [radius; 4], None)?;
-            self.shadow
-                .present(w, h, radius, progress, self.dpi_scale)?;
+            self.shadow.present(w, h, radius, motion, self.dpi_scale)?;
             self.device.Commit()
         }
     }
 }
 
-fn flight_bounds(from: [i32; 4], to: [i32; 4], progress: f32) -> [f32; 4] {
-    let [x, y, w, h] = from.map(|value| value as f32);
-    let [end_x, end_y, end_w, end_h] = to.map(|value| value as f32);
-    let blend = |start, end, t| start + (end - start) * t;
-    // The image leads with horizontal movement and shrinks early so it
-    // clears the page before turning in toward the corner.
-    let bend = 0.6 * progress * (1.0 - progress);
-    let shrink = 1.0 - (1.0 - progress).powi(2);
-    let width = blend(w, end_w, shrink);
-    let height = blend(h, end_h, shrink);
-    let cx = blend(x + w * 0.5, end_x + end_w * 0.5, progress + bend);
-    let cy = blend(y + h * 0.5, end_y + end_h * 0.5, progress - bend);
-    [cx - width * 0.5, cy - height * 0.5, width, height]
+#[derive(Clone, Copy)]
+struct FlightMotion {
+    progress: f32,
+    rebound: f32,
+}
+
+impl FlightMotion {
+    fn at(elapsed: Duration) -> Self {
+        let smoothstep = |t: f32| t * t * (3.0 - 2.0 * t);
+        let drop = (elapsed.as_secs_f32() / DROP.as_secs_f32()).min(1.0);
+        let spring = (elapsed.saturating_sub(REBOUND_START).as_secs_f32()
+            / (TRAVEL - REBOUND_START).as_secs_f32())
+        .min(1.0);
+        // Pick up the rebound just before landing. The envelope settles the
+        // oscillation at zero velocity for the handoff to the static preview.
+        let rebound = (std::f32::consts::TAU * spring).sin()
+            * smoothstep((spring * 10.0).min(1.0))
+            * (1.0 - spring).powi(2);
+        Self {
+            progress: smoothstep(drop),
+            rebound,
+        }
+    }
+
+    fn bounds(self, from: [i32; 4], to: [i32; 4], dpi_scale: f32) -> [f32; 4] {
+        let [x, y, w, h] = from.map(|value| value as f32);
+        let [end_x, end_y, end_w, end_h] = to.map(|value| value as f32);
+        let blend = |start, end, t| start + (end - start) * t;
+        // A quadratic curve with its control point below the starting center
+        // sends the image down first and then turns it toward the corner.
+        let sideways = self.progress.powi(2);
+        let downward = 1.0 - (1.0 - self.progress).powi(2);
+        let compression = 1.0 - 0.12 * self.rebound;
+        let width = blend(w, end_w, downward) * compression;
+        let height = blend(h, end_h, downward) * compression;
+        let cx = blend(x + w * 0.5, end_x + end_w * 0.5, sideways);
+        let cy =
+            blend(y + h * 0.5, end_y + end_h * 0.5, downward) + 28.0 * dpi_scale * self.rebound;
+        [cx - width * 0.5, cy - height * 0.5, width, height]
+    }
 }
 
 struct FlightShadow {
@@ -296,11 +323,12 @@ impl FlightShadow {
         width: f32,
         height: f32,
         radius: f32,
-        progress: f32,
+        motion: FlightMotion,
         dpi_scale: f32,
     ) -> Result<()> {
-        // Let the shadow spread as the image lifts, then match the preview at rest.
-        let lift = 4.0 * progress * (1.0 - progress);
+        // Bring the shadow closer when the card compresses on landing.
+        let progress = motion.progress;
+        let lift = 4.0 * progress * (1.0 - progress) - 0.3 * motion.rebound;
         self.opacity.SetOpacity2(0.27 * (progress * 4.0).min(1.0))?;
         self.root.SetOffsetY2((6.0 + 8.0 * lift) * dpi_scale)?;
         self.blur
@@ -337,22 +365,45 @@ unsafe extern "system" fn hit_test(
 
 #[cfg(test)]
 mod tests {
-    use super::flight_bounds;
+    use super::{Duration, FlightMotion, TRAVEL};
 
     #[test]
     fn flight_starts_at_the_pane_and_finishes_at_the_preview() {
         let from = [80, 64, 800, 600];
         let to = [960, 620, 160, 120];
-        assert_eq!(flight_bounds(from, to, 0.0), from.map(|value| value as f32));
-        assert_eq!(flight_bounds(from, to, 1.0), to.map(|value| value as f32));
+        assert_eq!(
+            FlightMotion::at(Duration::ZERO).bounds(from, to, 1.0),
+            from.map(|value| value as f32)
+        );
+        assert_eq!(
+            FlightMotion::at(TRAVEL).bounds(from, to, 1.0),
+            to.map(|value| value as f32)
+        );
     }
 
     #[test]
-    fn flight_curves_toward_the_corner_and_shrinks_early() {
-        let [x, y, w, h] = flight_bounds([0, 0, 400, 200], [880, 610, 40, 20], 0.5);
-        assert!(x + w * 0.5 > 550.0);
-        assert!(y + h * 0.5 < 360.0);
+    fn flight_drops_before_turning_and_shrinks_early() {
+        let [x, y, w, h] = FlightMotion::at(Duration::from_millis(150)).bounds(
+            [0, 0, 400, 200],
+            [880, 610, 40, 20],
+            1.0,
+        );
+        assert!(x + w * 0.5 < 550.0);
+        assert!(y + h * 0.5 > 360.0);
         assert!(w < 220.0);
         assert_eq!(w, h * 2.0);
+    }
+
+    #[test]
+    fn landing_overshoots_and_compresses_then_rebounds() {
+        let from = [0, 0, 800, 600];
+        let to = [960, 620, 160, 120];
+        let sample = |millis| FlightMotion::at(Duration::from_millis(millis)).bounds(from, to, 1.0);
+        let [_, y, w, h] = sample(300);
+        assert!(y + h * 0.5 > 695.0);
+        assert!(w < 152.0);
+        let [_, y, w, h] = sample(395);
+        assert!(y + h * 0.5 < 678.0);
+        assert!(w > 160.0);
     }
 }
