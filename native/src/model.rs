@@ -634,6 +634,8 @@ pub enum Command {
     PrintPage,
     #[serde(rename = "savePageAs")]
     SavePageAs,
+    #[serde(rename = "pageScreenshot")]
+    PageScreenshot { copy: bool },
     #[serde(rename = "reader")]
     Reader { id: Option<String> },
     #[serde(rename = "readerClose")]

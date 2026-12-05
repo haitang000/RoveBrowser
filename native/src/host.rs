@@ -179,7 +179,7 @@ enum Event {
     SiteIcon(String, String, Option<String>),
     /// Site icons fetched for saved addresses: the one-time legacy icon upgrade.
     IconsRefreshed(Vec<(String, Option<String>)>),
-    Shortcut(String, bool),
+    Shortcut(String, bool, isize),
     Open(String, String),
     PeekRequest(String, String, Option<Point>),
     PeekSurface(String, u64, Option<String>),
@@ -196,6 +196,7 @@ enum Event {
     FindMatches(i32, i32),
     ChoosePageSavePath,
     PageSaveFinished(Result<bool, String>),
+    PageScreenshotReady(uuid::Uuid, Result<crate::capture::Screenshot, String>),
     ReaderAvailable(String, String, bool),
     ReaderArticle(String, String, u64, Option<crate::reader::Article>),
     ReaderLink(String, String),
@@ -417,6 +418,15 @@ struct ExtensionPopup {
     removal: Option<extensions::Item>,
 }
 
+struct PageScreenshot {
+    ticket: uuid::Uuid,
+    hwnd: HWND,
+    id: String,
+    url: String,
+    title: String,
+    deadline: Instant,
+}
+
 struct App {
     _instance: crate::instance::Instance,
     agent_tabs: Option<crate::agent_tabs::Tabs>,
@@ -492,6 +502,7 @@ struct App {
     popup_ready: bool,
     popup_has_regions: bool,
     page_save: Option<crate::page_output::SaveRequest>,
+    page_screenshot: Option<PageScreenshot>,
     popup_state: serde_json::Map<String, serde_json::Value>,
     permissions: permissions::Requests,
     permission_state: serde_json::Value,
@@ -706,6 +717,7 @@ pub fn run(update_message: Option<String>) -> Result<(), Box<dyn std::error::Err
         permission_state: json!({"type":"permissionState", "permissionPrompt":null, "permissionTabs":[]}),
         permission_shown_at: Instant::now(),
         page_save: None,
+        page_screenshot: None,
         ui: None,
         last_focused_view: Rc::default(),
         window: None,
@@ -1113,6 +1125,83 @@ impl App {
             _ => page,
         };
         (model::is_web(&page.url) && !page.error_page.is_failed()).then_some(page)
+    }
+    fn window_hwnd(&self) -> Option<HWND> {
+        let RawWindowHandle::Win32(handle) = self.window.as_ref()?.window_handle().ok()?.as_raw() else {
+            return None;
+        };
+        Some(HWND(handle.hwnd.get() as *mut _))
+    }
+    fn screenshot_page(&self, source: HWND) -> Option<(&model::Tab, &Page)> {
+        let (id, page) = self.page_menu_page(source)?;
+        let tab = if let Some(peek) = &self.peek {
+            (peek.phase == PeekPhase::Open).then_some(&peek.tab)?
+        } else {
+            self.state.tabs.iter().find(|tab| tab.id == id)?
+        };
+        (page.visible.get() && !tab.loading && model::is_web(&tab.url) && !page.error_page.is_failed())
+            .then_some((tab, page))
+    }
+    fn start_screenshot(&mut self, source: Option<HWND>, copy: bool) {
+        if self.quit_pending || self.space_form_open() || self.page_screenshot.is_some() || self.page_save.is_some() {
+            return;
+        }
+        let source = source.or_else(|| self.page().map(|view| view.hwnd()));
+        let Some((tab, page)) = source.and_then(|source| self.screenshot_page(source)) else {
+            self.toast("当前网页无法截图", None);
+            return;
+        };
+        let request = PageScreenshot {
+            ticket: uuid::Uuid::new_v4(),
+            hwnd: page.view.hwnd(),
+            id: tab.id.clone(),
+            url: tab.url.clone(),
+            title: tab.title.clone(),
+            deadline: Instant::now() + Duration::from_secs(10),
+        };
+        let ticket = request.ticket;
+        let proxy = self.proxy.clone();
+        match crate::capture::screenshot(&page.view, copy, move |result| {
+            let _ = proxy.send_event(Event::PageScreenshotReady(ticket, result));
+        }) {
+            Ok(()) => self.page_screenshot = Some(request),
+            Err(_) => self.toast("无法截取网页", None),
+        }
+    }
+    fn finish_screenshot(&mut self, ticket: uuid::Uuid, result: Result<crate::capture::Screenshot, String>) {
+        if !self.page_screenshot.as_ref().is_some_and(|request| request.ticket == ticket) {
+            return;
+        }
+        let Some(request) = self.page_screenshot.take() else { return };
+        if self.quit_pending || self.window.is_none() {
+            return;
+        }
+        if !self.screenshot_page(request.hwnd).is_some_and(|(tab, _)| tab.id == request.id && tab.url == request.url) {
+            self.toast("网页已切换，请重新截图", None);
+            return;
+        }
+        let Ok(screenshot) = result else {
+            self.toast("无法截取网页", None);
+            return;
+        };
+        let Some(owner) = self.window_hwnd() else { return };
+        match screenshot {
+            crate::capture::Screenshot::Copy { png, bitmap } => {
+                let message = match crate::clipboard::write_screenshot(owner, &png, &bitmap) {
+                    Ok(()) => "网页截图已复制到剪贴板",
+                    Err(_) => "无法复制网页截图",
+                };
+                self.toast(message, None);
+            }
+            crate::capture::Screenshot::Save(png) => {
+                let message = match crate::page_output::screenshot_destination(owner, &request.title) {
+                    Ok(None) => return,
+                    Ok(Some(path)) if crate::page_output::save_screenshot(&path, &png).is_ok() => "网页截图已保存",
+                    _ => "无法保存网页截图",
+                };
+                self.toast(message, None);
+            }
+        }
     }
     fn publish_reader(&self) {
         let id = self.reader.as_ref().filter(|r| r.ready).map(|r| r.id.as_str());
@@ -1674,6 +1763,9 @@ impl App {
         }) {
             request.allow_read_aloud();
         }
+        if self.screenshot_page(request.source).is_some() {
+            request.allow_screenshots();
+        }
         self.emit(json!({"type":"pageContextMenu", "pageMenu": {
             "ticket":self.page_menu_ticket, "anchor":anchor, "items":request.items,
             "fullscreen":self.fullscreen_page.is_some(),
@@ -1700,12 +1792,17 @@ impl App {
         let Some(mut request) = self.page_menu.take() else { return };
         let _ = self.raise_fullscreen_surface(false);
         let mut read_aloud = None;
+        let mut screenshot = None;
         if let Some((id, page)) = self.page_menu_page(request.source) {
             let _ = page.view.focus();
             if command == Some(crate::page_menu::READ_ALOUD_SELECTION) {
                 read_aloud = request.take_read_aloud_selection().map(|text| (id.to_owned(), request.source.0 as isize, text));
             } else if let Some(command) = command {
-                request.select(command);
+                if let Some(copy) = request.screenshot_action(command) {
+                    screenshot = Some((request.source, copy));
+                } else {
+                    request.select(command);
+                }
             }
             self.page_menu_focus = Some(request.source);
         }
@@ -1713,6 +1810,9 @@ impl App {
         self.emit(json!({"type":"pageContextMenu", "pageMenu":null, "ticket":ticket}));
         if let Some((id, hwnd, text)) = read_aloud {
             self.start_read_aloud(id, hwnd, Some(text));
+        }
+        if let Some((source, copy)) = screenshot {
+            self.start_screenshot(Some(source), copy);
         }
     }
     fn capture_context_menu_backdrop(&self, ticket: u64) {
@@ -3612,9 +3712,15 @@ impl App {
         Some(now + Duration::from_millis(16))
     }
 
-    fn shortcut(&mut self, key: String, shift: bool) {
+    fn shortcut(&mut self, key: String, shift: bool, source: isize) {
         if self.quit_pending { return; }
         if !self.state.onboarding.completed { return; }
+        if key == crate::settings::COPY_SCREENSHOT_SHORTCUT {
+            if !self.overlay {
+                self.start_screenshot(Some(HWND(source as *mut _)), true);
+            }
+            return;
+        }
         if key == "readAloud" {
             self.toggle_read_aloud(None);
             return;
@@ -4478,8 +4584,9 @@ impl App {
                 return;
             }
             Command::CodexCopyConfig => {
+                let Some(owner) = self.window_hwnd() else { return };
                 let result = crate::codex_mcp::config(&self.codex_profile).map_err(|error| error.to_string())
-                    .and_then(|config| crate::clipboard::write_text(&config).map_err(|error| error.to_string()));
+                    .and_then(|config| crate::clipboard::write_text(owner, &config).map_err(|error| error.to_string()));
                 match result {
                     Ok(()) => self.toast("已复制 Codex MCP 配置", None),
                     Err(error) => self.error(format!("无法复制 Codex MCP 配置：{error}")),
@@ -5082,6 +5189,10 @@ impl App {
                 }
                 return;
             }
+            Command::PageScreenshot { copy } => {
+                self.start_screenshot(None, copy);
+                return;
+            }
             Command::FindClose => {
                 self.close_find(true);
                 self.focus_page_or_ui();
@@ -5246,7 +5357,8 @@ impl App {
                     self.error("无法复制这个链接");
                     return;
                 }
-                if let Err(error) = crate::clipboard::write_text(&text) {
+                let Some(owner) = self.window_hwnd() else { return };
+                if let Err(error) = crate::clipboard::write_text(owner, &text) {
                     self.error(format!("复制失败：{error}"));
                 }
                 return;
@@ -5941,12 +6053,11 @@ impl ApplicationHandler<Event> for App {
             }
             Event::ChoosePageSavePath => {
                 let Some(save) = &self.page_save else { return; };
-                let Some(RawWindowHandle::Win32(handle)) = self.window.as_ref()
-                    .and_then(|window| window.window_handle().ok()).map(|handle| handle.as_raw()) else {
+                let Some(owner) = self.window_hwnd() else {
                     self.page_save.take();
                     return;
                 };
-                if let Err(error) = save.choose_path(HWND(handle.hwnd.get() as *mut _)) {
+                if let Err(error) = save.choose_path(owner) {
                     self.toast(&format!("无法另存网页：{error}"), None);
                 }
             }
@@ -5958,6 +6069,7 @@ impl ApplicationHandler<Event> for App {
                     Err(error) => self.toast(&error, None),
                 }
             }
+            Event::PageScreenshotReady(ticket, result) => self.finish_screenshot(ticket, result),
             Event::Zoom(id, hwnd, factor) => self.page_zoom_changed(&id, hwnd, factor),
             Event::MediaControlFinished(id, ticket, outcome) => {
                 self.emit(json!({"type":"mediaResult","id":id,"ticket":ticket,"mediaOutcome":outcome}));
@@ -6045,7 +6157,7 @@ impl ApplicationHandler<Event> for App {
                     }
                 }
             }
-            Event::Shortcut(key, shift) => self.shortcut(key, shift),
+            Event::Shortcut(key, shift, source) => self.shortcut(key, shift, source),
             Event::Open(id, url) => self.command(Command::OpenAfter { id, url }, Some(event_loop)),
             Event::Title(id, title) => {
                 let failed = self.pages.get(&id).is_some_and(|p| p.error_page.is_failed());
@@ -6067,6 +6179,10 @@ impl ApplicationHandler<Event> for App {
                 if self.page_with_handle(&id, hwnd).is_none() { return; }
                 let (url, loading) = match phase {
                     PageLoad::Started => {
+                        if self.page_screenshot.as_ref().is_some_and(|request| request.id == id && request.hwnd.0 as isize == hwnd) {
+                            self.page_screenshot.take();
+                            self.toast("网页已切换，请重新截图", None);
+                        }
                         if let Some(peek) = self.peek.as_mut().filter(|peek| peek.tab.id == id) {
                             peek.tab.loading = true;
                             self.publish_peek();
@@ -6377,12 +6493,17 @@ impl ApplicationHandler<Event> for App {
             self.measure_extension_view();
         }
         let now = Instant::now();
+        if self.page_screenshot.as_ref().is_some_and(|request| now >= request.deadline) {
+            self.page_screenshot.take();
+            self.toast("无法截取网页", None);
+        }
         let next_tab_switcher = self.advance_tab_switcher(now);
         let next_read_aloud = self.advance_read_aloud(now);
         self.advance_thumbnail_work(now);
         let due = self.next_download_poll.into_iter().chain(self.next_session_save)
             .chain(next_tab_switcher)
             .chain(next_read_aloud)
+            .chain(self.page_screenshot.as_ref().map(|request| request.deadline))
             .chain(self.extension_view.as_ref().and_then(|view| view.next_measure))
             .chain(self.next_tab_capture)
             .chain(self.tab_captures.next_deadline()).chain(self.preview_captures.next_deadline())
@@ -6959,6 +7080,7 @@ fn register_accelerators(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let p = proxy.clone();
     let shortcut_settings = settings;
+    let source = view.hwnd().0 as isize;
     let reader = page_fullscreen.is_none();
     let handler = AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
         if let Some(args) = args {
@@ -7027,12 +7149,12 @@ fn register_accelerators(
                         let _ = p.send_event(Event::Command(Command::TabSwitcher { input }));
                         return Ok(());
                     }
-                    if matches!(action.as_str(), "historyOpen" | "printPage" | "savePageAs" | "readAloud") {
+                    if matches!(action.as_str(), "historyOpen" | "printPage" | "savePageAs" | "readAloud" | crate::settings::COPY_SCREENSHOT_SHORTCUT) {
                         let mut status = Default::default();
                         args.PhysicalKeyStatus(&mut status)?;
                         if status.WasKeyDown.as_bool() { return Ok(()); }
                     }
-                    let _ = p.send_event(Event::Shortcut(action, false));
+                    let _ = p.send_event(Event::Shortcut(action, false, source));
                 }
             }
         }

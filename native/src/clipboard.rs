@@ -1,37 +1,72 @@
-//! The one clipboard write Rove needs for Zigzag's "Copy Link" menu item.
-//! WebView2 does not expose the system clipboard to the trusted shell, so the
-//! host owns the Win32 call and the UI only sends the text.
-use windows::Win32::{
-    Foundation::HANDLE,
-    System::{
-        DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData},
-        Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE},
+//! System clipboard writes initiated from the browser chrome.
+use windows::{
+    core::w,
+    Win32::{
+        Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND},
+        System::{
+            DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData},
+            Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE},
+        },
     },
 };
 
-pub const CF_UNICODETEXT: u32 = 13;
+const CF_DIB: u32 = 8;
+const CF_UNICODETEXT: u32 = 13;
 
-pub fn write_text(text: &str) -> windows::core::Result<()> {
-    // SAFETY: the clipboard is opened and closed in this call on the UI thread;
-    // the global block is owned by the clipboard after SetClipboardData succeeds.
-    unsafe {
-        OpenClipboard(None)?;
-        let result = (|| -> windows::core::Result<()> {
-            EmptyClipboard()?;
-            let mut wide: Vec<u16> = text.encode_utf16().collect();
-            wide.push(0);
-            let bytes = wide.len() * std::mem::size_of::<u16>();
-            let handle = GlobalAlloc(GMEM_MOVEABLE, bytes)?;
-            let pointer = GlobalLock(handle);
+struct ClipboardBlock(HGLOBAL);
+
+impl ClipboardBlock {
+    fn new(bytes: &[u8]) -> windows::core::Result<Self> {
+        unsafe {
+            let block = Self(GlobalAlloc(GMEM_MOVEABLE, bytes.len())?);
+            let pointer = GlobalLock(block.0);
             if pointer.is_null() {
-                return Err(windows::core::Error::from(windows::Win32::Foundation::E_OUTOFMEMORY));
+                return Err(windows::core::Error::from_thread());
             }
-            std::ptr::copy_nonoverlapping(wide.as_ptr().cast::<u8>(), pointer.cast::<u8>(), bytes);
-            let _ = GlobalUnlock(handle);
-            SetClipboardData(CF_UNICODETEXT, Some(HANDLE(handle.0)))?;
-            Ok(())
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), pointer.cast(), bytes.len());
+            let _ = GlobalUnlock(block.0);
+            Ok(block)
+        }
+    }
+
+    fn set(mut self, format: u32) -> windows::core::Result<()> {
+        unsafe { SetClipboardData(format, Some(HANDLE(self.0.0)))?; }
+        // Windows owns the block from now on.
+        self.0 = HGLOBAL::default();
+        Ok(())
+    }
+}
+
+impl Drop for ClipboardBlock {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            let _ = unsafe { GlobalFree(Some(self.0)) };
+        }
+    }
+}
+
+fn write(owner: HWND, entries: &[(u32, &[u8])]) -> windows::core::Result<()> {
+    let blocks = entries.iter().map(|&(format, bytes)| {
+        ClipboardBlock::new(bytes).map(|block| (format, block))
+    }).collect::<windows::core::Result<Vec<_>>>()?;
+    unsafe {
+        OpenClipboard(Some(owner))?;
+        let result = (|| {
+            EmptyClipboard()?;
+            blocks.into_iter().try_for_each(|(format, block)| block.set(format))
         })();
         let _ = CloseClipboard();
         result
     }
+}
+
+pub fn write_text(owner: HWND, text: &str) -> windows::core::Result<()> {
+    let bytes: Vec<_> = text.encode_utf16().chain(std::iter::once(0)).flat_map(u16::to_le_bytes).collect();
+    write(owner, &[(CF_UNICODETEXT, &bytes)])
+}
+
+pub fn write_screenshot(owner: HWND, png: &[u8], bitmap: &[u8]) -> windows::core::Result<()> {
+    let format = unsafe { RegisterClipboardFormatW(w!("PNG")) };
+    if format == 0 { return Err(windows::core::Error::from_thread()); }
+    write(owner, &[(CF_DIB, bitmap), (format, png)])
 }

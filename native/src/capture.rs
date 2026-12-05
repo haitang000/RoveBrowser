@@ -1,5 +1,4 @@
-//! In-memory snapshots for native Peek's HWND airspace and Desk thumbnails.
-//! Never written to session/history/disk or exposed to site scripts.
+//! WebView2 captures for browser surfaces and user-requested screenshots.
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -20,11 +19,15 @@ use windows::Win32::{
 use wry::{WebView, WebViewExtWindows};
 
 pub(crate) fn bytes(stream: &IStream) -> windows::core::Result<Vec<u8>> {
+    read_png(stream, 8 * 1024 * 1024)
+}
+
+fn read_png(stream: &IStream, limit: u64) -> windows::core::Result<Vec<u8>> {
     let mut stat = STATSTG::default();
     // SAFETY: stream is an owned in-memory COM stream on the WebView's UI thread.
     unsafe {
         stream.Stat(&mut stat, STATFLAG_NONAME)?;
-        if stat.cbSize == 0 || stat.cbSize > 8 * 1024 * 1024 {
+        if stat.cbSize == 0 || stat.cbSize > limit {
             return Err(windows::core::Error::from_hresult(windows::core::HRESULT(
                 0x8007000Eu32 as i32,
             )));
@@ -39,24 +42,22 @@ pub(crate) fn bytes(stream: &IStream) -> windows::core::Result<Vec<u8>> {
                 Some(&mut read),
             )
             .ok()?;
-        bytes.truncate(read as usize);
+        if read as usize != bytes.len() {
+            return Err(windows::core::Error::from(windows::Win32::Foundation::E_FAIL));
+        }
         Ok(bytes)
     }
 }
-pub fn background(
+
+fn capture_png(
     view: &WebView,
-    done: impl FnOnce(Option<String>) + 'static,
+    done: impl FnOnce(windows::core::Result<IStream>) + 'static,
 ) -> windows::core::Result<()> {
     // A null HGLOBAL asks COM to allocate and free its own backing buffer.
     let stream = unsafe { CreateStreamOnHGlobal(HGLOBAL::default(), true)? };
     let output = stream.clone();
     let handler = CapturePreviewCompletedHandler::create(Box::new(move |result| {
-        done(
-            result
-                .and_then(|_| bytes(&output))
-                .ok()
-                .map(|bytes| format!("data:image/png;base64,{}", STANDARD.encode(bytes))),
-        );
+        done(result.map(|_| output));
         Ok(())
     }));
     unsafe {
@@ -64,9 +65,67 @@ pub fn background(
             COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
             &stream,
             &handler,
-        )?;
+        )
     }
-    Ok(())
+}
+
+pub fn background(
+    view: &WebView,
+    done: impl FnOnce(Option<String>) + 'static,
+) -> windows::core::Result<()> {
+    capture_png(view, move |result| {
+        done(
+            result
+                .and_then(|stream| bytes(&stream))
+                .ok()
+                .map(|bytes| format!("data:image/png;base64,{}", STANDARD.encode(bytes))),
+        );
+    })
+}
+
+#[derive(Debug)]
+pub enum Screenshot {
+    Save(Vec<u8>),
+    Copy { png: Vec<u8>, bitmap: Vec<u8> },
+}
+
+pub fn screenshot(
+    view: &WebView,
+    copy: bool,
+    done: impl FnOnce(Result<Screenshot, String>) + Send + 'static,
+) -> windows::core::Result<()> {
+    capture_png(view, move |result| {
+        match result.and_then(|stream| read_png(&stream, 64 * 1024 * 1024)) {
+            Ok(png) if copy => {
+                // Convert the full-size image off the window thread. Many Windows
+                // programs paste a DIB, while others prefer the original PNG.
+                std::thread::spawn(move || {
+                    done(clipboard_bitmap(&png)
+                        .map(|bitmap| Screenshot::Copy { png, bitmap })
+                        .map_err(|error| error.to_string()));
+                });
+            }
+            Ok(png) => done(Ok(Screenshot::Save(png))),
+            Err(error) => done(Err(error.to_string())),
+        }
+    })
+}
+
+fn clipboard_bitmap(png: &[u8]) -> image::ImageResult<Vec<u8>> {
+    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(png), image::ImageFormat::Png);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(16384);
+    limits.max_image_height = Some(16384);
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    reader.limits(limits);
+    let rgb = reader.decode()?.into_rgb8();
+    let mut bitmap = Vec::new();
+    image::codecs::bmp::BmpEncoder::new(&mut bitmap).encode(
+        &rgb, rgb.width(), rgb.height(), image::ExtendedColorType::Rgb8,
+    )?;
+    // CF_DIB carries the bitmap info and pixels without the 14-byte file header.
+    bitmap.drain(..14);
+    Ok(bitmap)
 }
 
 #[derive(Default)]
@@ -120,17 +179,15 @@ impl ThumbnailEncoder {
         cancellation: Option<&Cancellation>,
         done: impl FnOnce(Option<String>) + Send + 'static,
     ) -> windows::core::Result<()> {
-        let stream = unsafe { CreateStreamOnHGlobal(HGLOBAL::default(), true)? };
-        let output = stream.clone();
         let sender = self.0.clone();
         let cancelled = cancellation.map(|token| token.0.clone());
-        let handler = CapturePreviewCompletedHandler::create(Box::new(move |result| {
+        capture_png(view, move |result| {
             if is_cancelled(cancelled.as_ref()) {
-                return Ok(());
+                return;
             }
-            let Ok(png) = result.and_then(|_| bytes(&output)) else {
+            let Ok(png) = result.and_then(|stream| bytes(&stream)) else {
                 done(None);
-                return Ok(());
+                return;
             };
             let job = EncodeJob {
                 png,
@@ -143,16 +200,7 @@ impl ThumbnailEncoder {
             {
                 (job.done)(None);
             }
-            Ok(())
-        }));
-        unsafe {
-            view.webview().CapturePreview(
-                COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
-                &stream,
-                &handler,
-            )?;
-        }
-        Ok(())
+        })
     }
 }
 

@@ -135,6 +135,20 @@ describe("Zigzag settings port", () => {
     expect(shortcutFor("new", settings)).toEqual(binding);
     expect(() => validateShortcuts(settings)).not.toThrow();
   });
+  it("starts with no screenshot shortcut and validates a user binding", () => {
+    const settings = defaultSettings();
+    expect(shortcutFor("copyScreenshot", settings)).toBeNull();
+    settings.shortcuts.copyScreenshot = shortcutFor("address", settings);
+    expect(() => validateShortcuts(settings)).toThrow();
+    settings.shortcuts.copyScreenshot = { key: 187, ctrl: true, shift: false, alt: false };
+    expect(() => validateShortcuts(settings)).toThrow();
+    const binding = { key: 89, ctrl: true, shift: true, alt: false };
+    settings.shortcuts.copyScreenshot = binding;
+    expect(() => validateShortcuts(settings)).not.toThrow();
+    expect(shortcutFor("copyScreenshot", settings)).toEqual(binding);
+    settings.shortcuts.copyScreenshot = null;
+    expect(shortcutFor("copyScreenshot", settings)).toBeNull();
+  });
   it("creates spaces without leaving settings, reorders, and retains shared favorites on deletion", () => {
     let state = reduce(initialState(), {
       type: "settingsOpen",

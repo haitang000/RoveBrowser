@@ -1,6 +1,8 @@
 //! Adapts Zigzag's PagePrinting.swift and BrowserActions.swift (Apache-2.0).
 use std::{
     cell::{Cell, RefCell},
+    fs::OpenOptions,
+    io::Write,
     path::{Path, PathBuf},
     rc::Rc,
     time::{Duration, Instant},
@@ -16,13 +18,14 @@ use webview2_com::{
     SaveAsUIShowingEventHandler, ShowSaveAsUICompletedHandler,
 };
 use windows::{
-    core::{w, Interface, HSTRING, PWSTR},
+    core::{w, Interface, HSTRING, PCWSTR, PWSTR},
     Win32::{
         Foundation::{ERROR_CANCELLED, HWND},
         System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER},
         UI::Shell::{
             FileSaveDialog, IFileSaveDialog, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR,
-            FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, SIGDN_FILESYSPATH,
+            FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, FOS_STRICTFILETYPES, SIGDN_FILESYSPATH,
+            Common::COMDLG_FILTERSPEC,
         },
     },
 };
@@ -36,6 +39,66 @@ pub fn print(view: &WebView) -> Result<(), String> {
     // The preview owns pagination, print styles, PDF output and dialog lifetime.
     unsafe { web.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER) }
         .map_err(|error| format!("无法打开打印预览：{error}"))
+}
+
+fn save_dialog(title: PCWSTR, name: &str) -> windows::core::Result<IFileSaveDialog> {
+    unsafe {
+        let dialog: IFileSaveDialog =
+            CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
+        dialog.SetOptions(
+            dialog.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR
+                | FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST,
+        )?;
+        dialog.SetTitle(title)?;
+        dialog.SetFileName(&HSTRING::from(name))?;
+        if let Some(extension) = Path::new(name).extension() {
+            dialog.SetDefaultExtension(&HSTRING::from(extension))?;
+        }
+        Ok(dialog)
+    }
+}
+
+fn choose_destination(dialog: &IFileSaveDialog, owner: HWND) -> windows::core::Result<Option<String>> {
+    unsafe {
+        match dialog.Show(Some(owner)) {
+            Err(error) if error.code() == ERROR_CANCELLED.to_hresult() => return Ok(None),
+            result => result?,
+        }
+        let path = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+        Ok(Some(take_pwstr(path)))
+    }
+}
+
+pub fn screenshot_destination(owner: HWND, page_title: &str) -> windows::core::Result<Option<PathBuf>> {
+    let clean = file_title(page_title, 100);
+    let name = match clean.trim_matches([' ', '.']) {
+        "" => "网页截图.png".to_owned(),
+        title => format!("网页截图 - {title}.png"),
+    };
+    let dialog = save_dialog(w!("保存网页截图"), &name)?;
+    unsafe {
+        dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("PNG (*.png)"), pszSpec: w!("*.png") }])?;
+        dialog.SetOptions(dialog.GetOptions()? | FOS_STRICTFILETYPES)?;
+    }
+    choose_destination(&dialog, owner).map(|path| path.map(PathBuf::from))
+}
+
+pub fn save_screenshot(path: &Path, png: &[u8]) -> std::io::Result<()> {
+    let temporary = path.with_file_name(format!(".rove-{}.tmp", uuid::Uuid::new_v4()));
+    let mut file = OpenOptions::new().write(true).create_new(true).open(&temporary)?;
+    let result = file.write_all(png).and_then(|()| file.sync_all());
+    drop(file);
+    let result = result.and_then(|()| std::fs::rename(&temporary, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(temporary);
+    }
+    result
+}
+
+fn file_title(title: &str, limit: usize) -> String {
+    title.chars().take(limit).map(|c| {
+        if c.is_control() || "<>:\"/\\|?*".contains(c) { '-' } else { c }
+    }).collect()
 }
 
 type SaveArgs = (ICoreWebView2SaveAsUIShowingEventArgs, ICoreWebView2Deferral);
@@ -172,42 +235,14 @@ impl SaveRequest {
             let name = if archive {
                 let mut title = PWSTR::null();
                 self.web.DocumentTitle(&mut title)?;
-                let title: String = take_pwstr(title)
-                    .chars()
-                    .take(140)
-                    .map(|c| {
-                        if c.is_control() || "<>:\"/\\|?*".contains(c) {
-                            '-'
-                        } else {
-                            c
-                        }
-                    })
-                    .collect();
+                let title = file_title(&take_pwstr(title), 140);
                 let title = title.trim_matches([' ', '.']);
                 format!("{}.mhtml", if title.is_empty() { "网页" } else { title })
             } else {
                 name.to_owned()
             };
-            let dialog: IFileSaveDialog =
-                CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
-            dialog.SetOptions(
-                dialog.GetOptions()?
-                    | FOS_FORCEFILESYSTEM
-                    | FOS_NOCHANGEDIR
-                    | FOS_OVERWRITEPROMPT
-                    | FOS_PATHMUSTEXIST,
-            )?;
-            dialog.SetTitle(w!("另存网页"))?;
-            dialog.SetFileName(&HSTRING::from(&name))?;
-            if let Some(extension) = Path::new(&name).extension() {
-                dialog.SetDefaultExtension(&HSTRING::from(extension))?;
-            }
-            match dialog.Show(Some(owner)) {
-                Err(error) if error.code() == ERROR_CANCELLED.to_hresult() => return Ok(false),
-                result => result?,
-            }
-            let path = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
-            let path = take_pwstr(path);
+            let dialog = save_dialog(w!("另存网页"), &name)?;
+            let Some(path) = choose_destination(&dialog, owner)? else { return Ok(false) };
             args.SetKind(if archive {
                 COREWEBVIEW2_SAVE_AS_KIND_SINGLE_FILE
             } else {

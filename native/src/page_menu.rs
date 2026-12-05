@@ -20,6 +20,8 @@ use windows::{
 use wry::{WebView, WebViewExtWindows};
 
 pub const READ_ALOUD_SELECTION: i32 = i32::MIN;
+const COPY_SCREENSHOT: i32 = i32::MIN + 1;
+const SAVE_SCREENSHOT: i32 = i32::MIN + 2;
 
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -116,6 +118,23 @@ pub struct Request {
 }
 
 impl Request {
+    pub fn allow_screenshots(&mut self) {
+        self.items.push(Item::Separator);
+        self.items.extend([
+            (COPY_SCREENSHOT, "复制网页截图"),
+            (SAVE_SCREENSHOT, "保存网页截图…"),
+        ].map(|(id, label)| Item::Command {
+            id, label: label.into(), enabled: true, shortcut: String::new(), checked: None, radio: false,
+        }));
+    }
+
+    pub fn screenshot_action(&self, command: i32) -> Option<bool> {
+        if !matches!(command, COPY_SCREENSHOT | SAVE_SCREENSHOT) {
+            return None;
+        }
+        self.items.iter().any(|item| item.allows(command)).then_some(command == COPY_SCREENSHOT)
+    }
+
     pub fn allow_read_aloud(&mut self) {
         if self.selection.is_none() { return; }
         self.items.insert(0, Item::Separator);

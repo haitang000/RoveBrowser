@@ -204,6 +204,16 @@ export const useBrowser = defineStore("browser", () => {
     browserMenuOpen.value = false;
     send({ type: action });
   }
+  function canScreenshot() {
+    const tab = peek.value ?? active.value;
+    return native && (!peek.value || peekPhase.value === "open")
+      && !!tab && !tab.loading && /^https?:\/\//i.test(tab.url);
+  }
+  function screenshot(copy: boolean) {
+    if (!canScreenshot()) return;
+    browserMenuOpen.value = false;
+    send({ type: "pageScreenshot", copy });
+  }
   function canReadAloud() {
     const tab = peek.value ?? active.value;
     return native && !!tab && /^https?:\/\//i.test(tab.url);
@@ -1081,6 +1091,7 @@ export const useBrowser = defineStore("browser", () => {
   send({ type: popupWindow ? "popupReady" : "ready" });
   return {
     canOutputPage, pageOutputShortcut, outputPage,
+    canScreenshot, screenshot,
     canReadAloud, readAloudLabel, toggleReadAloud, stopReadAloud,
     codexSharedTab,
     importSources, importBusy, importPhase, scanImports, runImport, importPasswords, defaultBrowser, extensions, extensionBackground,

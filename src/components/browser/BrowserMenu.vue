@@ -138,6 +138,13 @@ onBeforeUnmount(() => {
                 @click="b.outputPage('printPage')">
                 <Icon name="print" :size="16" /><span>{{ b.t('打印…') }}</span><kbd v-if="b.pageOutputShortcut('printPage')" aria-hidden="true">{{ b.pageOutputShortcut('printPage') }}</kbd>
               </button>
+              <button v-if="b.native" role="menuitem" tabindex="-1" :disabled="!b.canScreenshot()" @click="b.screenshot(true)">
+                <Icon name="camera" :size="16" /><span>{{ b.t('复制网页截图') }}</span>
+                <kbd v-if="b.shortcutLabel('copyScreenshot')" aria-hidden="true">{{ b.shortcutLabel('copyScreenshot') }}</kbd>
+              </button>
+              <button v-if="b.native" role="menuitem" tabindex="-1" :disabled="!b.canScreenshot()" aria-haspopup="dialog" @click="b.screenshot(false)">
+                <Icon name="savePage" :size="16" /><span>{{ b.t('保存网页截图…') }}</span>
+              </button>
             </div>
             <hr role="separator" />
             <div role="group" :aria-label="b.t('工具')">

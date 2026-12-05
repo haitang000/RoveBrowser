@@ -11,7 +11,9 @@ pub struct Shortcut {
     pub alt: bool,
     pub shift: bool,
 }
-pub fn default_shortcuts() -> Vec<(&'static str, Shortcut)> {
+pub const COPY_SCREENSHOT_SHORTCUT: &str = "copyScreenshot";
+
+fn shortcut_defaults() -> impl Iterator<Item = (&'static str, Option<Shortcut>)> {
     [
         ("address", 76, true, false, false),
         ("new", 84, true, false, false),
@@ -34,15 +36,15 @@ pub fn default_shortcuts() -> Vec<(&'static str, Shortcut)> {
     .map(|(id, key, ctrl, alt, shift)| {
         (
             id,
-            Shortcut {
+            Some(Shortcut {
                 key,
                 ctrl,
                 alt,
                 shift,
-            },
+            }),
         )
     })
-    .collect()
+    .chain([(COPY_SCREENSHOT_SHORTCUT, None)])
 }
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -252,16 +254,15 @@ impl Settings {
                 return Err("请选择已存在的绝对下载目录".into());
             }
         }
-        let defaults = default_shortcuts();
         if self
             .shortcuts
             .keys()
-            .any(|id| !defaults.iter().any(|(key, _)| key == id))
+            .any(|id| !shortcut_defaults().any(|(key, _)| key == id))
         {
             return Err("未知快捷键操作".into());
         }
         let mut used = vec![];
-        for (id, default) in defaults {
+        for (id, default) in shortcut_defaults() {
             let Some(value) = self.shortcut(id, default) else {
                 continue;
             };
@@ -274,10 +275,16 @@ impl Settings {
                     220, 221, 222,
                 ]
                 .contains(&key);
+            // Downloads, zoom and Reader reload are handled before user bindings.
+            let screenshot_reserved = id == COPY_SCREENSHOT_SHORTCUT && matches!(
+                (value.ctrl, value.alt, value.shift, key),
+                (true, false, _, 74 | 187 | 189) | (true, false, false, 48) | (false, false, false, 116)
+            );
             if !valid
                 || (!value.ctrl && !value.alt && !(112..=123).contains(&key))
                 || (value.ctrl && !value.alt && (49..=57).contains(&key))
                 || (value.alt && key == 115)
+                || screenshot_reserved
                 || used.contains(&value)
             {
                 return Err("快捷键重复或被系统／工作区保留".into());
@@ -286,10 +293,11 @@ impl Settings {
         }
         Ok(())
     }
-    fn shortcut(&self, id: &str, default: Shortcut) -> Option<Shortcut> {
+    fn shortcut(&self, id: &str, default: Option<Shortcut>) -> Option<Shortcut> {
         if let Some(binding) = self.shortcuts.get(id) {
             return binding.clone();
         }
+        let default = default?;
         // Leave existing custom shortcuts in place when upgrading to Read Aloud.
         if id == "readAloud" && self.shortcuts.values().any(|binding| binding.as_ref() == Some(&default)) {
             return None;
@@ -297,7 +305,7 @@ impl Settings {
         Some(default)
     }
     pub fn action(&self, value: &Shortcut) -> Option<String> {
-        default_shortcuts().into_iter().find_map(|(id, default)| {
+        shortcut_defaults().find_map(|(id, default)| {
             let bound = self.shortcut(id, default);
             (bound.as_ref() == Some(value)).then(|| id.into())
         })
@@ -445,7 +453,7 @@ mod tests {
         let mut state = State::default();
         let mut next = state.settings.clone();
         next.shortcuts
-            .insert("new".into(), Some(default_shortcuts()[0].1.clone()));
+            .insert("new".into(), shortcut_defaults().next().unwrap().1);
         assert!(state
             .apply(&Command::UpdateSettings { settings: next })
             .is_err());
@@ -501,6 +509,24 @@ mod tests {
         settings.shortcuts.insert("new".into(), Some(binding.clone()));
         settings.repair();
         assert_eq!(settings.action(&binding).as_deref(), Some("new"));
+    }
+    #[test]
+    fn screenshot_shortcut_is_optional_and_survives_settings_repair() {
+        let mut settings: Settings = serde_json::from_str("{}").unwrap();
+        let binding = Shortcut { key: 89, ctrl: true, alt: false, shift: true };
+        assert!(settings.action(&binding).is_none());
+        settings.shortcuts.insert(COPY_SCREENSHOT_SHORTCUT.into(), Some(binding.clone()));
+        let mut restored: Settings = serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
+        restored.repair();
+        assert_eq!(restored.action(&binding).as_deref(), Some(COPY_SCREENSHOT_SHORTCUT));
+
+        let zoom = Shortcut { key: 187, ctrl: true, alt: false, shift: false };
+        restored.shortcuts.insert(COPY_SCREENSHOT_SHORTCUT.into(), Some(zoom));
+        assert!(restored.validate().is_err());
+
+        restored.shortcuts.insert(COPY_SCREENSHOT_SHORTCUT.into(), None);
+        restored.validate().unwrap();
+        assert!(restored.action(&binding).is_none());
     }
     #[test]
     fn update_channel_defaults_to_preview_and_drops_unknown_values() {

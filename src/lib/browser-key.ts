@@ -106,6 +106,9 @@ export function browserKey(b: ReturnType<typeof useBrowser>, e: KeyboardEvent) {
   else if (action === "readAloud") {
     if (!e.repeat) b.toggleReadAloud();
   }
+  else if (action === "copyScreenshot") {
+    if (!e.repeat && !b.commandOpen && !b.deskOpen && !b.settingsOpen && !b.spaceFormOpen) b.screenshot(true);
+  }
   else if (action === "find") {
     // A dialog owns the keyboard while it is up; otherwise ⌘F toggles, so
     // pressing it while typing in the bar closes it, as in Zigzag.
