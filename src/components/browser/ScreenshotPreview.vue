@@ -60,7 +60,7 @@ onBeforeUnmount(pause);
   z-index: 84;
   border-radius: 9px;
   background: var(--surface);
-  box-shadow: 0 4px 12px #0004;
+  box-shadow: 0 6px 14px rgb(0 0 0 / 27%);
   outline: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
   outline-offset: -1px;
 }

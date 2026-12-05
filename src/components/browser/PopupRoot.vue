@@ -80,7 +80,7 @@ function report() {
     return surfaceRegion(bounds, element.classList.contains("reader-options-layer") ? 24 : shadowBleed(element.className));
   });
   const abovePeek = Array.from(document.querySelectorAll<HTMLElement>(".screenshot-preview, .screenshot-preview-actions"),
-    element => surfaceRegion(rect(element), 12));
+    element => surfaceRegion(rect(element), element.classList.contains("screenshot-preview") ? 24 : 12));
   const next = JSON.stringify({ regions, cutout, downloads, abovePeek });
   const active = b.quitOpen ? "quit" : b.extensions.popup ? "extension" : b.extensionMenuAnchor ? "extensionsMenu" : b.commandOpen ? "command" : b.settingsOpen ? "settings" : b.deskOpen ? "desk" : b.contextMenu ? "menu" : b.browserMenuOpen ? "browserMenu" : b.pageContextMenu ? "pageMenu" : b.downloadsOpen ? "downloads" : b.permissionPrompt ? "permission" : b.tabSwitcher?.visible ? "tabSwitcher" : b.splitControls ? "splitControls" : b.findOpen ? "find" : "";
   const nextFocus = active === "permission" ? b.permissionPrompt?.id ?? active
