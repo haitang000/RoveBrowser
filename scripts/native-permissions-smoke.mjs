@@ -1,5 +1,5 @@
-// Uses WebView2 permission requests from a real loopback site. No location
-// provider, microphone, or camera is needed for these browser policy checks.
+// Uses WebView2 permission requests from a real loopback site. Camera checks
+// use WebView2's test device in a temporary profile.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -11,8 +11,44 @@ import { setTimeout as wait } from "node:timers/promises";
 import { chromium } from "@playwright/test";
 import { createLegacyNativeProfile } from "./native-profile-fixture.mjs";
 
+const cameraResults = [];
 const server = createServer((request, res) => {
+  const url = new URL(request.url, "http://localhost");
+  if (url.pathname === "/camera-result") {
+    cameraResults.push(JSON.parse(url.searchParams.get("result")));
+    res.writeHead(204).end();
+    return;
+  }
   res.setHeader("Content-Type", "text/html; charset=utf-8");
+  if (url.pathname === "/camera") {
+    res.end(`<iframe src="http://localhost:${server.address().port}/camera-frame" allow="camera"></iframe>`);
+    return;
+  }
+  if (url.pathname === "/camera-frame") {
+    res.end(`<!doctype html><video autoplay muted playsinline></video>
+      <script>
+        async function preview() {
+          const result = {};
+          let stream;
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({ video: true });
+            const video = document.querySelector('video');
+            result.userActivation = navigator.userActivation.isActive;
+            video.srcObject = stream;
+            await video.play();
+            await new Promise(resolve => video.requestVideoFrameCallback(resolve));
+            result.width = video.videoWidth;
+          } catch (error) {
+            result.error = error.name;
+          } finally {
+            stream?.getTracks().forEach(track => track.stop());
+            await fetch('/camera-result?result=' + encodeURIComponent(JSON.stringify(result)));
+          }
+        }
+        preview();
+      </script>`);
+    return;
+  }
   const embed = request.url === "/embed"
     ? `<iframe name="embedded" src="http://localhost:${server.address().port}/frame" allow="geolocation"></iframe>`
     : "";
@@ -58,7 +94,12 @@ function connect(port) {
 
 async function launch() {
   app = spawn(resolve(process.env.ERA_SMOKE_EXE || "native/target/debug/rove.exe"), [], {
-    env: { ...process.env, ERA_DATA_DIR: profile, ERA_DEBUG_PORT: String(debugPort) },
+    env: {
+      ...process.env,
+      ERA_DATA_DIR: profile,
+      ERA_DEBUG_PORT: String(debugPort),
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--use-fake-device-for-media-stream",
+    },
     windowsHide: true,
     stdio: ["ignore", "ignore", "inherit"],
   });
@@ -215,6 +256,23 @@ try {
   await Promise.all([embed.waitForEvent("domcontentloaded"), send({ type: "reload" })]);
   await card().waitFor({ state: "hidden", timeout: 8000 });
 
+  const camera = popup.getByRole("dialog", { name: "允许使用摄像头吗？" });
+  await send({ type: "new", url: `${origin}/camera` });
+  await camera.waitFor({ timeout: 8000 });
+  assert.match(await camera.innerText(), /http:\/\/localhost:\d+\s*嵌入在 http:\/\/127\.0\.0\.1:\d+/);
+  await camera.getByRole("checkbox").uncheck();
+  await camera.getByRole("button", { name: "不允许", exact: true }).click();
+  assert.deepEqual(await until(async () => cameraResults.shift(), "embedded camera denial"), { error: "NotAllowedError" });
+
+  await send({ type: "reload" });
+  await camera.waitFor({ timeout: 8000 });
+  await camera.getByRole("checkbox").uncheck();
+  await camera.getByRole("button", { name: "允许", exact: true }).click();
+  const preview = await until(async () => cameraResults.shift(), "embedded camera preview");
+  assert.equal(preview.error, undefined);
+  assert.equal(preview.userActivation, false);
+  assert.ok(preview.width > 0, "the embedded camera preview received a video frame");
+
   const screenSettings = await openPermission("屏幕共享");
   await screenSettings.getByRole("radio", { name: "阻止网站共享屏幕" }).check();
   await send({ type: "new", url: `${address}?screen-blocked` });
@@ -222,7 +280,7 @@ try {
   await site.getByRole("button", { name: "Share screen" }).click();
   await expectTitle(site, "NotAllowedError");
   assert.equal(await screen.count(), 0);
-  console.log("Native permission defaults, saved-rule priority, persistence, navigation, screen sharing, and embedded-origin checks passed.");
+  console.log("Native permission defaults, saved-rule priority, persistence, navigation, screen sharing, and embedded camera and origin checks passed.");
 } finally {
   await stop();
   server.close();

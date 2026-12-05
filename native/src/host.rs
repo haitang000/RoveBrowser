@@ -93,7 +93,13 @@ fn surface_color(dark: bool) -> wry::RGBA {
     }
 }
 fn browser_args(ui: bool, devtools_mcp: bool) -> String {
-    let mut args = String::from("--autoplay-policy=user-gesture-required");
+    let mut args = if ui {
+        String::from("--autoplay-policy=user-gesture-required")
+    } else {
+        // Embedded camera previews may start after the permission prompt,
+        // when the requesting frame no longer has a transient user gesture.
+        String::from("--autoplay-policy=document-user-activation-required")
+    };
     // WebView2 writes the chosen port and browser endpoint to DevToolsActivePort.
     // Expose only the browsing environment through the MCP integration.
     let port = (!ui && devtools_mcp).then_some(0u16);
