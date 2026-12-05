@@ -332,6 +332,11 @@ pub enum Command {
         #[serde(rename = "offerId")]
         offer_id: String,
     },
+    #[serde(rename = "updateOpenDrive")]
+    UpdateOpenDrive {
+        #[serde(rename = "offerId")]
+        offer_id: String,
+    },
     #[serde(rename = "newTabUpdate")]
     UpdateNewTab { settings: crate::new_tab::NewTab },
     #[serde(rename = "settingsPane")]

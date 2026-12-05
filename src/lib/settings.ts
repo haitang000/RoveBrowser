@@ -75,7 +75,7 @@ export const SETTINGS_PANES = [
     id: "about",
     title: "关于 Rove",
     icon: "info",
-    keywords: "about version check for updates preview canary github gitlab 关于 版本 软件更新 检查更新 更新通道",
+    keywords: "about version check for updates preview canary github google drive 关于 版本 软件更新 检查更新 更新通道",
   },
 ] as const;
 export type SettingsPane = (typeof SETTINGS_PANES)[number]["id"];
@@ -201,7 +201,7 @@ export interface Settings {
   /** Background pages give their memory back after a while, as Zigzag's TabSleep. */
   sleepTabs: boolean;
   downloadFolder: string;
-  /** Preview reads GitHub releases. Canary follows each GitLab pipeline build. */
+  /** Preview follows versioned GitHub releases. Canary follows packaged pushes. */
   updateChannel: "preview" | "canary";
   shortcuts: Record<string, Shortcut | null>;
 }
@@ -240,8 +240,8 @@ export const UPDATE_CHANNELS = [
 export type UpdateChannel = Settings["updateChannel"];
 export function updateChannelDetail(channel: UpdateChannel): string {
   return channel === "canary"
-    ? "Canary 跟随 GitLab 流水线：main 的每次提交都会构建 windows-installer（hub.haitang000.cn/haitang000/rovebrowser）。"
-    : "Preview 从 GitHub（haitang000/RoveBrowser）获取稳定版本。";
+    ? "Canary 跟随 GitHub main 的 push 构建。可通过 GitHub 更新，或前往 Google Drive 手动下载。"
+    : "Preview 跟随 GitHub 上带版本号的正式发布和预发布。";
 }
 export function settingsFor(value?: Partial<Settings>): Settings {
   const settings = { ...defaultSettings(), ...value };

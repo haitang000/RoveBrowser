@@ -250,6 +250,10 @@
   font-size: 12px;
   white-space: nowrap;
 }
+.about-update-actions {
+  display: grid;
+  gap: 6px;
+}
 .about-search-result {
   width: 100%;
   margin: 0 0 16px;

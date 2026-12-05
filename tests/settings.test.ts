@@ -48,8 +48,9 @@ describe("Zigzag settings port", () => {
     expect(defaultSettings().updateChannel).toBe("preview");
     expect(updateChannelDetail("preview")).toContain("GitHub");
     expect(settingsFor({ updateChannel: "canary" }).updateChannel).toBe("canary");
-    expect(updateChannelDetail("canary")).toContain("每次提交");
-    expect(updateChannelDetail("canary")).toContain("windows-installer");
+    expect(updateChannelDetail("preview")).toContain("预发布");
+    expect(updateChannelDetail("canary")).toContain("GitHub main");
+    expect(updateChannelDetail("canary")).toContain("Google Drive");
     expect(settingsFor({ updateChannel: "nightly" as "preview" }).updateChannel).toBe("preview");
   });
   it("maps every section to an internal address and preserves it as a tab", () => {

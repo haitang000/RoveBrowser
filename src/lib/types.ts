@@ -193,6 +193,7 @@ declare global {
       channel?: string;
       version?: string;
       offerId?: string | null;
+      hasDriveDownload?: boolean;
       action?: string;
       peek?: Tab | null;
       id?: string;

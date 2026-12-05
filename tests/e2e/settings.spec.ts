@@ -1,6 +1,6 @@
 import { chooseBrowserMenuItem } from "./browser-menu";
 import { expect, test } from "@playwright/test";
-import type { Settings } from "../../src/lib/settings";
+import { settingsFor, type Settings } from "../../src/lib/settings";
 import type { Command } from "../../src/lib/types";
 
 test.beforeEach(async ({ page }) => {
@@ -674,6 +674,45 @@ test("an available update waits for explicit confirmation and sends the displaye
   await expect(page.getByRole("status")).toHaveText("更新包校验失败，已取消安装。");
   await expect(check).toBeEnabled();
   await expect(channel).toBeEnabled();
+});
+
+test("a Canary offer opens Google Drive independently of the GitHub installer", async ({ page }) => {
+  type CanaryWindow = Window & { updateCommands: Command[] };
+  await page.addInitScript((settings) => {
+    const w = window as CanaryWindow;
+    w.__ERA_NATIVE__ = true;
+    w.__ERA_INITIAL_STATE__ = {
+      spaces: [{ id: "personal", name: "Personal", color: "sky" }],
+      activeSpace: "personal", activeTab: "settings",
+      tabs: [{ id: "settings", spaceId: "personal", title: "设置", url: "rove://settings/about", pinned: false }],
+      favorites: [], pins: [], theme: "dark", sidebarCollapsed: false, closed: [], settings,
+    };
+    w.updateCommands = [];
+    w.ipc = { postMessage(text) { w.updateCommands.push(JSON.parse(text)); } };
+  }, settingsFor({ updateChannel: "canary" }));
+  await page.reload();
+
+  const offerId = "f38cd673-9ebf-4f4b-b2fa-ef0f28eb4882";
+  const report = (hasDriveDownload: boolean) => page.evaluate((payload) => window.__ERA_RECEIVE__?.(payload), {
+    type: "updateStatus", channel: "canary", phase: "available", version: "f99534f3", message: "发现新的 Canary 构建。",
+    offerId, hasDriveDownload,
+  });
+  const drive = page.getByRole("button", { name: "从 Google Drive 下载 ↗", exact: true });
+  const github = page.getByRole("button", { name: "通过 GitHub 更新…", exact: true });
+  const dialog = page.getByRole("alertdialog", { name: "更新并重启 Rove？" });
+  await report(false);
+  await expect(github).toBeVisible();
+  await expect(drive).toHaveCount(0);
+  await report(true);
+  await drive.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(github).toBeEnabled();
+  const commands = () => page.evaluate(() => (window as CanaryWindow).updateCommands.filter((c) => c.type.startsWith("update")));
+  expect(await commands()).toEqual([{ type: "updateOpenDrive", offerId }]);
+  await github.click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "确认更新并重启" }).click();
+  expect(await commands()).toEqual([{ type: "updateOpenDrive", offerId }, { type: "updateInstall", offerId }]);
 });
 
 test("settings keep search aligned and visible while the content scrolls", async ({ page }) => {

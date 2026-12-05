@@ -281,7 +281,7 @@ export const useBrowser = defineStore("browser", () => {
   }
   const updatePhases = ["idle", "checking", "current", "ahead", "available", "downloading", "extracting", "installing", "error"] as const;
   type UpdatePhase = (typeof updatePhases)[number];
-  type UpdateStatus = { phase: UpdatePhase; channel?: UpdateChannel; version?: string; message: string; offerId?: string };
+  type UpdateStatus = { phase: UpdatePhase; channel?: UpdateChannel; version?: string; message: string; offerId?: string; hasDriveDownload?: boolean };
   const idleUpdate: UpdateStatus = { phase: "idle", message: "" };
   const reportedUpdate = ref<UpdateStatus>(idleUpdate);
   const updateStatus = computed(() =>
@@ -299,6 +299,11 @@ export const useBrowser = defineStore("browser", () => {
   function installUpdate(offerId: string) {
     if (native && updateStatus.value.phase === "available" && updateStatus.value.offerId === offerId)
       send({ type: "updateInstall", offerId });
+  }
+  function openUpdateDrive(offerId: string) {
+    const offer = updateStatus.value;
+    if (native && offer.channel === "canary" && offer.phase === "available" && offer.hasDriveDownload && offer.offerId === offerId)
+      send({ type: "updateOpenDrive", offerId });
   }
   watch(() => settings.value.updateChannel, (channel) => {
     if (reportedUpdate.value.channel !== channel) reportedUpdate.value = idleUpdate;
@@ -939,6 +944,7 @@ export const useBrowser = defineStore("browser", () => {
         version: e.version,
         message: e.message,
         offerId: phase === "available" ? e.offerId ?? undefined : undefined,
+        hasDriveDownload: phase === "available" && e.channel === "canary" && e.hasDriveDownload === true,
       };
     }
     if (e.type === "state" && e.state) {
@@ -1142,6 +1148,7 @@ export const useBrowser = defineStore("browser", () => {
     updating,
     checkUpdates,
     installUpdate,
+    openUpdateDrive,
     shortcutLabel,
     shortcutTitle,
     dataClear,

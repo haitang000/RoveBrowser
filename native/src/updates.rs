@@ -1,7 +1,6 @@
 //! Update downloads for the two release channels.
-//! Preview reads GitHub Releases. Canary follows the GitLab pipeline: every
-//! commit on main builds the `windows-installer` job, so a new build is a new
-//! commit even when the package version stays the same.
+//! Preview reads versioned GitHub releases. Canary follows packaged pushes to
+//! main, comparing commits even when their package versions are the same.
 
 use crate::https;
 use crate::update_install::{PackageKind, PreparedUpdate};
@@ -23,11 +22,9 @@ use windows::{
 };
 
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
-/// Set by GitLab CI while `windows-installer` compiles this binary. Preview
-/// builds leave it empty, so they are not mistaken for that pipeline commit.
-pub const COMMIT: Option<&str> = option_env!("CI_COMMIT_SHA");
-const PREVIEW_API: &str = "https://api.github.com/repos/haitang000/RoveBrowser/releases/latest";
-const CANARY_PIPELINES: &str = "https://hub.haitang000.cn/api/v4/projects/haitang000%2Frovebrowser/pipelines?ref=main&status=success&order_by=id&sort=desc&per_page=5";
+const COMMIT: Option<&str> = option_env!("ROVE_CANARY_COMMIT");
+const PREVIEW_API: &str = "https://api.github.com/repos/haitang000/RoveBrowser/releases?per_page=20";
+const CANARY_API: &str = "https://api.github.com/repos/haitang000/RoveBrowser/releases/tags/canary";
 const JSON_LIMIT: u64 = 1024 * 1024;
 const SUM_LIMIT: u64 = 64 * 1024;
 const PACKAGE_LIMIT: u64 = 256 * 1024 * 1024;
@@ -120,10 +117,9 @@ struct Release {
     asset_name: String,
     asset_url: String,
     checksum_url: Option<String>,
-    /// SHA-256 already read from the canary job's checksum file.
     checksum: Option<String>,
-    /// Git commit of a canary pipeline build.
     commit: Option<String>,
+    drive_url: Option<String>,
 }
 #[derive(Clone, Debug)]
 enum Outcome {
@@ -175,15 +171,19 @@ pub fn check(channel: Channel) -> Result<Offer, Report> {
 }
 
 impl Offer {
+    pub fn drive_url(&self) -> Option<&str> {
+        self.release.drive_url.as_deref()
+    }
+
     pub fn prepare(self, progress: impl Fn(Report)) -> Result<(PreparedUpdate, Report), Report> {
-        let Self { channel, mut report, target, kind, release, .. } = self;
+        let Self { mut report, target, kind, release, .. } = self;
         report.phase = "downloading";
         report.message = "正在下载并校验更新包。".into();
         progress(report.clone());
         let result = (|| {
             let update = PreparedUpdate::new(target, kind)?;
             let notify = &progress;
-            download(channel, &release, &update.package(), &mut |received, total| {
+            download(&release, &update.package(), &mut |received, total| {
                 let Some(message) = download_progress(received, total) else { return };
                 if message == report.message { return; }
                 report.message = message;
@@ -266,42 +266,25 @@ fn canary_report(outcome: Result<&Outcome, &str>) -> Report {
     }
 }
 fn lookup(channel: Channel, kind: PackageKind) -> Result<Outcome, String> {
+    let api = match channel { Channel::Preview => PREVIEW_API, Channel::Canary => CANARY_API };
+    let body = get_text(api, true, "application/vnd.github+json", JSON_LIMIT)?;
     match channel {
         Channel::Preview => {
-            let body = get_text(PREVIEW_API, channel, true, "application/vnd.github+json", JSON_LIMIT)?;
-            let release = parse_github(&body, kind)?;
+            let release = parse_preview(&body, kind)?;
             let current = parse_version(CURRENT).map(|(version, _)| version).ok_or("无法识别当前版本。")?;
             Ok(judge(&current, release))
         }
-        Channel::Canary => lookup_canary(kind),
-    }
-}
-fn lookup_canary(kind: PackageKind) -> Result<Outcome, String> {
-    let pipelines = parse_pipelines(&get_text(CANARY_PIPELINES, Channel::Canary, true, "application/json", JSON_LIMIT)?)?;
-    let mut last_error = "Canary 通道还没有 Windows 安装包。".to_string();
-    for (id, sha) in pipelines.into_iter().take(5) {
-        if running_commit().is_some_and(|running| running.eq_ignore_ascii_case(&sha)) {
-            return Ok(Outcome::Current);
+        Channel::Canary => {
+            let release = parse_canary(&body, kind)?;
+            if running_commit().zip(release.commit.as_deref())
+                .is_some_and(|(running, published)| running.eq_ignore_ascii_case(published))
+            {
+                Ok(Outcome::Current)
+            } else {
+                Ok(Outcome::Available(release))
+            }
         }
-        let jobs_url = canary_jobs_url(id)?;
-        let jobs = match get_text(&jobs_url, Channel::Canary, true, "application/json", JSON_LIMIT) {
-            Ok(body) => body,
-            Err(error) => { last_error = error; continue; }
-        };
-        let Some(job_id) = installer_job_id(&jobs) else { continue };
-        let sums_url = canary_sums_url(job_id)?;
-        let sums = match get_text(&sums_url, Channel::Canary, true, "text/plain", SUM_LIMIT) {
-            Ok(body) => body,
-            Err(error) => { last_error = error; continue; }
-        };
-        let mut release = match parse_canary_sums(&sums, job_id, kind) {
-            Ok(release) => release,
-            Err(error) => { last_error = error; continue; }
-        };
-        release.commit = Some(sha);
-        return Ok(Outcome::Available(release));
     }
-    Err(last_error)
 }
 fn judge(current: &Version, release: Release) -> Outcome {
     match release.version.cmp(current) {
@@ -311,47 +294,16 @@ fn judge(current: &Version, release: Release) -> Outcome {
     }
 }
 
-fn parse_github(body: &str, kind: PackageKind) -> Result<Release, String> {
+fn parse_preview(body: &str, kind: PackageKind) -> Result<Release, String> {
     let value: Value = serde_json::from_str(body).map_err(|_| "无法读取 Preview 发布信息。")?;
-    if value.get("tag_name").is_none() {
-        let message = value.get("message").and_then(Value::as_str).unwrap_or("");
-        if message.to_ascii_lowercase().contains("rate limit") {
-            return Err("GitHub 暂时限制了更新检查，请稍后再试。".into());
-        }
-        return Err("Preview 通道还没有发布。".into());
-    }
-    release_from_github(&value, kind)
+    value.as_array().ok_or("无法读取 Preview 发布信息。")?.iter()
+        .filter(|item| item["draft"].as_bool() != Some(true))
+        .filter_map(|item| release_from_github(item, kind).ok())
+        .filter(|release| release.checksum.is_some() || release.checksum_url.is_some())
+        .max_by(|a, b| a.version.cmp(&b.version))
+        .ok_or_else(|| "Preview 通道还没有适用于当前 Rove 的更新包。".into())
 }
-fn parse_pipelines(body: &str) -> Result<Vec<(u64, String)>, String> {
-    let value: Value = serde_json::from_str(body).map_err(|_| "无法读取 Canary 流水线。")?;
-    let list = value.as_array().ok_or("Canary 通道还没有构建。")?;
-    let mut pipelines = vec![];
-    for item in list {
-        if item.get("ref").and_then(Value::as_str) != Some("main") || item.get("status").and_then(Value::as_str) != Some("success") {
-            continue;
-        }
-        let Some(id) = item.get("id").and_then(Value::as_u64) else { continue };
-        let Some(sha) = item.get("sha").and_then(Value::as_str).filter(|sha| is_commit(sha)) else { continue };
-        pipelines.push((id, sha.to_ascii_lowercase()));
-    }
-    pipelines.sort_by(|a, b| b.0.cmp(&a.0));
-    if pipelines.is_empty() { return Err("Canary 通道还没有构建。".into()); }
-    Ok(pipelines)
-}
-fn installer_job_id(body: &str) -> Option<u64> {
-    let value: Value = serde_json::from_str(body).ok()?;
-    value.as_array()?.iter().find_map(|job| {
-        if job.get("name").and_then(Value::as_str) == Some("windows-installer")
-            && job.get("status").and_then(Value::as_str) == Some("success")
-            && job.get("ref").and_then(Value::as_str) == Some("main")
-        {
-            job.get("id").and_then(Value::as_u64)
-        } else {
-            None
-        }
-    })
-}
-fn running_commit() -> Option<&'static str> {
+pub fn running_commit() -> Option<&'static str> {
     COMMIT.filter(|sha| is_commit(sha))
 }
 fn is_commit(sha: &str) -> bool {
@@ -360,58 +312,48 @@ fn is_commit(sha: &str) -> bool {
 fn short_sha(sha: &str) -> String {
     if is_commit(sha) { sha[..8].to_ascii_lowercase() } else { "未知".into() }
 }
-fn parse_canary_sums(body: &str, job_id: u64, kind: PackageKind) -> Result<Release, String> {
-    let mut best: Option<Release> = None;
-    for line in body.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') { continue; }
-        let mut parts = line.split_whitespace();
-        let Some(hash) = parts.next() else { continue };
-        let Some(file) = parts.next() else { continue };
-        let file = file.trim_start_matches('*');
-        if parts.next().is_some() || !sha256_digest(hash) {
-            continue;
-        }
-        let Some((version, version_text)) = package_version(file, kind).and_then(parse_version)
-        else { continue };
-        let release = Release {
-            version,
-            version_text,
-            notes: "来自 GitLab CI 的 windows-installer。".into(),
-            asset_name: file.to_string(),
-            asset_url: canary_artifact_url(job_id, file)?,
-            checksum_url: None,
-            checksum: Some(hash.to_ascii_lowercase()),
-            commit: None,
-        };
-        if best.as_ref().map(|current| release.version > current.version).unwrap_or(true) { best = Some(release); }
+fn parse_canary(body: &str, kind: PackageKind) -> Result<Release, String> {
+    const INVALID: &str = "无法读取 Canary 构建信息。";
+    let item: Value = serde_json::from_str(body).map_err(|_| INVALID)?;
+    if item["tag_name"] != "canary" || item["draft"] != false || item["prerelease"] != true {
+        return Err(INVALID.into());
     }
-    best.ok_or_else(|| "Canary 通道还没有 Windows 安装包。".into())
+    let manifest = item["body"].as_str().and_then(|body| body.lines().find_map(|line| {
+        line.strip_prefix("<!-- rove-canary: ")?.strip_suffix(" -->")
+    })).ok_or(INVALID)?;
+    let build: Value = serde_json::from_str(manifest).map_err(|_| INVALID)?;
+    let commit = build["commit"].as_str().filter(|sha| is_commit(sha)).ok_or(INVALID)?;
+    let run = build["run"].as_u64().filter(|&id| id > 0).ok_or(INVALID)?;
+    let attempt = build["attempt"].as_u64().filter(|&id| id > 0).ok_or(INVALID)?;
+    let (version, version_text) = build["version"].as_str().and_then(parse_version).ok_or(INVALID)?;
+    let asset_name = format!("Rove-{version_text}-canary.{run}.{attempt}{}", kind.suffix());
+    let asset = item["assets"].as_array().and_then(|assets| assets.iter().find(|asset| asset["name"] == asset_name))
+        .ok_or("Canary 通道还没有适用于当前 Rove 的更新包。")?;
+    let asset_url = github_asset_url(asset["browser_download_url"].as_str().unwrap_or(""), "canary", &asset_name)?;
+    let checksum = github_asset_digest(asset).ok_or("发布页缺少更新包的 SHA-256 校验值。")?;
+    let drive_key = match kind { PackageKind::Setup => "setupDrive", PackageKind::Portable => "portableDrive" };
+    let drive_url = build[drive_key].as_str().and_then(drive_file_url);
+    Ok(Release {
+        version, version_text, notes: String::new(), asset_name, asset_url,
+        checksum_url: None, checksum: Some(checksum), commit: Some(commit.to_owned()), drive_url,
+    })
 }
-fn canary_jobs_url(pipeline_id: u64) -> Result<String, String> {
-    pinned_canary_url(
-        &format!("https://hub.haitang000.cn/api/v4/projects/haitang000%2Frovebrowser/pipelines/{pipeline_id}/jobs"),
-        &format!("/api/v4/projects/haitang000%2Frovebrowser/pipelines/{pipeline_id}/jobs"),
-    )
-}
-fn canary_sums_url(job_id: u64) -> Result<String, String> {
-    pinned_canary_url(
-        &format!("https://hub.haitang000.cn/api/v4/projects/haitang000%2Frovebrowser/jobs/{job_id}/artifacts/release/SHA256SUMS.txt"),
-        &format!("/api/v4/projects/haitang000%2Frovebrowser/jobs/{job_id}/artifacts/release/SHA256SUMS.txt"),
-    )
-}
-fn canary_artifact_url(job_id: u64, name: &str) -> Result<String, String> {
-    pinned_canary_url(
-        &format!("https://hub.haitang000.cn/api/v4/projects/haitang000%2Frovebrowser/jobs/{job_id}/artifacts/release/{name}"),
-        &format!("/api/v4/projects/haitang000%2Frovebrowser/jobs/{job_id}/artifacts/release/{name}"),
-    )
-}
-fn pinned_canary_url(raw: &str, expected: &str) -> Result<String, String> {
-    let url = Url::parse(raw).map_err(|_| "发布文件地址无效。")?;
-    if !allowed(Channel::Canary, true, &url) || request_target(&url)? != expected {
-        return Err("发布文件地址无效。".into());
+
+fn drive_file_url(raw: &str) -> Option<String> {
+    let url = Url::parse(raw).ok()?;
+    if !trusted_https(&url) || url.host_str() != Some("drive.google.com") || url.path() != "/open" {
+        return None;
     }
-    Ok(url.to_string())
+    let mut params = url.query_pairs();
+    let (key, id) = params.next()?;
+    if key != "id" || params.next().is_some() || !valid_drive_id(&id) || url.fragment().is_some() {
+        return None;
+    }
+    Some(format!("https://drive.google.com/open?id={id}"))
+}
+
+fn valid_drive_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 128 && id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
 }
 fn release_from_github(item: &Value, kind: PackageKind) -> Result<Release, String> {
     let tag = item.get("tag_name").and_then(Value::as_str).ok_or("无法识别发布版本。")?;
@@ -424,18 +366,20 @@ fn release_from_github(item: &Value, kind: PackageKind) -> Result<Release, Strin
         let name = asset.get("name").and_then(Value::as_str).unwrap_or("");
         let raw = asset.get("browser_download_url").and_then(Value::as_str).unwrap_or("");
         if name == "SHA256SUMS.txt" {
-            checksum_url = Some(preview_asset_url(raw, tag, name)?);
+            checksum_url = Some(github_asset_url(raw, tag, name)?);
             continue;
         }
         if package_version(name, kind) != Some(version_text.as_str()) { continue; }
-        let url = preview_asset_url(raw, tag, name)?;
-        let digest = asset.get("digest").and_then(Value::as_str)
-            .and_then(|digest| digest.strip_prefix("sha256:"))
-            .filter(|digest| sha256_digest(digest)).map(str::to_owned);
+        let url = github_asset_url(raw, tag, name)?;
+        let digest = github_asset_digest(asset);
         package = Some((name.to_owned(), url, digest));
     }
     let Some((asset_name, asset_url, checksum)) = package else { return Err("这个版本没有适用于当前 Rove 的更新包。".into()); };
-    Ok(Release { version, version_text, notes, asset_name, asset_url, checksum_url, checksum, commit: None })
+    Ok(Release { version, version_text, notes, asset_name, asset_url, checksum_url, checksum, commit: None, drive_url: None })
+}
+fn github_asset_digest(asset: &Value) -> Option<String> {
+    let digest = asset["digest"].as_str()?.strip_prefix("sha256:")?;
+    sha256_digest(digest).then(|| digest.to_ascii_lowercase())
 }
 fn package_version(name: &str, kind: PackageKind) -> Option<&str> {
     let version = name.strip_prefix("Rove-")?.strip_suffix(kind.suffix())?;
@@ -445,23 +389,23 @@ fn package_version(name: &str, kind: PackageKind) -> Option<&str> {
         && version.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-')))
         .then_some(version)
 }
-fn preview_asset_url(raw: &str, tag: &str, name: &str) -> Result<String, String> {
+fn github_asset_url(raw: &str, tag: &str, name: &str) -> Result<String, String> {
     let url = Url::parse(raw).map_err(|_| "发布文件地址无效。")?;
     let expected = format!("/haitang000/RoveBrowser/releases/download/{tag}/{name}");
-    if !allowed(Channel::Preview, false, &url) || url.host_str() != Some("github.com") || request_target(&url)? != expected {
+    if !trusted_https(&url) || url.host_str() != Some("github.com") || request_target(&url)? != expected || url.fragment().is_some() {
         return Err("发布文件不在该版本的发布页上。".into());
     }
     Ok(url.to_string())
 }
-fn allowed(channel: Channel, api: bool, url: &Url) -> bool {
-    if url.scheme() != "https" || !matches!(url.port(), None | Some(443)) || !url.username().is_empty() || url.password().is_some() {
-        return false;
-    }
-    let Some(host) = url.host_str() else { return false; };
-    match (channel, api) {
-        (Channel::Preview, true) => host == "api.github.com",
-        (Channel::Preview, false) => host == "github.com" || host.ends_with(".githubusercontent.com"),
-        (Channel::Canary, _) => host == "hub.haitang000.cn",
+fn trusted_https(url: &Url) -> bool {
+    url.scheme() == "https" && matches!(url.port(), None | Some(443)) && url.username().is_empty() && url.password().is_none()
+}
+fn allowed(api: bool, url: &Url) -> bool {
+    if !trusted_https(url) { return false; }
+    match url.host_str() {
+        Some("api.github.com") => api,
+        Some(host) => !api && (host == "github.com" || host.ends_with(".githubusercontent.com")),
+        None => false,
     }
 }
 fn brief(text: &str) -> String {
@@ -477,7 +421,6 @@ fn brief(text: &str) -> String {
 }
 
 fn download(
-    channel: Channel,
     release: &Release,
     path: &Path,
     progress: &mut dyn FnMut(u64, Option<u64>),
@@ -486,12 +429,12 @@ fn download(
     let expected = if let Some(expected) = &release.checksum {
         expected.clone()
     } else if let Some(checksum) = &release.checksum_url {
-        let sums = get_text(checksum, channel, false, "text/plain", SUM_LIMIT)?;
+        let sums = get_text(checksum, false, "text/plain", SUM_LIMIT)?;
         checksum_for(&sums, &release.asset_name).ok_or("找不到这个更新包的校验值。")?
     } else {
         return Err("发布页缺少更新包的 SHA-256 校验值。".into());
     };
-    save_to(&url, channel, path, PACKAGE_LIMIT, progress)?;
+    save_to(&url, path, PACKAGE_LIMIT, progress)?;
     if !sha256_file(path)?.eq_ignore_ascii_case(&expected) {
         return Err("更新包校验失败，已取消安装。".into());
     }
@@ -577,45 +520,29 @@ pub fn sha256_file(path: &Path) -> Result<String, String> {
         Ok(out.iter().map(|byte| format!("{byte:02x}")).collect())
     }
 }
-fn get_text(raw: &str, channel: Channel, api: bool, accept: &str, max: u64) -> Result<String, String> {
+fn get_text(raw: &str, api: bool, accept: &str, max: u64) -> Result<String, String> {
     let url = Url::parse(raw).map_err(|_| "更新地址无效。")?;
-    let bytes = get_bytes(&url, channel, api, accept, max)?;
-    String::from_utf8(bytes).map_err(|_| "更新服务器返回了无法识别的内容。".into())
-}
-fn get_bytes(url: &Url, channel: Channel, api: bool, accept: &str, max: u64) -> Result<Vec<u8>, String> {
     let mut body = Vec::new();
-    fetch(url, channel, api, accept, max, API_TIMEOUTS, &mut |chunk| { body.extend_from_slice(chunk); Ok(()) })?;
+    https::fetch(&url, |url| allowed(api, url), accept, max, API_TIMEOUTS, &mut |chunk| {
+        body.extend_from_slice(chunk);
+        Ok(())
+    }).map_err(fetch_error)?;
     if body.is_empty() { return Err("更新服务器没有返回发布信息。".into()); }
-    Ok(body)
+    String::from_utf8(body).map_err(|_| "更新服务器返回了无法识别的内容。".into())
 }
 fn save_to(
     url: &Url,
-    channel: Channel,
     path: &Path,
     max: u64,
     progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> Result<(), String> {
     let mut file = std::fs::File::create_new(path).map_err(|_| "无法保存安装包。")?;
-    let result = fetch_with_progress(url, channel, max, DOWNLOAD_TIMEOUTS, &mut |chunk| {
+    let result = https::fetch_with_progress(url, |url| allowed(false, url), "application/octet-stream", max, DOWNLOAD_TIMEOUTS, &mut |chunk| {
         file.write_all(chunk).map_err(|_| "无法保存安装包。".into())
-    }, progress);
+    }, progress).map_err(fetch_error);
     drop(file);
     if result.is_err() { let _ = std::fs::remove_file(path); }
     result
-}
-fn fetch(start: &Url, channel: Channel, api: bool, accept: &str, max: u64, timeouts: [i32; 4], write: &mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<(), String> {
-    https::fetch(start, |url| allowed(channel, api, url), accept, max, timeouts, write).map_err(fetch_error)
-}
-fn fetch_with_progress(
-    start: &Url,
-    channel: Channel,
-    max: u64,
-    timeouts: [i32; 4],
-    write: &mut dyn FnMut(&[u8]) -> Result<(), String>,
-    progress: &mut dyn FnMut(u64, Option<u64>),
-) -> Result<(), String> {
-    https::fetch_with_progress(start, |url| allowed(channel, false, url), "application/octet-stream", max, timeouts, write, progress)
-        .map_err(fetch_error)
 }
 fn fetch_error(error: https::Error) -> String {
     match error {
@@ -669,43 +596,83 @@ mod tests {
                 {"name":"SHA256SUMS.txt","browser_download_url":"https://github.com/haitang000/RoveBrowser/releases/download/v0.2.0/SHA256SUMS.txt"}
             ]
         }"#;
-        let release = parse_github(body, PackageKind::Setup).unwrap();
+        let release = release_from_github(&serde_json::from_str(body).unwrap(), PackageKind::Setup).unwrap();
         assert_eq!(release.version_text, "0.2.0");
         assert!(release.asset_url.contains("setup.exe"));
         assert!(release.checksum_url.is_some());
-        let portable = parse_github(body, PackageKind::Portable).unwrap();
+        let portable = release_from_github(&serde_json::from_str(body).unwrap(), PackageKind::Portable).unwrap();
         assert!(portable.asset_url.ends_with("-windows-x64.zip"));
         assert_eq!(portable.checksum, Some("a".repeat(64)));
-        assert!(parse_github(r#"{"message":"API rate limit exceeded"}"#, PackageKind::Setup).unwrap_err().contains("稍后再试"));
         let hostile = r#"{
             "tag_name":"v9.9.9",
             "assets":[{"name":"Rove-9.9.9-windows-x64-setup.exe","browser_download_url":"https://evil.example/Rove-9.9.9-windows-x64-setup.exe"}]
         }"#;
-        assert!(parse_github(hostile, PackageKind::Setup).is_err());
+        assert!(release_from_github(&serde_json::from_str(hostile).unwrap(), PackageKind::Setup).is_err());
     }
     #[test]
-    fn canary_follows_each_pipeline_commit_not_the_package_version() {
-        let hash = "841f1241ba975d6927fcf5b7f045dfefaf2bc2001e212c25c6d6e0f10e6c0818";
-        let sums = format!("{hash}  Rove-0.1.2-windows-x64-setup.exe\n{}  Rove-0.1.2-windows-x64.zip\n", "b".repeat(64));
-        let release = parse_canary_sums(&sums, 147, PackageKind::Setup).unwrap();
-        assert!(release.asset_url.contains("/jobs/147/artifacts/release/Rove-0.1.2-windows-x64-setup.exe"));
-        assert!(!release.asset_url.contains("job="));
-        let pipelines = parse_pipelines(r#"[
-            {"id":70,"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ref":"feature","status":"success"},
-            {"id":72,"sha":"F99534F3508FDFF6F7D17FAF0A28D7CB54C99E38","ref":"main","status":"success"},
-            {"id":71,"sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","ref":"main","status":"failed"}
-        ]"#).unwrap();
-        assert_eq!(pipelines, vec![(72, "f99534f3508fdff6f7d17faf0a28d7cb54c99e38".into())]);
-        let jobs = r#"[{"id":151,"name":"frontend","status":"success","ref":"main"},{"id":152,"name":"windows-installer","status":"success","ref":"main"}]"#;
-        assert_eq!(installer_job_id(jobs), Some(152));
-        let built = parse_canary_sums(&sums, 152, PackageKind::Portable).unwrap();
-        assert!(built.asset_url.ends_with("/jobs/152/artifacts/release/Rove-0.1.2-windows-x64.zip"));
-        assert_eq!(built.checksum, Some("b".repeat(64)));
-        assert_eq!(release.version, built.version);
-        assert!(parse_canary_sums("abcd  Rove-0.2.0-windows-x64.zip\n", 1, PackageKind::Portable).is_err());
-        let target = request_target(&Url::parse(CANARY_PIPELINES).unwrap()).unwrap();
-        assert!(target.contains("haitang000%2Frovebrowser"));
-        assert!(target.contains("ref=main"));
+    fn preview_selects_versioned_releases_including_prereleases() {
+        let release = |version: &str, draft| {
+            let tag = format!("v{version}");
+            serde_json::json!({"tag_name":tag, "draft":draft, "prerelease":version.contains('-'),
+                "assets":[asset(&tag, &format!("Rove-{version}-windows-x64-setup.exe"))]})
+        };
+        let body = serde_json::json!([
+            {"tag_name":"canary","draft":false,"prerelease":true,"assets":[]},
+            release("0.1.3-beta.2", false),
+            release("0.1.5", true),
+            release("0.1.2", false),
+        ]);
+        assert_eq!(parse_preview(&body.to_string(), PackageKind::Setup).unwrap().version_text, "0.1.3-beta.2");
+        let body = serde_json::json!([release("0.1.3", false), release("0.1.3-beta.2", false)]);
+        assert_eq!(parse_preview(&body.to_string(), PackageKind::Setup).unwrap().version_text, "0.1.3");
+    }
+
+    fn asset(tag: &str, name: &str) -> Value {
+        serde_json::json!({
+            "name":name,
+            "browser_download_url":format!("https://github.com/haitang000/RoveBrowser/releases/download/{tag}/{name}"),
+            "digest":format!("sha256:{}", "a".repeat(64))
+        })
+    }
+
+    #[test]
+    fn canary_selects_the_published_attempt_and_matching_drive_package() {
+        let commit = "f99534f3508fdff6f7d17faf0a28d7cb54c99e38";
+        let manifest = serde_json::json!({
+            "commit":commit, "version":"0.1.2", "run":147, "attempt":2,
+            "setupDrive":"https://drive.google.com/open?id=setup_abc",
+            "portableDrive":"https://drive.google.com/open?id=archive_abc"
+        });
+        let mut body = serde_json::json!({
+            "tag_name":"canary", "draft":false, "prerelease":true,
+            "body":format!("Canary\n<!-- rove-canary: {manifest} -->"),
+            "assets":[
+                asset("canary", "Rove-0.1.2-canary.147.1-windows-x64-setup.exe"),
+                asset("canary", "Rove-0.1.2-canary.147.2-windows-x64-setup.exe"),
+                asset("canary", "Rove-0.1.2-canary.147.2-windows-x64.zip")
+            ]
+        });
+        let installed = parse_canary(&body.to_string(), PackageKind::Setup).unwrap();
+        assert!(installed.asset_url.ends_with("/Rove-0.1.2-canary.147.2-windows-x64-setup.exe"));
+        assert_eq!(installed.commit.as_deref(), Some(commit));
+        assert_eq!(installed.drive_url.as_deref(), Some("https://drive.google.com/open?id=setup_abc"));
+        let portable = parse_canary(&body.to_string(), PackageKind::Portable).unwrap();
+        assert_eq!(portable.drive_url.as_deref(), Some("https://drive.google.com/open?id=archive_abc"));
+        body["assets"][1]["digest"] = Value::Null;
+        assert!(parse_canary(&body.to_string(), PackageKind::Setup).is_err());
+    }
+
+    #[test]
+    fn drive_links_cannot_open_other_hosts_or_redirect_endpoints() {
+        for url in [
+            "https://drive.google.com.bad.example/open?id=good",
+            "https://drive.google.com@bad.example/open?id=good",
+            "https://drive.google.com/open?id=good&continue=https://bad.example",
+            "https://drive.google.com/url?id=good",
+            "https://drive.google.com/open?id=https%3A%2F%2Fbad.example",
+        ] {
+            assert!(drive_file_url(url).is_none(), "{url}");
+        }
     }
     #[test]
     fn download_progress_is_shown_in_parentheses() {
@@ -727,10 +694,10 @@ mod tests {
     }
     #[test]
     fn judging_a_release_offers_only_a_newer_version() {
-        let older = parse_github(r#"{
+        let older = release_from_github(&serde_json::from_str(r#"{
             "tag_name":"v0.0.1",
             "assets":[{"name":"Rove-0.0.1-windows-x64-setup.exe","browser_download_url":"https://github.com/haitang000/RoveBrowser/releases/download/v0.0.1/Rove-0.0.1-windows-x64-setup.exe"}]
-        }"#, PackageKind::Setup).unwrap();
+        }"#).unwrap(), PackageKind::Setup).unwrap();
         let current = parse_version(CURRENT).unwrap().0;
         assert!(matches!(judge(&current, older), Outcome::Ahead { .. }));
     }

@@ -972,8 +972,9 @@ impl App {
         true
     }
     fn publish_update(&self, report: crate::updates::Report) {
-        let offer_id = self.update_offer.as_ref().map(|offer| &offer.id);
-        self.emit(json!({"type":"updateStatus","phase":report.phase,"channel":report.channel,"version":report.version,"message":report.message,"offerId":offer_id}));
+        let offer = self.update_offer.as_ref().filter(|_| report.phase == "available");
+        self.emit(json!({"type":"updateStatus","phase":report.phase,"channel":report.channel,"version":report.version,"message":report.message,
+            "offerId":offer.map(|offer| &offer.id), "hasDriveDownload":offer.is_some_and(|offer| offer.drive_url().is_some())}));
     }
     /// One-time: replace icons an older build enlarged to 64 pixels. Each saved
     /// site is asked for its own icon in the background and the replacements
@@ -4708,6 +4709,16 @@ impl App {
                 std::thread::spawn(move || {
                     let _ = proxy.send_event(Event::UpdateChecked(crate::updates::check(channel)));
                 });
+                return;
+            }
+            Command::UpdateOpenDrive { offer_id } => {
+                if self.updating || self.state.settings.update_channel != "canary" { return; }
+                let Some(url) = self.update_offer.as_ref()
+                    .filter(|offer| offer.id == offer_id && offer.channel == crate::updates::Channel::Canary)
+                    .and_then(|offer| offer.drive_url()) else { return; };
+                let url = HSTRING::from(url);
+                let result = unsafe { ShellExecuteW(None, windows::core::w!("open"), &url, None, None, SW_SHOWNORMAL) };
+                if result.0 as isize <= 32 { self.error("无法打开 Google Drive 下载页面。"); }
                 return;
             }
             Command::UpdateInstall { offer_id } => {
