@@ -575,6 +575,52 @@ kbd {
   min-height: 0;
   padding-top: var(--sidebar-list-inset);
 }
+@supports (animation-timeline: scroll()) and (animation-range: 0px 1px) {
+  .space-list {
+    --space-list-blur-height: 40px;
+    --space-list-fade-height: 18px;
+    padding-top: 0;
+    /* Fade clipped cards into the sidebar backdrop as they reach the top. */
+    mask-image: linear-gradient(transparent, #000 var(--space-list-fade-height));
+    mask-size: 100% calc(100% + var(--space-list-fade-height));
+    mask-repeat: no-repeat;
+    mask-position: left bottom;
+    animation: space-list-fade linear both;
+    animation-timeline: scroll(self block);
+    animation-range: 0px var(--sidebar-list-inset);
+  }
+  .space-list::before {
+    content: "";
+    display: block;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    height: var(--space-list-blur-height);
+    /* Keep the original spacing before the first row. */
+    margin-bottom: calc(var(--sidebar-list-inset) - var(--space-list-blur-height));
+    pointer-events: none;
+    opacity: 0;
+    backdrop-filter: blur(6px);
+    mask-image: linear-gradient(
+      #000,
+      rgb(0 0 0 / 90%) 20%,
+      rgb(0 0 0 / 65%) 40%,
+      rgb(0 0 0 / 35%) 60%,
+      rgb(0 0 0 / 10%) 80%,
+      transparent
+    );
+    animation: space-list-blur linear both;
+    animation-timeline: scroll();
+    animation-range: 0px var(--space-list-blur-height);
+  }
+  @keyframes space-list-fade {
+    to { mask-position: left top; }
+  }
+  @keyframes space-list-blur {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+}
 /* Chromium's stock scrollbar is replaced by an ambient pill that only appears
  * while the list moves. The heavy top inset lowers the pill's visual centre so
  * it hangs away from the header instead of reading as part of it. */

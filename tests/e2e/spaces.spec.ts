@@ -324,9 +324,13 @@ test("a cancelled reduced-motion gesture leaves the current list fully visible",
     target.dispatchEvent(new WheelEvent("wheel", { deltaX: 30, bubbles: true, cancelable: true }));
     await new Promise((resolve) => setTimeout(resolve, 170));
     const panes = Array.from(document.querySelectorAll(".space-list"));
-    return panes.map((e) => ({ name: e.getAttribute("aria-label"), opacity: getComputedStyle(e).opacity, animations: e.getAnimations().length }));
+    return panes.map((pane) => ({
+      name: pane.getAttribute("aria-label"),
+      opacity: getComputedStyle(pane).opacity,
+      timeBasedAnimations: pane.getAnimations().filter((animation) => animation.timeline === document.timeline).length,
+    }));
   });
-  expect(result).toEqual([{ name: "Personal", opacity: "1", animations: 0 }]);
+  expect(result).toEqual([{ name: "Personal", opacity: "1", timeBasedAnimations: 0 }]);
 });
 
 test("same-color native state broadcasts leave the background animation alone", async ({ page }) => {

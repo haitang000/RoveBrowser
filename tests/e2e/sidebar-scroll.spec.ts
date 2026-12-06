@@ -18,7 +18,7 @@ test("sidebar scrollbar stays hidden until the list scrolls", async ({
   await expect(list).not.toHaveClass(/scrolling/, { timeout: 2500 });
 });
 
-test("a real wheel over the tab list shows the ambient bar, then it fades", async ({
+test("the tab list softens its top edge with scroll depth while the ambient bar fades", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 480, height: 400 });
@@ -34,8 +34,21 @@ test("a real wheel over the tab list shows the ambient bar, then it fades", asyn
       list.evaluate((element) => element.scrollHeight > element.clientHeight),
     )
     .toBe(true);
+  const blurOpacity = () =>
+    list.evaluate((element) => Number(getComputedStyle(element, "::before").opacity));
+  await expect.poll(blurOpacity).toBe(0);
+  await expect(list).toHaveCSS("mask-position", "0% 100%");
   await list.hover();
   await page.mouse.wheel(0, 120);
   await expect(list).toHaveClass(/scrolling/);
+  await expect.poll(blurOpacity).toBe(1);
+  await expect(list).toHaveCSS("mask-position", "0% 0%");
   await expect(list).not.toHaveClass(/scrolling/, { timeout: 2500 });
+  await expect.poll(blurOpacity).toBe(1);
+
+  await list.evaluate((element) => { element.scrollTop = 20; });
+  await expect.poll(blurOpacity).toBeCloseTo(0.5);
+  await page.mouse.wheel(0, -120);
+  await expect.poll(blurOpacity).toBe(0);
+  await expect(list).toHaveCSS("mask-position", "0% 100%");
 });
