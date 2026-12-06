@@ -104,7 +104,7 @@ onBeforeUnmount(saveNote);
       <p :id="`github-help-${widget.id}`" :class="{ 'nt-form-error': usernameError }">{{ usernameError || b.t('仅查询公开贡献记录 · 数据由 GitHub Contributions API 提供') }}</p>
     </form>
     <div v-else-if="loading" class="nt-widget-message" role="status">{{ b.t('正在加载贡献记录…') }}</div>
-    <div v-else-if="contributionError" class="nt-widget-message" role="status"><span>{{ contributionError }}</span><button class="nt-text-button" @click="retry++">{{ b.t('重试') }}</button></div>
+    <div v-else-if="contributionError" class="nt-widget-message" role="status"><span>{{ b.message(contributionError) }}</span><button class="nt-text-button" @click="retry++">{{ b.t('重试') }}</button></div>
     <template v-else>
       <button class="nt-contribution-link" :aria-label="b.t('打开 GitHub 个人主页')" @click="emit('navigate', `https://github.com/${widget.username}`)">
         <span class="nt-contribution-summary"><strong>{{ total.toLocaleString() }}</strong> contributions in the last year</span>

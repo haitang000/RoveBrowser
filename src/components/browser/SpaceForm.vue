@@ -87,7 +87,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <div class="space-form-actions">
-      <p v-if="b.error" role="alert">{{ b.error }}</p>
+      <p v-if="b.error" role="alert">{{ b.message(b.error) }}</p>
       <slot />
     </div>
     <Teleport to="body">

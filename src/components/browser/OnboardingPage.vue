@@ -90,7 +90,7 @@ onMounted(focusHeading);
         <h1 id="onboarding-title" ref="heading" class="onboarding-wordmark" tabindex="-1">Rove</h1>
         <p class="onboarding-hello-note">{{ b.t('少一点纷扰，多一点自由。') }}</p>
         <button class="onboarding-primary onboarding-primary-light onboarding-start" :disabled="busy" @click="advance()">{{ b.t('开始使用') }} <Icon name="arrow" :size="18" /></button>
-        <p v-if="b.error" class="onboarding-error" role="alert">{{ b.error }}</p>
+        <p v-if="b.error" class="onboarding-error" role="alert">{{ b.message(b.error) }}</p>
       </section>
       <section v-else :key="step" class="onboarding-step" aria-labelledby="onboarding-title" aria-describedby="onboarding-subtitle">
         <div class="onboarding-copy">
@@ -100,7 +100,7 @@ onMounted(focusHeading);
             <p id="onboarding-subtitle" class="onboarding-subtitle">{{ subtitles[step] }}</p>
           </div>
           <footer class="onboarding-footer">
-            <p v-if="b.error" class="onboarding-error" role="alert">{{ b.error }}</p>
+            <p v-if="b.error" class="onboarding-error" role="alert">{{ b.message(b.error) }}</p>
             <button class="onboarding-primary" :disabled="busy || b.importBusy" @click="advance()">
               <Icon v-if="importing" name="spinner" class="reload-spinner" :size="18" />
               {{ importing ? b.t('正在导入，请稍候…') : b.importBusy ? b.t('请稍候…') : primaryTitle }}

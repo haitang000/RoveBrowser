@@ -52,9 +52,9 @@ export function downloadStatus(item: DownloadItem, language: InterfaceLanguage =
         ? t("文件已被移动或删除")
         : `${t("已完成")} · ${formatBytes(item.total || item.received)}`;
     case "failed":
-      return item.failure ? `${t("失败")} · ${item.failure}` : t("下载失败");
+      return item.failure ? `${t("失败")} · ${t(item.failure)}` : t("下载失败");
     case "blocked":
-      return item.failure ? `${t("已被安全拦截")} · ${item.failure}` : t("已被安全拦截");
+      return item.failure ? `${t("已被安全拦截")} · ${t(item.failure)}` : t("已被安全拦截");
     case "cancelled":
       return t("已取消");
     default:

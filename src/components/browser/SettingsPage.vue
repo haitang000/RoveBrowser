@@ -863,7 +863,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", record, true));
               class="settings-feedback"
               role="status"
             >
-              {{ notice }}
+              {{ b.message(notice) }}
             </p>
             <section
               v-for="group in visibleGroups"
@@ -1128,7 +1128,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", record, true));
             @commit="spaceLook = $event"
             @preview="spaceLook = $event"
           />
-          <p v-if="notice" role="status">{{ notice }}</p>
+          <p v-if="notice" role="status">{{ b.message(notice) }}</p>
           <footer>
             <button
               type="button"

@@ -70,7 +70,7 @@ onBeforeUnmount(() => {
           </div>
           <ExtensionReviewDetails v-else-if="b.extensions.review" :review="b.extensions.review" />
           <h2 v-else>{{ b.t('确认安装扩展') }}</h2>
-          <p v-if="b.extensions.error" class="extension-message" role="alert">{{ b.extensions.error }}</p>
+          <p v-if="b.extensions.error" class="extension-message" role="alert">{{ b.message(b.extensions.error) }}</p>
           <ExtensionProgress v-else-if="b.extensions.progress" :progress="b.extensions.progress" class="extension-dialog-progress" />
           <p v-else-if="b.extensions.busy || submitting" class="extension-message" role="status">{{ b.t('正在处理扩展…') }}</p>
           <div class="extension-dialog-actions">

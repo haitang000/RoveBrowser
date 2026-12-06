@@ -1234,7 +1234,7 @@ impl App {
     fn save_screenshot(&self, title: &str, png: &[u8]) {
         if self.quit_pending { return; }
         let Some(owner) = self.window_hwnd() else { return };
-        let message = match crate::page_output::screenshot_destination(owner, title) {
+        let message = match crate::page_output::screenshot_destination(owner, title, &self.state.settings.language) {
             Ok(None) => return,
             Ok(Some(path)) if crate::page_output::save_screenshot(&path, png).is_ok() => "网页截图已保存",
             _ => "无法保存网页截图",
@@ -1613,7 +1613,7 @@ impl App {
                     if matches!(event, PageLoadEvent::Finished) { let _ = proxy.send_event(Event::ReaderReady(ticket)); }
                 }
             })
-            .with_html(crate::reader::html(&article, &self.state.reader_preferences))
+            .with_html(crate::reader::html(&article, &self.state.reader_preferences, &self.state.settings.language))
             .build_as_child(self.window.as_ref().ok_or("窗口尚未就绪")?)?;
         self.remember_web_environment(&view);
         // Reveal at DOM readiness, without waiting for slow article images.
@@ -1626,7 +1626,7 @@ impl App {
         self.track_webview_focus(&view)?;
         self.register_page_menu(&view);
         register_accelerators(&view, self.proxy.clone(), self.find_open.clone(), self.peek_visible.clone(), self.downloads_open.clone(), self.tab_switching.clone(), self.live_settings.clone(), None)?;
-        let error_page = crate::error_page::install(&view, self.state.theme == "dark")?;
+        let error_page = crate::error_page::install(&view, self.state.theme == "dark", &self.state.settings.language)?;
         let page = Page {
             permission_document: Default::default(),
             media: Rc::default(),
@@ -2459,7 +2459,7 @@ impl App {
             navigation.clone(),
             self.live_settings.clone(),
         )?;
-        let error_page = crate::error_page::install(&view, self.state.theme == "dark")?;
+        let error_page = crate::error_page::install(&view, self.state.theme == "dark", &self.state.settings.language)?;
         register_page_loading(&view, tab.id.clone(), self.proxy.clone())?;
         let _ = crate::site::set_muted(&view, tab.muted);
         let permission_document = Rc::new(permissions::Document::default());
@@ -2605,7 +2605,7 @@ impl App {
             self.remember_web_environment(&view);
             crate::web_settings::apply(&view, &self.state.settings)?;
             permissions::deny_preview_requests(&view)?;
-            let error_page = crate::error_page::install(&view, self.state.theme == "dark")?;
+            let error_page = crate::error_page::install(&view, self.state.theme == "dark", &self.state.settings.language)?;
             crate::preview::observe_navigation(&view, move |stage| {
                 let _ = proxy.send_event(Event::PreviewNavigation(key.clone(), epoch, stage));
             })?;
@@ -4121,7 +4121,7 @@ impl App {
                     return;
                 };
                 self.extension_candidate = None;
-                match extensions::choose_folder(owner) {
+                match extensions::choose_folder(owner, &self.state.settings.language) {
                     Ok(Some(path)) => {
                         self.prepare_extension(extensions::LOCAL_PREPARATION, move |root, progress| {
                             extensions::prepare(root, &path, progress)
@@ -4509,7 +4509,7 @@ impl App {
                 }
                 Command::ImportPasswords => {
                     let owner = self.window.as_ref().and_then(|w| w.window_handle().ok()).and_then(|handle| match handle.as_raw() { RawWindowHandle::Win32(h) => Some(HWND(h.hwnd.get() as *mut _)), _ => None });
-                    match crate::passwords::choose_csv(owner) {
+                    match crate::passwords::choose_csv(owner, &self.state.settings.language) {
                         Ok(Some(path)) => {
                             self.import_busy = true;
                             self.emit(json!({"type":"importState","importBusy":true}));
@@ -5582,6 +5582,13 @@ impl App {
                         self.update_offer = None;
                     }
                     let mut errors = vec![];
+                    let language = &self.state.settings.language;
+                    for page in self.pages.values().chain(self.peek.iter().map(|p| &p.page)) {
+                        page.error_page.set_language(&page.view, language);
+                    }
+                    for render in self.preview_renders.values() {
+                        render.error_page.set_language(&render.view, language);
+                    }
                     for view in self.pages.values().map(|p| &p.view).chain(self.peek.iter().map(|p| &p.page.view)).chain(self.preview_renders.values().map(|p| &p.view)) {
                         if let Err(e) = crate::web_settings::apply(view, &self.state.settings) { errors.push(e); }
                         if !self.state.settings.autofill { let _ = view.evaluate_script("window.dispatchEvent(new Event('__rove_disable_imported_logins'))"); }
@@ -5963,7 +5970,7 @@ impl ApplicationHandler<Event> for App {
                 let report = match result {
                     Ok((update, mut report)) => {
                         let started = if self.flush_session() {
-                            update.start()
+                            update.start(&self.state.settings.language)
                         } else {
                             Err("无法保存浏览会话，已取消更新。".into())
                         };
@@ -6173,7 +6180,7 @@ impl ApplicationHandler<Event> for App {
                     self.page_save.take();
                     return;
                 };
-                if let Err(error) = save.choose_path(owner) {
+                if let Err(error) = save.choose_path(owner, &self.state.settings.language) {
                     self.toast(&format!("无法另存网页：{error}"), None);
                 }
             }

@@ -43,7 +43,7 @@ function changeChannel(event: Event) {
         </span>
         <div class="setting-description">
           <strong>{{ b.t('软件更新') }}</strong>
-          <p role="status">{{ b.t(b.updateStatus.message || '检查所选通道是否有新版本。') }}</p>
+          <p role="status">{{ b.message(b.updateStatus.message || '检查所选通道是否有新版本。') }}</p>
         </div>
         <div v-if="b.updateStatus.phase === 'available' && b.updateStatus.offerId" class="about-update-actions">
           <button class="primary-button" @click="emit('confirmUpdate', b.updateStatus.offerId)">

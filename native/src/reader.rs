@@ -170,7 +170,7 @@ pub(crate) fn language(declared: &str, sample: &str) -> String {
     declared.into()
 }
 
-pub fn html(article: &Article, preferences: &Preferences) -> String {
+pub fn html(article: &Article, preferences: &Preferences, interface_language: &str) -> String {
     // Readability is an extractor, not a sanitizer. Strip executable content,
     // event attributes, forms and embedded documents before crossing origins.
     let content = ammonia::Builder::default()
@@ -193,6 +193,12 @@ pub fn html(article: &Article, preferences: &Preferences) -> String {
     let title = escape(&title(article, &author));
     let lang = escape(&language(&article.lang, &article.sample));
     let date = escape(&article.published);
+    let site = escape(&article.site);
+    let (link_lang, original) = if interface_language == "en" {
+        ("en", format!("Read the original on {site}"))
+    } else {
+        ("zh-CN", format!("在 {site} 阅读原文"))
+    };
     let byline = if author.is_empty() && date.is_empty() {
         String::new()
     } else {
@@ -202,15 +208,13 @@ pub fn html(article: &Article, preferences: &Preferences) -> String {
         )
     };
     format!(
-        r#"<!doctype html><html lang="{lang}" data-reader-phase="loading" data-theme="{}" data-face="{}" style="--size:{}px;--measure:{}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src http: https: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><title>{title}</title><style>{}</style></head><body><main><header><p class="site">{}</p><h1 class="title">{title}</h1>{byline}</header><article>{content}</article><footer class="end"><a href="{}">在 {} 阅读原文</a></footer></main></body></html>"#,
+        r#"<!doctype html><html lang="{lang}" data-reader-phase="loading" data-theme="{}" data-face="{}" style="--size:{}px;--measure:{}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src http: https: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><title>{title}</title><style>{}</style></head><body><main><header><p class="site">{site}</p><h1 class="title">{title}</h1>{byline}</header><article>{content}</article><footer class="end"><a lang="{link_lang}" href="{}">{original}</a></footer></main></body></html>"#,
         preferences.theme,
         preferences.face,
         preferences.size,
         preferences.measure(),
         include_str!("reader/reader.css"),
-        escape(&article.site),
-        escape(&article.url),
-        escape(&article.site)
+        escape(&article.url)
     )
 }
 
@@ -230,7 +234,8 @@ mod tests {
         let article = Article { title: "<unsafe> - Example".into(), byline: "By Alice".into(), site: "Example".into(), site_title: String::new(),
             content: r#"<script>alert(1)</script><iframe src="https://evil.test"></iframe><p onclick="alert(1)">正文 <a href="/next">next</a><a href="javascript:alert(1)">bad</a><img src="/photo.png" onerror="alert(1)"></p>"#.into(),
             length: 100, lang: "en".into(), sample: String::new(), published: String::new(), url: "https://example.test/article".into() };
-        let html = html(&article, &Preferences::default());
+        let html = html(&article, &Preferences::default(), "en");
+        assert!(html.contains("Read the original on "));
         assert!(!html.contains("<script"));
         assert!(!html.contains("<iframe"));
         assert!(!html.contains("onclick"));

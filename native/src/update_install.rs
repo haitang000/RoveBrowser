@@ -138,13 +138,14 @@ impl PreparedUpdate {
         Ok(())
     }
 
-    pub fn start(mut self) -> Result<(), String> {
+    pub fn start(mut self, language: &str) -> Result<(), String> {
         Command::new(workspace(self.id).join(HELPER_EXE))
             .arg(MODE)
             .arg(std::process::id().to_string())
             .arg(&self.target)
             .arg(self.kind.file())
             .arg(&self.original_hash)
+            .arg(language)
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("无法启动更新程序：{e}"))?;
@@ -284,18 +285,24 @@ pub fn run_helper() -> bool {
     let Some(hash) = args.next().and_then(|arg| arg.into_string().ok()) else {
         return true;
     };
-    run_update(id, parent, &target, kind, &hash);
+    let english = args.next().is_some_and(|language| language == "en");
+    run_update(id, parent, &target, kind, &hash, english);
     true
 }
 
-fn show_restart_notification() -> Result<(), Box<dyn std::error::Error>> {
+fn show_restart_notification(english: bool) -> Result<(), Box<dyn std::error::Error>> {
     const APP_ID: &str = "Rove.Browser.Updates";
-    const TOAST: &str = r#"<toast>
+    let (title, description) = if english {
+        ("Rove is applying an update", "Rove will reopen when the update is complete.")
+    } else {
+        ("Rove 正在重启以应用更新", "这可能需要一些时间，更新完成后 Rove 将重新启动")
+    };
+    let toast = format!(r#"<toast>
         <visual><binding template="ToastGeneric">
-            <text>Rove 正在重启以应用更新</text>
-            <text>这可能需要一些时间，更新完成后 Rove 将重新启动</text>
+            <text>{title}</text>
+            <text>{description}</text>
         </binding></visual>
-    </toast>"#;
+    </toast>"#);
 
     // A per-user identity also works when the portable copy has no shortcut.
     let (registration, _) = RegKey::predef(HKEY_CURRENT_USER)
@@ -305,7 +312,7 @@ fn show_restart_notification() -> Result<(), Box<dyn std::error::Error>> {
     unsafe { RoInitialize(RO_INIT_MULTITHREADED)? };
     let result = (|| -> windows::core::Result<()> {
         let content = XmlDocument::new()?;
-        content.LoadXml(&HSTRING::from(TOAST))?;
+        content.LoadXml(&HSTRING::from(&toast))?;
         let notification = ToastNotification::CreateToastNotification(&content)?;
         notification.SetTag(&HSTRING::from("update-restart"))?;
 
@@ -325,7 +332,7 @@ fn show_restart_notification() -> Result<(), Box<dyn std::error::Error>> {
     result.map_err(Into::into)
 }
 
-fn run_update(id: Uuid, parent: u32, target: &Path, kind: PackageKind, hash: &str) {
+fn run_update(id: Uuid, parent: u32, target: &Path, kind: PackageKind, hash: &str, english: bool) {
     let directory = target.parent().unwrap();
     let stage = portable_stage(directory, id);
     let downloaded = workspace(id).join(kind.file());
@@ -343,7 +350,7 @@ fn run_update(id: Uuid, parent: u32, target: &Path, kind: PackageKind, hash: &st
         if sha256_file(target)? != hash {
             return Err("程序文件已变化，请重新检查更新。".into());
         }
-        if let Err(error) = show_restart_notification() {
+        if let Err(error) = show_restart_notification(english) {
             eprintln!("Rove update notification: {error}");
         }
         match kind {

@@ -140,7 +140,7 @@ function clickClear() {
           v-if="tabs.length || undoActive"
           class="clear-tabs"
           :class="{ armed: armed && !undoActive, undo: undoActive }"
-          :aria-label="undoActive ? b.t('撤销刚才关闭的标签页') : clearPlan.faded ? `关闭 ${clearPlan.ids.length} 个旧标签页` : `关闭 ${clearPlan.ids.length} 个标签页`"
+          :aria-label="undoActive ? b.t('撤销刚才关闭的标签页') : b.t(clearPlan.faded ? '关闭 {count} 个旧标签页' : '关闭 {count} 个标签页', { count: clearPlan.ids.length })"
           :title="undoActive ? b.t('撤销刚才的批量关闭（4 秒内）') : clearPlan.faded ? b.t('先关闭很久没看的标签页；再次点击关闭其余') : b.t('关闭其他标签页；再次点击关闭当前页')"
           @pointerenter="enterClear"
           @pointerleave="disarm()"

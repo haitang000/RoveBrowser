@@ -137,7 +137,7 @@ watch(
                     v-if="b.thumbnails[id]"
                     class="tab-snapshot"
                     :src="b.thumbnails[id]"
-                    :alt="`${titleFor(id, t.title)} 的真实网页缩略图`"
+                :alt="b.t('{name} 的真实网页缩略图', { name: titleFor(id, t.title) })"
                     draggable="false"
                   />
                   <div v-else class="snapshot-empty">

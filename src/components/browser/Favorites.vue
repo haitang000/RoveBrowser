@@ -90,7 +90,7 @@ watch(() => b.settings.favoritesPerRow, async (_, __, onCleanup) => {
     >
       <Favicon :url="f.url" :favicon="favicon(f)" /><Favicon v-if="partner(f)" :url="partner(f)!.url" :favicon="favicon(partner(f)!)" />
     </button>
-    <button v-if="live(f) || (partner(f) && live(partner(f)!))" class="favorite-close" :aria-label="`卸载 ${f.title}`" :title="b.t('卸载网页（保留常用网站）')" @click.stop="b.send({ type: 'bookmarkUnload', id: f.id })"><Icon name="close" :size="9" /></button>
+    <button v-if="live(f) || (partner(f) && live(partner(f)!))" class="favorite-close" :aria-label="b.t('卸载网页 {name}', { name: f.title })" :title="b.t('卸载网页（保留常用网站）')" @click.stop="b.send({ type: 'bookmarkUnload', id: f.id })"><Icon name="close" :size="9" /></button>
     </div>
     <button v-if="!tiles.length" :title="b.t('打开标签页后，右键添加或拖到此处置顶')" :aria-label="b.t('打开新标签页以添加置顶网站')" @click="b.openCommand()">
       <Icon name="plus" />

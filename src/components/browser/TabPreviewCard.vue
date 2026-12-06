@@ -70,7 +70,7 @@ onBeforeUnmount(() => { requested.clear(); epoch++; freeze(); });
       <div class="tab-preview-picture">
         <div v-for="page in pages" :key="page.key" class="tab-preview-pane"
           :class="{ 'has-snapshot': snapshots[pageKey(page)], 'is-instant': snapshots[pageKey(page)]?.instant, 'is-newtab': page.url === 'era://newtab' }">
-          <img v-if="snapshots[pageKey(page)]" class="tab-preview-snapshot" :src="snapshots[pageKey(page)]?.src" :alt="`${page.title} 的网页缩略图`" draggable="false" />
+          <img v-if="snapshots[pageKey(page)]" class="tab-preview-snapshot" :src="snapshots[pageKey(page)]?.src" :alt="b.t('{name} 的网页缩略图', { name: page.title })" draggable="false" />
           <div v-else-if="page.url === 'era://newtab'" class="tab-preview-newtab"><span>Rove</span><small>A little room to explore.</small></div>
         </div>
       </div>

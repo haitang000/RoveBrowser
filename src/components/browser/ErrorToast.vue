@@ -14,8 +14,8 @@ const b = useBrowser();
     >
       <div class="toast-surface">
         <Icon name="warning" :size="16" />
-        <span class="toast-message">{{ b.error }}</span>
-        <button class="toast-button icon-button" type="button" aria-label="关闭提示" @click="b.error = ''">
+        <span class="toast-message">{{ b.message(b.error) }}</span>
+        <button class="toast-button icon-button" type="button" :aria-label="b.t('关闭提示')" @click="b.error = ''">
           <Icon name="close" :size="13" />
         </button>
       </div>

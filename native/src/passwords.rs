@@ -68,21 +68,26 @@ pub fn unprotect(bytes: &[u8]) -> Result<Login, String> {
     plain.fill(0);
     result
 }
-pub fn choose_csv(owner: Option<HWND>) -> Result<Option<std::path::PathBuf>, String> {
+pub fn choose_csv(owner: Option<HWND>, language: &str) -> Result<Option<std::path::PathBuf>, String> {
     #[cfg(debug_assertions)]
     if let Some(base) = std::env::var_os("ERA_IMPORT_FIXTURES") {
         let path = std::path::PathBuf::from(base).join("passwords.csv");
         return Ok(path.is_file().then_some(path));
     }
     let mut file = vec![0u16; 32768];
-    let filter: Vec<u16> = "密码 CSV 文件 (*.csv)\0*.csv\0\0".encode_utf16().collect();
+    let (filter, title) = if language == "en" {
+        ("Password CSV files (*.csv)\0*.csv\0\0", w!("Import a password CSV"))
+    } else {
+        ("密码 CSV 文件 (*.csv)\0*.csv\0\0", w!("导入浏览器导出的密码 CSV"))
+    };
+    let filter: Vec<u16> = filter.encode_utf16().collect();
     let mut options = OPENFILENAMEW {
         lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
         hwndOwner: owner.unwrap_or_default(),
         lpstrFilter: windows::core::PCWSTR(filter.as_ptr()),
         lpstrFile: PWSTR(file.as_mut_ptr()),
         nMaxFile: file.len() as u32,
-        lpstrTitle: w!("导入浏览器导出的密码 CSV"),
+        lpstrTitle: title,
         Flags: OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
         ..Default::default()
     };

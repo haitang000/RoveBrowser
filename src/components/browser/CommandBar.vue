@@ -287,7 +287,7 @@ onBeforeUnmount(() => {
             <span v-if="index === selected && item.action" class="result-action">{{ item.action }} <kbd>↵</kbd></span>
           </div>
         </div>
-        <div v-if="b.error" class="inline-error">{{ b.error }}</div>
+        <div v-if="b.error" class="inline-error">{{ b.message(b.error) }}</div>
       </section>
     </div></Transition
   >

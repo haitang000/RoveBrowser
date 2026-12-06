@@ -210,12 +210,12 @@ onBeforeUnmount(() => {
       </header>
       <div v-if="selected" ref="content" class="extension-menu-content">
         <p v-if="b.extensionView?.phase === 'error'" role="alert">
-          {{ b.t('无法打开扩展页面') }}<small v-if="b.extensionView.message">{{ b.extensionView.message }}</small>
+          {{ b.t('无法打开扩展页面') }}<small v-if="b.extensionView.message">{{ b.message(b.extensionView.message) }}</small>
         </p>
         <p v-else-if="entering || revealingPage || b.extensionView?.phase !== 'ready'" role="status">{{ b.t('正在打开扩展…') }}</p>
       </div>
       <div v-else class="extension-menu-list">
-        <p v-if="b.extensions.error" role="alert">{{ b.t(b.extensions.error) }}</p>
+        <p v-if="b.extensions.error" role="alert">{{ b.message(b.extensions.error) }}</p>
         <p v-else-if="!b.extensions.items" role="status">{{ b.t('正在处理扩展…') }}</p>
         <p v-else-if="!b.extensions.items.length">{{ b.t('还没有安装扩展。') }}</p>
         <div class="extension-menu-grid">

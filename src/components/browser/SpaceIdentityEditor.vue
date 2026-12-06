@@ -126,8 +126,8 @@ function onEsc(event: KeyboardEvent) {
           v-for="item in SPACE_EMOJIS"
           :key="item.emoji"
           type="button"
-          :title="item.label"
-          :aria-label="item.label"
+          :title="b.t(item.label)"
+          :aria-label="b.t(item.label)"
           :aria-pressed="icon === item.emoji"
           @click="choose(toggled(item.emoji, icon), true)"
         >

@@ -26,7 +26,7 @@ import { onboardingPreview, ONBOARDING_PREVIEW_KEY } from "../lib/onboarding";
 import type { LookFields } from "../lib/space-look";
 import type { ImportRequest, ImportSource } from "../lib/import";
 import { NEW_TAB_STORAGE_KEY, newTabSettings, type NewTabSettings } from "../lib/new-tab";
-import { interfaceLanguage, LANGUAGE_STORAGE_KEY, translate } from "../lib/language";
+import { interfaceLanguage, LANGUAGE_STORAGE_KEY, translate, translateMessage } from "../lib/language";
 import { applySnapshot, expandSnapshot, shareSnapshot, type StatePatch } from "../lib/state-snapshot";
 import { useNowPlaying } from "../lib/now-playing";
 import { tabSwitcherIds, type TabSwitcherInput, type TabSwitcherState } from "../lib/tab-switcher";
@@ -267,6 +267,9 @@ export const useBrowser = defineStore("browser", () => {
   const language = computed(() => settings.value.language);
   function t(source: string, values?: Record<string, string | number>) {
     return translate(language.value, source, values);
+  }
+  function message(source: string) {
+    return translateMessage(language.value, source);
   }
   watch(language, (value) => {
     document.documentElement.lang = value;
@@ -986,7 +989,7 @@ export const useBrowser = defineStore("browser", () => {
         if (result) result.ok = e.ok;
       }
     }
-    if (e.type === "error") error.value = t(e.message || "操作失败");
+    if (e.type === "error") error.value = e.message || "操作失败";
     if (e.type === "findOpen") {
       resetFind();
       findOpen.value = true;
@@ -1015,7 +1018,7 @@ export const useBrowser = defineStore("browser", () => {
       asleep.value = Object.fromEntries(e.ids.map((id) => [id, true]));
     if (e.type === "downloads" && e.items) downloads.value = e.items;
     if (e.type === "toast" && e.message) {
-      notify(t(e.message), e.action, e.action === "undoBatch" ? 4000 : 2400);
+      notify(e.message, e.action, e.action === "undoBatch" ? 4000 : 2400);
       if (e.action === "undoBatch") armUndoWindow();
     }
     if (e.type === "shortcut") {
@@ -1143,6 +1146,7 @@ export const useBrowser = defineStore("browser", () => {
     state,
     settings,
     language,
+    message,
     t,
     updateStatus,
     updating,

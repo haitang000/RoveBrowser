@@ -18,14 +18,14 @@ function undo() {
     >
       <div class="toast-surface">
         <Icon :name="b.actionToast.action === 'undoBatch' ? 'check' : 'bell'" :size="16" />
-        <span class="toast-message">{{ b.actionToast.message }}</span>
+        <span class="toast-message">{{ b.message(b.actionToast.message) }}</span>
         <button
           v-if="b.actionToast.action === 'undoBatch'"
           class="toast-button action-toast-undo"
           type="button"
           @click="undo"
         >
-          撤销
+          {{ b.t('撤销') }}
         </button>
       </div>
     </div>

@@ -162,7 +162,7 @@ pub struct Item {
     icon: Option<String>,
 }
 
-pub fn choose_folder(owner: HWND) -> Result<Option<PathBuf>> {
+pub fn choose_folder(owner: HWND, language: &str) -> Result<Option<PathBuf>> {
     #[cfg(debug_assertions)]
     if let Some(path) = std::env::var_os("ERA_EXTENSION_FIXTURE") {
         return Ok(Some(path.into()));
@@ -173,7 +173,11 @@ pub fn choose_folder(owner: HWND) -> Result<Option<PathBuf>> {
         dialog.SetOptions(
             FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR,
         )?;
-        dialog.SetTitle(w!("选择包含 manifest.json 的扩展目录"))?;
+        dialog.SetTitle(if language == "en" {
+            w!("Select the extension folder containing manifest.json")
+        } else {
+            w!("选择包含 manifest.json 的扩展目录")
+        })?;
         match dialog.Show(Some(owner)) {
             Err(error) if error.code() == ERROR_CANCELLED.to_hresult() => return Ok(None),
             result => result?,

@@ -52,7 +52,7 @@ function showMenu(e: MouseEvent, tab: Tab) {
     <SpaceEditor v-else-if="b.spaceEditor" :key="b.spaceEditor" />
     <template v-else>
     <div class="sidebar-header">
-      <h1 class="space-name editable" :class="{compact: !b.settings.largeSpaceNames}" :title="`${b.space.name} · 编辑空间`" role="button" tabindex="0" @click="b.toggleSpaceEditor(b.space.id)" @keydown.enter.prevent="b.toggleSpaceEditor(b.space.id)">
+      <h1 class="space-name editable" :class="{compact: !b.settings.largeSpaceNames}" :title="b.t('{name} · 编辑空间', { name: b.space.name })" role="button" tabindex="0" @click="b.toggleSpaceEditor(b.space.id)" @keydown.enter.prevent="b.toggleSpaceEditor(b.space.id)">
         <SpaceGlyph v-if="b.space.icon" :icon="b.space.icon" :size="b.settings.largeSpaceNames ? 22 : 13" />
         <span>{{ b.space.name }}</span>
       </h1>

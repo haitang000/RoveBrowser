@@ -256,6 +256,16 @@ test("interface language updates live, works in settings search and survives a r
   await expect(selector).toHaveValue("en");
   await expect(page.getByRole("tab", { name: "Settings", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Privacy", exact: true })).toBeVisible();
+  await expect(page.locator(".space-name.editable")).toHaveAttribute("title", / · Edit workspace$/);
+  await expect(page.getByRole("separator", { name: "Resize sidebar" })).toHaveAttribute("aria-valuetext", /^\d+ pixels$/);
+  await page.getByRole("button", { name: "About Rove", exact: true }).click();
+  await page.evaluate(() => window.__ERA_RECEIVE__?.({
+    type: "updateStatus",
+    channel: "preview",
+    phase: "current",
+    message: "Preview 通道已是最新版本 0.1.5-beta2。",
+  }));
+  await expect(page.getByRole("status")).toContainText("Preview is up to date (0.1.5-beta2).");
 
   await search.fill("cached images");
   const clear = page.getByRole("region", { name: "Browsing data", exact: true });
@@ -675,8 +685,8 @@ test("about is a separate, searchable settings pane with both update channels", 
   await expect(channel).toHaveValue("preview");
   await expect(page.locator(".settings-page")).toContainText("GitHub");
   await channel.selectOption("canary");
-  await expect(page.locator(".settings-page")).toContainText("每次提交");
-  await expect(page.locator(".settings-page")).toContainText("windows-installer");
+  await expect(page.locator(".settings-page")).toContainText("GitHub main");
+  await expect(page.locator(".settings-page")).toContainText("Google Drive");
   await page.getByRole("button", { name: "检查更新", exact: true }).click();
   await expect(page.locator(".settings-page")).toContainText("请在 Rove 桌面版中检查更新");
   await page.setViewportSize({ width: 480, height: 640 });

@@ -69,13 +69,18 @@ fn choose_destination(dialog: &IFileSaveDialog, owner: HWND) -> windows::core::R
     }
 }
 
-pub fn screenshot_destination(owner: HWND, page_title: &str) -> windows::core::Result<Option<PathBuf>> {
+pub fn screenshot_destination(owner: HWND, page_title: &str, language: &str) -> windows::core::Result<Option<PathBuf>> {
+    let (prefix, dialog_title) = if language == "en" {
+        ("Screenshot", w!("Save Screenshot"))
+    } else {
+        ("网页截图", w!("保存网页截图"))
+    };
     let clean = file_title(page_title, 100);
     let name = match clean.trim_matches([' ', '.']) {
-        "" => "网页截图.png".to_owned(),
-        title => format!("网页截图 - {title}.png"),
+        "" => format!("{prefix}.png"),
+        title => format!("{prefix} - {title}.png"),
     };
-    let dialog = save_dialog(w!("保存网页截图"), &name)?;
+    let dialog = save_dialog(dialog_title, &name)?;
     unsafe {
         dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("PNG (*.png)"), pszSpec: w!("*.png") }])?;
         dialog.SetOptions(dialog.GetOptions()? | FOS_STRICTFILETYPES)?;
@@ -201,11 +206,11 @@ impl SaveRequest {
         Ok(request)
     }
 
-    pub fn choose_path(&self, owner: HWND) -> windows::core::Result<()> {
+    pub fn choose_path(&self, owner: HWND, language: &str) -> windows::core::Result<()> {
         let Some((args, deferral)) = self.dialog.borrow_mut().take() else {
             return Ok(());
         };
-        let result = self.pick_and_set_path(owner, &args);
+        let result = self.pick_and_set_path(owner, &args, language);
         unsafe {
             if !matches!(result, Ok(true)) {
                 let _ = args.SetCancel(true);
@@ -219,7 +224,13 @@ impl SaveRequest {
         &self,
         owner: HWND,
         args: &ICoreWebView2SaveAsUIShowingEventArgs,
+        language: &str,
     ) -> windows::core::Result<bool> {
+        let (fallback, dialog_title) = if language == "en" {
+            ("Web page", w!("Save Page As"))
+        } else {
+            ("网页", w!("另存网页"))
+        };
         unsafe {
             let mut mime = PWSTR::null();
             args.ContentMimeType(&mut mime)?;
@@ -231,17 +242,17 @@ impl SaveRequest {
             let name = Path::new(&suggested)
                 .file_name()
                 .and_then(|name| name.to_str())
-                .unwrap_or("网页");
+                .unwrap_or(fallback);
             let name = if archive {
                 let mut title = PWSTR::null();
                 self.web.DocumentTitle(&mut title)?;
                 let title = file_title(&take_pwstr(title), 140);
                 let title = title.trim_matches([' ', '.']);
-                format!("{}.mhtml", if title.is_empty() { "网页" } else { title })
+                format!("{}.mhtml", if title.is_empty() { fallback } else { title })
             } else {
                 name.to_owned()
             };
-            let dialog = save_dialog(w!("另存网页"), &name)?;
+            let dialog = save_dialog(dialog_title, &name)?;
             let Some(path) = choose_destination(&dialog, owner)? else { return Ok(false) };
             args.SetKind(if archive {
                 COREWEBVIEW2_SAVE_AS_KIND_SINGLE_FILE

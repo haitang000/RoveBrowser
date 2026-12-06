@@ -76,6 +76,13 @@ describe("download rows", () => {
     expect(clearableDownloads([pending])).toEqual([]);
     expect(downloadStatus({ ...pending, state: "finished", exists: true })).toBe("已完成 · 4 KB");
   });
+  it("translates reasons from both current downloads and saved history", () => {
+    const interrupted = item({ state: "failed", failure: "上次退出时下载未完成" });
+    const blocked = item({ state: "blocked", failure: "被策略阻止" });
+    expect(downloadStatus(interrupted, "en")).toBe("Failed · Download was interrupted when Rove last closed");
+    expect(downloadStatus(blocked, "en")).toBe("Blocked for safety · Blocked by policy");
+    expect(downloadStatus(interrupted, "zh-CN")).toBe("失败 · 上次退出时下载未完成");
+  });
   it("clear keeps running and paused rows and counts only active downloads", () => {
     const items = [
       item({ id: "running", state: "inProgress" }),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { interfaceLanguage, translate } from "../src/lib/language";
+import { interfaceLanguage, translate, translateMessage } from "../src/lib/language";
 import { english } from "../src/lib/locales/en";
 import { traditionalChinese } from "../src/lib/locales/zh-TW";
 import { initialState, reduce } from "../src/lib/preview";
@@ -43,6 +43,19 @@ describe("Zigzag settings port", () => {
   });
   it("keeps background tab sleeping on by default", () => {
     expect(defaultSettings().sleepTabs).toBe(true);
+  });
+  it("localizes formatted desktop feedback and preserves release notes and system details", () => {
+    expect(translateMessage("en", "已关闭 2 个旧标签")).toBe("Old tabs closed: 2");
+    expect(translateMessage("en", "Preview 通道已是最新版本 0.1.5-beta2。")).toBe("Preview is up to date (0.1.5-beta2).");
+    expect(translateMessage("en", "发现新版本 0.1.6。")).toBe("Version 0.1.6 is available.");
+    expect(translateMessage("en", "发现新版本 0.1.6。修复窗口拖动")).toBe("Version 0.1.6 is available. 修复窗口拖动");
+    expect(translateMessage("en", "Canary 已是最新构建 未知。")).toBe("Canary is up to date (Unknown).");
+    expect(translateMessage("en", "正在下载并校验更新包（42%）。")).toBe("Downloading and verifying the update (42%).");
+    expect(translateMessage("en", "无法准备商店扩展：商店下载失败（HTTP 503）"))
+      .toBe("Could not prepare the store extension: Store download failed (HTTP 503)");
+    expect(translateMessage("en", "无法另存网页：C:\\资料\\测试.mhtml"))
+      .toBe("Could not save the page: C:\\资料\\测试.mhtml");
+    expect(translateMessage("zh-CN", "已关闭 2 个旧标签")).toBe("已关闭 2 个旧标签");
   });
   it("keeps the update channel on Preview or Canary", () => {
     expect(defaultSettings().updateChannel).toBe("preview");

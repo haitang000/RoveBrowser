@@ -77,7 +77,7 @@ onMounted(() => {
       >{{ b.t('加载本地扩展…') }}</button>
     </div>
 
-    <p v-if="!b.extensions.popup && b.extensions.error" class="settings-feedback" role="alert">{{ b.extensions.error }}</p>
+    <p v-if="!b.extensions.popup && b.extensions.error" class="settings-feedback" role="alert">{{ b.message(b.extensions.error) }}</p>
     <ExtensionProgress v-else-if="!b.extensions.popup && b.extensions.progress" :progress="b.extensions.progress" class="extension-settings-progress" />
     <p v-else-if="!b.extensions.popup && b.extensions.busy" class="settings-feedback" role="status">{{ b.t('正在处理扩展…') }}</p>
 
