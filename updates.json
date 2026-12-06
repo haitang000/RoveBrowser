@@ -1,6 +1,29 @@
 {
   "preview": [
     {
+      "tag_name": "v0.1.5",
+      "draft": false,
+      "prerelease": false,
+      "body": "# Rove 0.1.5\n\nRove 0.1.5 正式版加入网页截图、浏览历史筛选和可视标签切换，改进网站权限、分屏和浏览器更新。\n\n## 新增与改进\n\n- **网页截图**可从浏览器菜单复制或保存为 PNG。复制时会显示悬浮预览，也可以在设置中为复制截图指定快捷键。\n- **标签与历史**支持按 `Ctrl+Tab` 打开可视标签切换器，按日期筛选历史，按站点或会话查看，并恢复最近关闭的标签。分屏会记住调整后的比例。\n- **侧栏与辅助功能**新增可控制播放和静音的 Now Playing 卡片、侧栏密度设置、默认网页缩放和文本朗读。侧栏外观设置加入过渡动画。\n- **隐私与网站权限**新增安全 DNS、WebRTC 地址保护和字体指纹保护。权限页面可管理位置、摄像头、麦克风、通知及屏幕共享的默认规则和网站例外。\n- **Codex 标签页分享**支持手动授权当前标签页，可在「设置 → AI Agent」管理网站访问规则。Chrome DevTools MCP 可在实验性设置中启用，默认关闭。\n- **更新通道**可在「设置 → 关于 Rove」选择 Preview 或 Canary。Preview 跟随 GitHub 上的正式发布和预发布，Canary 跟随 `main` 分支成功打包的构建。\n\n## 修复与细节调整\n\n- 修复地址栏打开本地路径、嵌入页面的摄像头预览播放，以及关闭标签后丢失跟踪防护改动的问题。\n- 补全错误页、通知和设置等界面的英文翻译；改进地址栏加载动画、权限提示和扩展操作反馈。\n\n## 下载与升级\n\n- **安装版**可以运行 `Rove-0.1.5-windows-x64-setup.exe` 覆盖升级，保留用户资料、会话和登录状态。\n- **便携版**解压 `Rove-0.1.5-windows-x64.zip` 后运行 `Rove.exe`。\n- `SHA256SUMS.txt` 提供两个文件的 SHA-256 校验值。\n\n支持 Windows 10/11 x64，以及能够运行 x64 应用的 Windows ARM64。需要 Microsoft Edge WebView2 Evergreen Runtime。\n",
+      "assets": [
+        {
+          "name": "Rove-0.1.5-windows-x64-setup.exe",
+          "digest": "sha256:4998b8eb6b077ecf98d05acf40b65350d920af8d2536c5b13cc1e4e9b2950eae",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.5/Rove-0.1.5-windows-x64-setup.exe"
+        },
+        {
+          "name": "Rove-0.1.5-windows-x64.zip",
+          "digest": "sha256:ce309b4d92e3765bcfecc97f4fb8fe2c4b02482f81a1a283c440134920a10478",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.5/Rove-0.1.5-windows-x64.zip"
+        },
+        {
+          "name": "SHA256SUMS.txt",
+          "digest": "sha256:656665ed8d9efa8f3949fb5051c90f8ebf94941e34b5dc6ef01be3e801b3243b",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.5/SHA256SUMS.txt"
+        }
+      ]
+    },
+    {
       "tag_name": "v0.1.5-beta2",
       "draft": false,
       "prerelease": true,
