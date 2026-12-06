@@ -383,6 +383,67 @@ test("sidebar density updates row and tile spacing and survives a reload", async
   await expect(density).toHaveValue("comfortable");
 });
 
+for (const motion of ["full", "system-reduced", "app-reduced"] as const) {
+  test(`sidebar appearance changes with ${motion} motion`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: motion === "system-reduced" ? "reduce" : "no-preference" });
+    if (motion === "app-reduced") {
+      await page.getByRole("button", { name: "无障碍", exact: true }).click();
+      await page.getByRole("switch", { name: "减少动态效果", exact: true }).click();
+    }
+    await page.getByRole("button", { name: "外观", exact: true }).click();
+
+    const samples = await page.evaluate(async () => {
+      const sidebar = document.querySelector<HTMLElement>(".sidebar")!;
+      const name = sidebar.querySelector<HTMLElement>(".space-name")!;
+      const tab = sidebar.querySelector<HTMLElement>(".space-list .tab-row")!;
+      const favorites = sidebar.querySelector<HTMLElement>(".favorites")!;
+      const tile = favorites.querySelectorAll(".favorite-tile")[2]!;
+      const list = sidebar.querySelector(".space-viewport")!;
+
+      function select(id: string, value: string) {
+        const control = document.querySelector<HTMLSelectElement>(`select[id^="setting-${id}-"]`)!;
+        control.value = value;
+        control.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      async function sample(change: () => void, targets: Element[], measure: () => number[]) {
+        const before = measure();
+        change();
+        await new Promise<number>(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const animations = targets.flatMap(target => target.getAnimations());
+        for (const animation of animations) {
+          animation.pause();
+          animation.currentTime = 50;
+        }
+        const midway = measure();
+        for (const animation of animations) animation.finish();
+        return { before, midway, after: measure() };
+      }
+
+      return [
+        await sample(() => select("sidebar-density", "compact"), [sidebar],
+          () => [tab.getBoundingClientRect().height, parseFloat(getComputedStyle(favorites).gap)]),
+        await sample(() => document.querySelector<HTMLButtonElement>('button[id^="setting-names-"]')!.click(), [name],
+          () => [parseFloat(getComputedStyle(name).fontSize)]),
+        await sample(() => select("favorites", "2"), [favorites, tile],
+          () => [tile.getBoundingClientRect().x, tile.getBoundingClientRect().y, tile.getBoundingClientRect().width,
+            favorites.getBoundingClientRect().height, list.getBoundingClientRect().top]),
+      ];
+    });
+
+    for (const { before, midway, after } of samples) {
+      for (let i = 0; i < before.length; i++) {
+        const start = before[i]!, end = after[i]!;
+        expect(end).not.toBe(start);
+        if (motion !== "full") expect(midway[i]).toBe(end);
+        else {
+          expect(midway[i]).toBeGreaterThan(Math.min(start, end));
+          expect(midway[i]).toBeLessThan(Math.max(start, end));
+        }
+      }
+    }
+  });
+}
+
 test("the action toast follows the selected appearance and fades with reduced motion", async ({ page }) => {
   await page.getByRole("button", { name: "无障碍", exact: true }).click();
   await page.getByRole("switch", { name: "减少动态效果", exact: true }).click();

@@ -13,6 +13,23 @@ html[data-reduce-motion="true"] :is(.bubble-enter-active, .bubble-leave-active) 
   :is(.bubble-enter-active, .bubble-leave-active) .bubble-surface { transition: none !important; transform: none; }
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion="true"]) .sidebar {
+    transition-property: transform, opacity, --row-height, --row-gap, --row-padding-block,
+      --row-padding-inline, --sidebar-list-inset, --favorite-gap;
+    transition-duration: var(--motion-slide), var(--motion-slide), var(--motion-standard),
+      var(--motion-standard), var(--motion-standard), var(--motion-standard), var(--motion-standard), var(--motion-standard);
+  }
+  :root:not([data-reduce-motion="true"]) .sidebar-header .space-name {
+    transition: font-size var(--motion-standard) var(--ease-out),
+      font-weight var(--motion-standard) var(--ease-out), letter-spacing var(--motion-standard) var(--ease-out);
+  }
+  :root:not([data-reduce-motion="true"]) .sidebar-header .space-glyph {
+    transition: width var(--motion-standard) var(--ease-out), height var(--motion-standard) var(--ease-out),
+      font-size var(--motion-standard) var(--ease-out);
+  }
+}
+
 .panel-enter-active,
 .panel-leave-active {
   transition: opacity var(--motion-standard) var(--ease-out);

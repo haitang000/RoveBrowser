@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useBrowser } from "../../stores/browser";
 import { sameOrigin } from "../../lib/favicon";
 import type { Favorite } from "../../lib/types";
@@ -7,6 +7,9 @@ import Favicon from "../common/Favicon.vue";
 import FavoriteMenu from "./FavoriteMenu.vue";
 import Icon from "../common/Icon.vue";
 const b = useBrowser();
+const grid = ref<HTMLElement>();
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const layoutAnimations = new Set<Animation>();
 const tiles = computed(() => b.state.favorites.filter((f, i, all) => !f.splitWith || !all.slice(0, i).some((p) => p.id === f.splitWith)));
 const live = (f: Favorite) => b.liveBookmarks.get(f.id);
 const favicon = (f: Favorite) => {
@@ -23,9 +26,57 @@ function open(f: Favorite, e: MouseEvent) {
 function showMenu(e: MouseEvent, favorite: Favorite) {
   b.contextMenu = { favorite, x: e.clientX, y: e.clientY };
 }
+
+function stopLayoutMotion() {
+  for (const animation of layoutAnimations) animation.cancel();
+  layoutAnimations.clear();
+}
+function canAnimate() {
+  return !reducedMotion.matches && !b.settings.reduceMotion && !b.state.sidebarCollapsed && !b.sidebarResizing;
+}
+function stopIfNeeded() { if (!canAnimate()) stopLayoutMotion(); }
+reducedMotion.addEventListener("change", stopIfNeeded);
+watch([() => b.settings.reduceMotion, () => b.state.sidebarCollapsed, () => b.sidebarResizing], stopIfNeeded);
+onBeforeUnmount(() => {
+  reducedMotion.removeEventListener("change", stopIfNeeded);
+  stopLayoutMotion();
+});
+
+function animateLayout(element: Element, frames: PropertyIndexedKeyframes) {
+  const animation = element.animate(frames, { duration: 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)", fill: "backwards" });
+  layoutAnimations.add(animation);
+  const forget = () => layoutAnimations.delete(animation);
+  void animation.finished.then(forget, forget);
+}
+
+watch(() => b.settings.favoritesPerRow, async (_, __, onCleanup) => {
+  const element = grid.value;
+  if (!element || !canAnimate()) return;
+  const before = element.getBoundingClientRect();
+  const tilesBefore = Array.from(element.children, tile => ({ tile, rect: tile.getBoundingClientRect() }));
+  stopLayoutMotion();
+  let cancelled = false;
+  onCleanup(() => { cancelled = true; });
+  await nextTick();
+  if (cancelled || grid.value !== element || !canAnimate()) return;
+
+  // Measure the reflow before starting any animations. Tile widths interpolate
+  // without stretching their icons, and the tab list follows the grid height.
+  const after = element.getBoundingClientRect();
+  const destinations = tilesBefore.filter(({ tile }) => tile.parentElement === element)
+    .map(({ tile, rect }) => ({ tile, rect, target: tile.getBoundingClientRect() }));
+  if (before.height !== after.height) animateLayout(element, { height: [`${before.height}px`, `${after.height}px`] });
+  for (const { tile, rect, target } of destinations) {
+    const x = rect.left - before.left - (target.left - after.left);
+    const y = rect.top - before.top - (target.top - after.top);
+    if (x || y || rect.width !== target.width) {
+      animateLayout(tile, { translate: [`${x}px ${y}px`, "0px 0px"], width: [`${rect.width}px`, `${target.width}px`] });
+    }
+  }
+});
 </script>
 <template>
-  <div class="favorites" :style="{gridTemplateColumns: b.settings.favoritesPerRow ? `repeat(${b.settings.favoritesPerRow}, minmax(0, 1fr))` : 'repeat(auto-fit, minmax(56px, 1fr))'}" :aria-label="b.t('常用网站')">
+  <div ref="grid" class="favorites" :style="{gridTemplateColumns: b.settings.favoritesPerRow ? `repeat(${b.settings.favoritesPerRow}, minmax(0, 1fr))` : 'repeat(auto-fit, minmax(56px, 1fr))'}" :aria-label="b.t('常用网站')">
     <div v-for="f in tiles" :key="f.id" class="favorite-tile" :data-bookmark-id="f.id" @contextmenu.prevent="showMenu($event, f)" @mousedown.middle.prevent @auxclick.middle.prevent.stop="b.send({ type: 'bookmarkUnload', id: f.id })">
     <button class="favorite-open"
       :title="b.previewTarget === f.id ? undefined : f.title"

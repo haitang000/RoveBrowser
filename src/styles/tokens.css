@@ -1,18 +1,42 @@
 /* Adapted from Zigzag Design/Tokens.swift, Copyright 2026 Zigao Wang, Apache-2.0.
  * Modified for Rove: CSS tokens, Windows title bar and CSS pixels. See THIRD_PARTY_NOTICES.md. */
+@property --row-height {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 30px;
+}
+@property --row-gap {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 2px;
+}
+@property --row-padding-block {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 4px;
+}
+@property --row-padding-inline {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 5px;
+}
+@property --sidebar-list-inset {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 12px;
+}
+@property --favorite-gap {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 6px;
+}
 :root {
   --sidebar-width: 240px;
   --sidebar-edge: 6px;
-  --row-height: 30px;
-  --row-gap: 2px;
-  --row-padding-block: 4px;
-  --row-padding-inline: 5px;
-  --sidebar-list-inset: 12px;
   --favicon: 16px;
   --icon-gap: 8px;
   --row-inset: 6px;
   --favorite-height: 36px;
-  --favorite-gap: 6px;
   --toolbar-button: 26px;
   --address-height: 30px;
   --bottom-height: 34px;

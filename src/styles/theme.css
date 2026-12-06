@@ -533,6 +533,7 @@ kbd {
 .extension-menu-trigger.chosen { background: var(--field-hover); }
 .favorites {
   display: grid;
+  align-content: start;
   grid-template-columns: repeat(4, 1fr);
   gap: var(--favorite-gap);
   flex-shrink: 0;
