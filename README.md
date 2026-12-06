@@ -29,7 +29,7 @@ Rove 是一款面向 Windows 10/11 的浏览器，使用 WebView2 加载网页�
 
 卸载或覆盖升级会保留用户数据。Rove 沿用旧版 EraBrowser 的用户数据目录、数据库和内部协议，以保留已有会话与登录状态；便携版默认也使用同一目录，并非将资料保存在程序文件夹中。测试时可通过 `ERA_DATA_DIR` 指定独立目录。
 
-在「设置 → 关于 Rove」选择通道并点击「检查更新」。Preview 跟随 GitHub 上带版本号的正式发布和预发布。Canary 跟随 GitHub `main` 分支 push 后成功打包的构建。
+在「设置 → 关于 Rove」选择通道并点击「检查更新」。Preview 跟随 GitHub 上带版本号的正式发布和预发布。Canary 跟随 GitHub `main` 分支 push 后成功打包的构建。发布流程会更新 `update-feed` 分支的静态清单，应用直接读取该文件。
 
 通过 GitHub 更新时，Rove 会在确认后下载并校验更新包，保存会话，再安装和重启。Canary 还可通过「从 Google Drive 下载」打开对应安装包或便携 ZIP 的外链，由用户在浏览器中手动下载和安装。
 

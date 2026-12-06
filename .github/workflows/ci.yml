@@ -51,6 +51,7 @@ jobs:
         shell: pwsh
         env:
           ROVE_CANARY_COMMIT: ${{ github.sha }}
+          ROVE_CANARY_RUN: ${{ github.run_number }}
         run: |
           $toolRoot = Join-Path $env:RUNNER_TEMP 'inno-setup-6.7.3'
           $archive = "$toolRoot.zip"
@@ -86,7 +87,7 @@ jobs:
     permissions:
       contents: write
     concurrency:
-      group: publish-canary
+      group: publish-update-feed
       queue: max
     steps:
       - uses: actions/checkout@v6

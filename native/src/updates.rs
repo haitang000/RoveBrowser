@@ -1,6 +1,6 @@
 //! Update downloads for the two release channels.
-//! Preview reads versioned GitHub releases. Canary follows packaged pushes to
-//! main, comparing commits even when their package versions are the same.
+//! A static feed advertises versioned Preview releases and packaged Canary
+//! pushes. Canary compares commits even when the package version is unchanged.
 
 use crate::https;
 use crate::update_install::{PackageKind, PreparedUpdate};
@@ -23,12 +23,12 @@ use windows::{
 
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const COMMIT: Option<&str> = option_env!("ROVE_CANARY_COMMIT");
-const PREVIEW_API: &str = "https://api.github.com/repos/haitang000/RoveBrowser/releases?per_page=20";
-const CANARY_API: &str = "https://api.github.com/repos/haitang000/RoveBrowser/releases/tags/canary";
+const CANARY_RUN: Option<&str> = option_env!("ROVE_CANARY_RUN");
+const UPDATE_FEED: &str = "https://raw.githubusercontent.com/haitang000/RoveBrowser/refs/heads/update-feed/updates.json";
 const JSON_LIMIT: u64 = 1024 * 1024;
 const SUM_LIMIT: u64 = 64 * 1024;
 const PACKAGE_LIMIT: u64 = 256 * 1024 * 1024;
-const API_TIMEOUTS: [i32; 4] = [8_000, 8_000, 15_000, 20_000];
+const METADATA_TIMEOUTS: [i32; 4] = [8_000, 8_000, 15_000, 20_000];
 const DOWNLOAD_TIMEOUTS: [i32; 4] = [10_000, 10_000, 30_000, 60_000];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,8 +118,19 @@ struct Release {
     asset_url: String,
     checksum_url: Option<String>,
     checksum: Option<String>,
-    commit: Option<String>,
+    canary: Option<CanaryBuild>,
     drive_url: Option<String>,
+}
+#[derive(Clone, Debug)]
+struct CanaryBuild {
+    commit: String,
+    run: u64,
+}
+impl CanaryBuild {
+    fn already_installed(&self, commit: Option<&str>, run: Option<u64>) -> bool {
+        commit.is_some_and(|sha| sha.eq_ignore_ascii_case(&self.commit))
+            || run.is_some_and(|run| run > self.run)
+    }
 }
 #[derive(Clone, Debug)]
 enum Outcome {
@@ -248,7 +259,7 @@ fn canary_report(outcome: Result<&Outcome, &str>) -> Report {
             Report { phase: "current", channel: "canary", version: sha.clone(), message: format!("Canary 已是最新构建 {sha}。") }
         }
         Ok(Outcome::Available(release)) => {
-            let sha = release.commit.as_deref().map(short_sha).unwrap_or_else(|| "未知".into());
+            let sha = release.canary.as_ref().map(|build| short_sha(&build.commit)).unwrap_or_else(|| "未知".into());
             Report {
                 phase: "available",
                 channel: "canary",
@@ -266,19 +277,16 @@ fn canary_report(outcome: Result<&Outcome, &str>) -> Report {
     }
 }
 fn lookup(channel: Channel, kind: PackageKind) -> Result<Outcome, String> {
-    let api = match channel { Channel::Preview => PREVIEW_API, Channel::Canary => CANARY_API };
-    let body = get_text(api, true, "application/vnd.github+json", JSON_LIMIT)?;
+    let body = get_text(UPDATE_FEED, allowed_feed, "application/json", JSON_LIMIT)?;
+    let release = parse_feed(&body, channel, kind)?;
     match channel {
         Channel::Preview => {
-            let release = parse_preview(&body, kind)?;
             let current = parse_version(CURRENT).map(|(version, _)| version).ok_or("无法识别当前版本。")?;
             Ok(judge(&current, release))
         }
         Channel::Canary => {
-            let release = parse_canary(&body, kind)?;
-            if running_commit().zip(release.commit.as_deref())
-                .is_some_and(|(running, published)| running.eq_ignore_ascii_case(published))
-            {
+            let running_run = CANARY_RUN.and_then(|run| run.parse().ok());
+            if release.canary.as_ref().is_some_and(|build| build.already_installed(running_commit(), running_run)) {
                 Ok(Outcome::Current)
             } else {
                 Ok(Outcome::Available(release))
@@ -294,8 +302,19 @@ fn judge(current: &Version, release: Release) -> Outcome {
     }
 }
 
-fn parse_preview(body: &str, kind: PackageKind) -> Result<Release, String> {
-    let value: Value = serde_json::from_str(body).map_err(|_| "无法读取 Preview 发布信息。")?;
+fn parse_feed(body: &str, channel: Channel, kind: PackageKind) -> Result<Release, String> {
+    let feed: Value = serde_json::from_str(body).map_err(|_| "无法读取更新清单。")?;
+    let entry = feed.get(channel.as_str()).ok_or("更新清单缺少该通道的信息。")?;
+    if entry.is_null() {
+        return Err("这个通道还没有发布。".into());
+    }
+    match channel {
+        Channel::Preview => parse_preview(entry, kind),
+        Channel::Canary => parse_canary(entry, kind),
+    }
+}
+
+fn parse_preview(value: &Value, kind: PackageKind) -> Result<Release, String> {
     value.as_array().ok_or("无法读取 Preview 发布信息。")?.iter()
         .filter(|item| item["draft"].as_bool() != Some(true))
         .filter_map(|item| release_from_github(item, kind).ok())
@@ -312,9 +331,8 @@ fn is_commit(sha: &str) -> bool {
 fn short_sha(sha: &str) -> String {
     if is_commit(sha) { sha[..8].to_ascii_lowercase() } else { "未知".into() }
 }
-fn parse_canary(body: &str, kind: PackageKind) -> Result<Release, String> {
+fn parse_canary(item: &Value, kind: PackageKind) -> Result<Release, String> {
     const INVALID: &str = "无法读取 Canary 构建信息。";
-    let item: Value = serde_json::from_str(body).map_err(|_| INVALID)?;
     if item["tag_name"] != "canary" || item["draft"] != false || item["prerelease"] != true {
         return Err(INVALID.into());
     }
@@ -335,7 +353,7 @@ fn parse_canary(body: &str, kind: PackageKind) -> Result<Release, String> {
     let drive_url = build[drive_key].as_str().and_then(drive_file_url);
     Ok(Release {
         version, version_text, notes: String::new(), asset_name, asset_url,
-        checksum_url: None, checksum: Some(checksum), commit: Some(commit.to_owned()), drive_url,
+        checksum_url: None, checksum: Some(checksum), canary: Some(CanaryBuild { commit: commit.to_owned(), run }), drive_url,
     })
 }
 
@@ -375,7 +393,7 @@ fn release_from_github(item: &Value, kind: PackageKind) -> Result<Release, Strin
         package = Some((name.to_owned(), url, digest));
     }
     let Some((asset_name, asset_url, checksum)) = package else { return Err("这个版本没有适用于当前 Rove 的更新包。".into()); };
-    Ok(Release { version, version_text, notes, asset_name, asset_url, checksum_url, checksum, commit: None, drive_url: None })
+    Ok(Release { version, version_text, notes, asset_name, asset_url, checksum_url, checksum, canary: None, drive_url: None })
 }
 fn github_asset_digest(asset: &Value) -> Option<String> {
     let digest = asset["digest"].as_str()?.strip_prefix("sha256:")?;
@@ -400,13 +418,12 @@ fn github_asset_url(raw: &str, tag: &str, name: &str) -> Result<String, String> 
 fn trusted_https(url: &Url) -> bool {
     url.scheme() == "https" && matches!(url.port(), None | Some(443)) && url.username().is_empty() && url.password().is_none()
 }
-fn allowed(api: bool, url: &Url) -> bool {
-    if !trusted_https(url) { return false; }
-    match url.host_str() {
-        Some("api.github.com") => api,
-        Some(host) => !api && (host == "github.com" || host.ends_with(".githubusercontent.com")),
-        None => false,
-    }
+fn allowed_feed(url: &Url) -> bool {
+    url.as_str() == UPDATE_FEED
+}
+fn allowed_download(url: &Url) -> bool {
+    trusted_https(url)
+        && url.host_str().is_some_and(|host| host == "github.com" || host.ends_with(".githubusercontent.com"))
 }
 fn brief(text: &str) -> String {
     let mut out = String::new();
@@ -429,7 +446,7 @@ fn download(
     let expected = if let Some(expected) = &release.checksum {
         expected.clone()
     } else if let Some(checksum) = &release.checksum_url {
-        let sums = get_text(checksum, false, "text/plain", SUM_LIMIT)?;
+        let sums = get_text(checksum, allowed_download, "text/plain", SUM_LIMIT)?;
         checksum_for(&sums, &release.asset_name).ok_or("找不到这个更新包的校验值。")?
     } else {
         return Err("发布页缺少更新包的 SHA-256 校验值。".into());
@@ -520,10 +537,10 @@ pub fn sha256_file(path: &Path) -> Result<String, String> {
         Ok(out.iter().map(|byte| format!("{byte:02x}")).collect())
     }
 }
-fn get_text(raw: &str, api: bool, accept: &str, max: u64) -> Result<String, String> {
+fn get_text(raw: &str, allowed: impl Fn(&Url) -> bool, accept: &str, max: u64) -> Result<String, String> {
     let url = Url::parse(raw).map_err(|_| "更新地址无效。")?;
     let mut body = Vec::new();
-    https::fetch(&url, |url| allowed(api, url), accept, max, API_TIMEOUTS, &mut |chunk| {
+    https::fetch(&url, allowed, accept, max, METADATA_TIMEOUTS, &mut |chunk| {
         body.extend_from_slice(chunk);
         Ok(())
     }).map_err(fetch_error)?;
@@ -537,7 +554,7 @@ fn save_to(
     progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> Result<(), String> {
     let mut file = std::fs::File::create_new(path).map_err(|_| "无法保存安装包。")?;
-    let result = https::fetch_with_progress(url, |url| allowed(false, url), "application/octet-stream", max, DOWNLOAD_TIMEOUTS, &mut |chunk| {
+    let result = https::fetch_with_progress(url, allowed_download, "application/octet-stream", max, DOWNLOAD_TIMEOUTS, &mut |chunk| {
         file.write_all(chunk).map_err(|_| "无法保存安装包。".into())
     }, progress).map_err(fetch_error);
     drop(file);
@@ -622,9 +639,11 @@ mod tests {
             release("0.1.5", true),
             release("0.1.2", false),
         ]);
-        assert_eq!(parse_preview(&body.to_string(), PackageKind::Setup).unwrap().version_text, "0.1.3-beta.2");
+        let feed = serde_json::json!({"preview":body, "canary":null}).to_string();
+        assert_eq!(parse_feed(&feed, Channel::Preview, PackageKind::Setup).unwrap().version_text, "0.1.3-beta.2");
+        assert!(parse_feed(&feed, Channel::Canary, PackageKind::Setup).is_err());
         let body = serde_json::json!([release("0.1.3", false), release("0.1.3-beta.2", false)]);
-        assert_eq!(parse_preview(&body.to_string(), PackageKind::Setup).unwrap().version_text, "0.1.3");
+        assert_eq!(parse_preview(&body, PackageKind::Setup).unwrap().version_text, "0.1.3");
     }
 
     fn asset(tag: &str, name: &str) -> Value {
@@ -652,14 +671,31 @@ mod tests {
                 asset("canary", "Rove-0.1.2-canary.147.2-windows-x64.zip")
             ]
         });
-        let installed = parse_canary(&body.to_string(), PackageKind::Setup).unwrap();
+        let feed = serde_json::json!({"preview":[], "canary":body}).to_string();
+        let installed = parse_feed(&feed, Channel::Canary, PackageKind::Setup).unwrap();
         assert!(installed.asset_url.ends_with("/Rove-0.1.2-canary.147.2-windows-x64-setup.exe"));
-        assert_eq!(installed.commit.as_deref(), Some(commit));
+        let build = installed.canary.unwrap();
+        assert_eq!(build.commit, commit);
+        assert!(build.already_installed(Some(commit), None));
+        assert!(build.already_installed(Some("different-commit"), Some(148)));
+        assert!(!build.already_installed(Some("different-commit"), Some(146)));
         assert_eq!(installed.drive_url.as_deref(), Some("https://drive.google.com/open?id=setup_abc"));
-        let portable = parse_canary(&body.to_string(), PackageKind::Portable).unwrap();
+        let portable = parse_feed(&feed, Channel::Canary, PackageKind::Portable).unwrap();
         assert_eq!(portable.drive_url.as_deref(), Some("https://drive.google.com/open?id=archive_abc"));
         body["assets"][1]["digest"] = Value::Null;
-        assert!(parse_canary(&body.to_string(), PackageKind::Setup).is_err());
+        assert!(parse_canary(&body, PackageKind::Setup).is_err());
+    }
+
+    #[test]
+    fn update_checks_accept_only_the_public_static_feed() {
+        assert!(allowed_feed(&Url::parse(UPDATE_FEED).unwrap()));
+        for url in [
+            "https://api.github.com/repos/haitang000/RoveBrowser/releases",
+            "https://raw.githubusercontent.com/haitang000/RoveBrowser/main/updates.json",
+            "https://raw.githubusercontent.com/other/RoveBrowser/refs/heads/update-feed/updates.json",
+        ] {
+            assert!(!allowed_feed(&Url::parse(url).unwrap()), "{url}");
+        }
     }
 
     #[test]

@@ -106,6 +106,26 @@ jobs:
           "installer=$($installers[0].Name)" >> $env:GITHUB_OUTPUT
           "archive=$($archives[0].Name)" >> $env:GITHUB_OUTPUT
 
+  update_feed:
+    name: Publish update feed
+    if: github.repository == 'haitang000/RoveBrowser'
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: publish-update-feed
+      queue: max
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Refresh static update metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash scripts/publish-update-feed.sh
+
   drive:
     name: Back up release assets to Google Drive
     needs: windows

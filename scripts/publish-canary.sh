@@ -2,6 +2,7 @@
 set -euo pipefail
 
 packages=$1
+feed_script="$(dirname "$0")/publish-update-feed.sh"
 version=$(jq -er '.version' package.json)
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
 [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_RUN_NUMBER" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
@@ -37,6 +38,8 @@ else
 fi
 if (( previous_run > GITHUB_RUN_NUMBER || (previous_run == GITHUB_RUN_NUMBER && previous_attempt >= GITHUB_RUN_ATTEMPT) )); then
   echo 'This run has already been published or superseded.'
+  unset RCLONE_CONFIG_CONTENT
+  bash "$feed_script"
   exit 0
 fi
 
@@ -90,6 +93,7 @@ manifest=$(jq -cn --arg commit "$GITHUB_SHA" --arg version "$version" \
   printf '<!-- rove-canary: %s -->\n' "$manifest"
 } > "$tmp/notes"
 gh release edit canary --draft=false --prerelease --latest=false --notes-file "$tmp/notes"
+bash "$feed_script"
 
 # Keep the previous GitHub build available for download requests already in flight.
 jq -r '.assets[].name' <<<"$assets" | while IFS= read -r file; do
