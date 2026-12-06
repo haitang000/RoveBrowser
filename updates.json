@@ -1,0 +1,304 @@
+{
+  "preview": [
+    {
+      "tag_name": "v0.1.5-beta2",
+      "draft": false,
+      "prerelease": true,
+      "body": "# Rove 0.1.5-beta2\n\n这是 Rove 0.1.5 的第二个预发行版本。\n\n## 新增与改进\n\n- **网站权限**改为总览和独立详情页。可分别设置位置、摄像头、麦克风、通知和屏幕共享的默认行为，并在详情页筛选、添加或修改允许和阻止的网站例外。\n- **安全 DNS**加入隐私设置。当前 DNS 服务支持时，通过 HTTPS 加密 DNS 查询。关闭或无法使用时，浏览器使用系统 DNS。\n- **Codex 标签页分享**可从浏览器菜单选择当前标签页，并在使用结束后停止分享。\n- **导航反馈**增加地址栏加载动画，调整后退、前进和重新加载控件的动画。\n- **Chrome DevTools MCP**默认关闭，可在实验性设置中启用。\n\n## 下载\n\n- 安装版 `Rove-0.1.5-beta2-windows-x64-setup.exe`\n- 便携版 `Rove-0.1.5-beta2-windows-x64.zip`，解压后运行 `Rove.exe`\n- `SHA256SUMS.txt` 提供两个文件的 SHA-256 校验值\n\n支持 Windows 10/11 x64，以及能够运行 x64 应用的 Windows ARM64。需要 Microsoft Edge WebView2 Evergreen Runtime。安装版支持覆盖升级并保留用户资料。\n",
+      "assets": [
+        {
+          "name": "Rove-0.1.5-beta2-windows-x64-setup.exe",
+          "digest": "sha256:8ea0db6c7b0cb46c8e7a2c440149a16adc42da7f6b89be71400331043fc0caac",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.5-beta2/Rove-0.1.5-beta2-windows-x64-setup.exe"
+        },
+        {
+          "name": "Rove-0.1.5-beta2-windows-x64.zip",
+          "digest": "sha256:f6fa69be07bf081743ad76dfb041981c3b3498223d8af0b943f272846d420af5",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.5-beta2/Rove-0.1.5-beta2-windows-x64.zip"
+        },
+        {
+          "name": "SHA256SUMS.txt",
+          "digest": "sha256:046c69664d4f2b91fcc2764dd534278a652d827578c4bb20c81a056a437ac11f",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.5-beta2/SHA256SUMS.txt"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.1.5-beta1",
+      "draft": false,
+      "prerelease": true,
+      "body": "# Rove 0.1.5-beta1\n\n这是 Rove 0.1.5 的首个预发行版本。\n\n## 新增与改进\n\n- 新增浏览历史页面，可按日期筛选、排序，并按站点或浏览会话查看。可从最近关闭列表恢复标签。\n- `Ctrl+Tab` 打开可视标签切换器。标签悬停预览在缩略图就绪后展开，缩略图捕获也减少了重复工作。\n- 侧栏新增 Now Playing 卡片，可为后台媒体标签播放、暂停或静音。卡片支持悬停展开，并根据媒体封面调整配色。\n- 外观设置可调整侧栏密度。辅助功能设置新增默认页面缩放和文本朗读，可用快捷键朗读网页，也可通过右键菜单朗读选中文字。\n- 隐私设置新增站点权限默认规则和 WebRTC 地址保护选项。\n- Agent 本地接口增加可选的普通标签管理、网页快照、元素点击和文本框填写。实验性设置新增 Chrome DevTools MCP 接入。两个入口均需主动启用。\n- 复用 WebView2 环境，减少重复初始化，并统一设置下拉菜单和右键菜单的样式。\n\n## 下载\n\n- 安装版 `Rove-0.1.5-beta1-windows-x64-setup.exe`\n- 便携版 `Rove-0.1.5-beta1-windows-x64.zip`，解压后运行 `Rove.exe`\n- `SHA256SUMS.txt` 提供两个文件的 SHA-256 校验值\n\n支持 Windows 10/11 x64，以及能够运行 x64 应用的 Windows ARM64。需要 Microsoft Edge WebView2 Evergreen Runtime。安装版支持覆盖升级并保留用户资料。\n",
+      "assets": [
+        {
+          "name": "Rove-0.1.5-beta1-windows-x64-setup.exe",
+          "digest": "sha256:e1b62868e2b23313353e15c41d9b119ba28f2888f1bde593b64947f24a60f4dd",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.5-beta1/Rove-0.1.5-beta1-windows-x64-setup.exe"
+        },
+        {
+          "name": "Rove-0.1.5-beta1-windows-x64.zip",
+          "digest": "sha256:894fbf439e102c90c47636b490fc4397287468717c59e4ca71220911ac4b2bc3",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.5-beta1/Rove-0.1.5-beta1-windows-x64.zip"
+        },
+        {
+          "name": "SHA256SUMS.txt",
+          "digest": "sha256:82567e3ce5efe8bf8734d632d7ef6a7c60db324bdf97cc638b63d41765abf48a",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.5-beta1/SHA256SUMS.txt"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.1.4",
+      "draft": false,
+      "prerelease": false,
+      "body": "# Rove 0.1.4\n\nRove 0.1.4 正式版改进扩展管理、设置与界面语言，并加入固定标签文件夹和 Agent 后台标签接口。\n\n## 新增与改进\n\n- **固定标签文件夹**支持创建文件夹、调整顺序和设置颜色；标签可拖入文件夹，也可通过右键菜单移动或移出。\n- **扩展管理**可直接从 Chrome 网上应用店详情页安装扩展。扩展弹窗改为锚定工具栏的自适应浮窗，支持固定扩展按钮；弹窗中的链接会在浏览器标签中打开。\n- **界面语言**可在设置中选择语言，新增繁体中文。\n- **设置页面**重新整理布局，并将辅助功能设置独立为页面。\n- **更新体验**显示下载进度，并在重启安装更新后通过 Windows 通知提示。\n- **Agent 后台标签接口**提供独立于用户会话的后台标签管理和导航能力，默认关闭。\n\n## 修复与细节调整\n\n- 修复阅读模式关闭按钮未跟随阅读主题着色的问题。\n- 新打开的链接标签会放在当前标签之后。\n- 调整退出确认窗口布局，并在切回 Rove 时刷新窗口纹理。\n\n## 下载与升级\n\n- **安装版**：运行 `Rove-0.1.4-windows-x64-setup.exe`，可覆盖安装升级。\n- **便携版**：解压 `Rove-0.1.4-windows-x64.zip` 后运行 `Rove.exe`。\n- `SHA256SUMS.txt` 提供两个文件的 SHA-256 校验值。\n\n支持 Windows 10/11 x64 和能够运行 x64 应用的 Windows ARM64，需要 Microsoft Edge WebView2 Evergreen Runtime。覆盖升级保留用户资料、会话与登录状态。\n",
+      "assets": [
+        {
+          "name": "Rove-0.1.4-windows-x64-setup.exe",
+          "digest": "sha256:fd1290ed9b043d3f350b1367257f395451a0e1f43527e7eb39829dd99ba4142c",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.4/Rove-0.1.4-windows-x64-setup.exe"
+        },
+        {
+          "name": "Rove-0.1.4-windows-x64.zip",
+          "digest": "sha256:88dd1132b3d544123244450919589969253da22473a4be36fe505b298cee5b47",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.4/Rove-0.1.4-windows-x64.zip"
+        },
+        {
+          "name": "SHA256SUMS.txt",
+          "digest": "sha256:8073701c3e90d77837b87b0e1799a739df762aa8c3a72baa4fb26f27a4b9bdc1",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.4/SHA256SUMS.txt"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.1.3",
+      "draft": false,
+      "prerelease": false,
+      "body": "# Rove 0.1.3\n\nRove 0.1.3 正式版新增阅读模式和扩展支持，改进分屏操作，并加入应用内检查更新。\n\n## 新增与改进\n\n- **阅读模式**可提取文章正文并保留图片、代码和表格。点击地址栏阅读按钮或按 `Ctrl+Alt+R` 打开，可以调整字体、字号、栏宽和主题。\n- **扩展**支持加载本地 Manifest V3 扩展，也支持通过 Chrome 网上应用店的详情链接或扩展 ID 安装公开扩展。安装前会显示权限供确认。\n- **分屏**在侧栏以一组标签显示，两侧各有独立的导航和地址栏。将侧栏标签拖入网页区域即可分屏，分隔条支持调整比例和交换两侧。\n- **网页工具**新增打印、另存为和按标签保存的缩放比例，支持 `Ctrl+滚轮` 缩放。网站请求摄像头、麦克风等权限时会显示确认提示。\n- **应用内更新**可在「设置 → 关于 Rove」查看版本，选择 Preview 或 Canary 通道并检查更新。确认后 Rove 会下载并校验更新包，保存会话并重启。\n- **新标签页**改用更紧凑的布局，并在组件库展示实时预览。\n\n## 修复\n\n- 切回 Rove 时恢复键盘焦点，修复网页视频全屏时未铺满屏幕的问题。\n- 为 HTTP 导航错误显示内置错误页，恢复原生下载对话框和下载安全提示。\n\n## 下载与升级\n\n- **安装版**：运行 `Rove-0.1.3-windows-x64-setup.exe`，可覆盖安装升级。\n- **便携版**：解压 `Rove-0.1.3-windows-x64.zip` 后运行 `Rove.exe`。\n- `SHA256SUMS.txt` 提供两个文件的 SHA-256 校验值。\n\n支持 Windows 10/11 x64 和能够运行 x64 应用的 Windows ARM64，需要 Microsoft Edge WebView2 Evergreen Runtime。覆盖升级保留用户资料、会话与登录状态。\n",
+      "assets": [
+        {
+          "name": "Rove-0.1.3-windows-x64-setup.exe",
+          "digest": "sha256:4877a098ac1985722946e63cbb016c945b40188e4b484a85ad83f70c8bb52008",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.3/Rove-0.1.3-windows-x64-setup.exe"
+        },
+        {
+          "name": "Rove-0.1.3-windows-x64.zip",
+          "digest": "sha256:f1b9fcb8a2aacd9b639be94d3d6ab573bac738dc3152c23380e2dd237df8386a",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.3/Rove-0.1.3-windows-x64.zip"
+        },
+        {
+          "name": "SHA256SUMS.txt",
+          "digest": "sha256:d98d82b78b92eb31424428886a2d6c11db7111a86ae728f64baae7907bb88da5",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.3/SHA256SUMS.txt"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.1.2",
+      "draft": false,
+      "prerelease": false,
+      "body": "# Rove 0.1.2\n\n修复普通浏览、网页跳转及连续刷新时偶发整窗未响应的问题，提供 Windows x64 安装程序与便携版。\n\n## 修复内容\n\n- 将标题栏拖拽改由 Windows 原生输入层处理，避免 WebView2 的 CSS 拖拽子窗口在网页跳转时阻塞主线程。\n- 保留标题栏拖动、双击最大化与还原，导航按钮、地址栏和窗口按钮各自接收输入；窗口缩放、侧栏调宽与折叠后同步更新拖拽区域。\n- 新增真实 WebView2 普通浏览回归，覆盖链接点击、SPA 路由和标题更新、标签开关、宿主响应及退出保存。\n\n## 下载与升级\n\n- **安装版**：下载 `Rove-0.1.2-windows-x64-setup.exe` 并运行，可覆盖安装升级。\n- **便携版**：下载 `Rove-0.1.2-windows-x64.zip`，解压后运行 `Rove.exe`。\n- `SHA256SUMS.txt` 提供两个文件的 SHA-256 校验值。\n\n支持 Windows 10/11 x64，以及能够运行 x64 应用的 Windows ARM64；需要 Microsoft Edge WebView2 Evergreen Runtime。升级保留用户资料、会话与登录状态。\n\n107 项前端单元测试、128 项 Rust 测试和 20 项窗口布局界面测试通过；真实 WebView2 完成 300 次链接跳转、30 次 SPA 更新、20 轮标签开关及 30 次连续刷新检查。部分既有综合回归仍有超时，具体范围及已知限制见[验证记录](https://github.com/haitang000/RoveBrowser/blob/v0.1.2/docs/VALIDATION.md)与[使用说明](https://github.com/haitang000/RoveBrowser/blob/v0.1.2/README.md)。\n",
+      "assets": [
+        {
+          "name": "Rove-0.1.2-windows-x64-setup.exe",
+          "digest": "sha256:7678df2cea43c57dfd281ccbd84f4219754e443e42c44b306be13b776c61bdaf",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.2/Rove-0.1.2-windows-x64-setup.exe"
+        },
+        {
+          "name": "Rove-0.1.2-windows-x64.zip",
+          "digest": "sha256:79f0e7ac5c0aa0fe8a63e2049fcbb8ae598baa7384839ecaa24a258fe5264cf4",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.2/Rove-0.1.2-windows-x64.zip"
+        },
+        {
+          "name": "SHA256SUMS.txt",
+          "digest": "sha256:2c4bf0698446b43318eeaab6189acc3f7c5e5a2796fedd684f5c102d146efcfb",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.2/SHA256SUMS.txt"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.1.1",
+      "draft": false,
+      "prerelease": false,
+      "body": "# Rove 0.1.1\n\n修复刷新网页时偶发未响应的问题，提供 Windows x64 安装程序与便携版。\n\n## 修复内容\n\n- 将刷新、加载完成和标题变化产生的浏览历史写入移至后台，避免数据库写入争用阻塞窗口，改善工具栏、Ctrl+R 和 F5 刷新时的响应。\n- 保留实际访问时间，退出前完成待写入的历史；清除历史按顺序执行，避免旧任务在清除后重新写回记录。\n- 新增真实 WebView2 刷新回归，覆盖数据库被占用、连续刷新、历史补写和清除顺序。\n\n## 下载与升级\n\n- **安装版**：下载 `Rove-0.1.1-windows-x64-setup.exe` 并运行，可覆盖安装升级。\n- **便携版**：下载 `Rove-0.1.1-windows-x64.zip`，解压后运行 `Rove.exe`。\n- `SHA256SUMS.txt` 提供两个文件的 SHA-256 校验值。\n\n支持 Windows 10/11 x64，以及能够运行 x64 应用的 Windows ARM64；需要 Microsoft Edge WebView2 Evergreen Runtime。升级保留用户资料、会话与登录状态。\n\n127 项 Rust 测试、105 项前端单元测试和真实 WebView2 刷新专项通过。部分既有综合回归仍有超时，具体范围及已知限制见[验证记录](https://github.com/haitang000/RoveBrowser/blob/v0.1.1/docs/VALIDATION.md)与[使用说明](https://github.com/haitang000/RoveBrowser/blob/v0.1.1/README.md)。\n",
+      "assets": [
+        {
+          "name": "Rove-0.1.1-windows-x64-setup.exe",
+          "digest": "sha256:99c21d1031094bd6f15c1b60afc9ff4042dede01de626cf2890ff0557e5b9b4b",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.1/Rove-0.1.1-windows-x64-setup.exe"
+        },
+        {
+          "name": "Rove-0.1.1-windows-x64.zip",
+          "digest": "sha256:09029bc59d077f814eb2c95d0cd05da897115bf5e7a6b101ea16c901c6656a26",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.1/Rove-0.1.1-windows-x64.zip"
+        },
+        {
+          "name": "SHA256SUMS.txt",
+          "digest": "sha256:ecccd9ce2d0728af9b3b858d6483ba4500095c9e205b263493d1348856f4716f",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.1/SHA256SUMS.txt"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.1.0",
+      "draft": false,
+      "prerelease": false,
+      "body": "# Rove 0.1.0\n\nRove 首个正式版本，汇总 0.1.0 系列预览版及后续改进，提供 Windows x64 安装程序与便携版。\n\n## 主要功能\n\n- **Space 与侧栏标签**：按工作区组织浏览会话，支持固定标签、最多 8 个跨工作区常用网站、拖动排序和悬停预览；自定义名称、表情图标、颜色、双色渐变与颗粒感。侧栏宽度可调整并保存，`Ctrl+Shift+F` 可切换完整展开。\n- **浏览与分屏**：地址导航、历史、页面查找、站点缩放、静音与音频指示；两个真实网页并排浏览，Shift 点击链接可用 Peek 临时预览并转为标签。分屏入场与尺寸调整使用网页快照和 Space 渐变过渡，支持减少动态效果。\n- **新标签页**：按时段问候、历史与收藏推荐，以及可添加、移除、排序和调宽的时钟、GitHub 贡献图、日历、便签 Widget；称呼、布局与便签随会话保存。\n- **命令面板与设置**：搜索地址、标签和历史，执行浏览操作；配置搜索引擎、外观、下载目录、快捷键和浏览数据，搜索设置时高亮匹配项。\n- **首次引导与导入**：引导选择工作区、搜索引擎和外观；支持导入 Edge、Chrome、Firefox、Brave、Vivaldi、Opera 的书签与历史，以及 CSV 密码。密码由 Windows DPAPI 加密，并需用户手动选择填充。\n- **下载与会话恢复**：下载列表支持搜索、进度、暂停／继续、取消和历史；可打开 WebView2 的文件安全确认。SQLite 保存工作区、标签与历史，WebView2 保存站点登录状态；后台标签可自动休眠，并在重新打开时恢复。\n- **Windows 集成**：可在系统设置中选择 Rove 处理 HTTP／HTTPS 链接，支持外部链接冷启动与单实例转交；安装和卸载保留用户资料。\n\n## 相比 beta7 的改进\n\n- 侧栏「新建」菜单整合 Space、分屏和标签页入口。Space 创建页支持名称验证、图标与主题预览；取消恢复原网页，创建后自动切换并保存。\n- 重做新标签页与持久化 Widget，支持独立滚动；新增侧栏完整展开和标签拖动反馈。\n- 分屏先移动原网页，再引入另一侧；优化窗口、侧栏和分屏缩放时的真实网页尺寸同步，修复透明快照残影并保持圆角轮廓清晰。\n- 合并会话保存、后台写入 SQLite，并以增量消息同步界面状态，降低大量标签与连续操作",
+      "assets": [
+        {
+          "name": "Rove-0.1.0-windows-x64-setup.exe",
+          "digest": "sha256:c5cbd9f4659a09ba6bfb7602845e43d58a548c06032a65cf9a7c09810aa393a6",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.0/Rove-0.1.0-windows-x64-setup.exe"
+        },
+        {
+          "name": "Rove-0.1.0-windows-x64.zip",
+          "digest": "sha256:f8f6e985efecd7721ff42a8b9ea97a48100ce81b3a3ff59eaa5fcc070b96763b",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.0/Rove-0.1.0-windows-x64.zip"
+        },
+        {
+          "name": "SHA256SUMS.txt",
+          "digest": "sha256:21896d4c4a6a5c6cb2710f0dd462ae9a454a1428b5fb15161cba8b4329486fac",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.0/SHA256SUMS.txt"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.1.0-beta7",
+      "draft": false,
+      "prerelease": true,
+      "body": "# Rove 0.1.0-beta7\n\n- 工作区外观支持自定义颜色、渐变、颗粒感与表情图标，清透背景加入轻量模糊；切换工作区时颜色、渐变和透明度平滑过渡。\n- 侧栏支持拖动调整宽度，重启后保留；双击边缘可恢复默认宽度，并同步调整真实网页及分屏视口。\n- 新增后台标签休眠以节省内存，再次打开时恢复；可在设置中关闭，当前页面、分屏、正在加载或播放声音的页面保持唤醒。\n- 重做首次引导，整合工作区、搜索引擎和实际外观编辑器；下载浮窗改为支持搜索、文件类型图标和常用操作的气泡式列表。\n- 标签页总览改为当前工作区主题色的半透明毛玻璃，支持自定义渐变和分屏网页快照模糊。\n- 为标签及设置页面切换加入过渡，统一工作区图标搜索框样式。\n- 修复渐变窗口外框白边、原生圆角、地址栏与缩放区域重叠，以及标题栏关闭按钮无法关闭窗口的问题；完善安装器构建兼容性。\n\nWindows 10/11 x64。安装版升级保留原有会话、书签和登录状态；便携版解压后运行 Rove.exe。缺少 WebView2 时，安装版会使用微软引导程序安装运行时。\n\n安装包尚未代码签名，暂不提供自动更新。后台标签休眠不检测尚未提交的表单输入；网页快照可能显示最近捕获的画面。\n",
+      "assets": [
+        {
+          "name": "Rove-0.1.0-beta7-windows-x64-setup.exe",
+          "digest": "sha256:2c6a673e1beb0fe26289e9b1c620f79058054ff2f2771839381376ebcfd31f79",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.0-beta7/Rove-0.1.0-beta7-windows-x64-setup.exe"
+        },
+        {
+          "name": "Rove-0.1.0-beta7-windows-x64.zip",
+          "digest": "sha256:f7e214807f762dbb289095f4606a3201d7be66d6383f183a98bb902c82fee9ef",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.0-beta7/Rove-0.1.0-beta7-windows-x64.zip"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.1.0-beta6",
+      "draft": false,
+      "prerelease": true,
+      "body": "# Rove 0.1.0-beta6\n\n- 新增默认浏览器设置：安装版和便携版可注册 HTTP／HTTPS 候选项，在 Windows 设置中选择 Rove；显示实际默认状态，支持外部链接冷启动与单实例转交。\n- 迁移 Zigzag 五步首次引导，支持步骤恢复、常用网站选择和设置页重新打开。\n- 支持从 Edge、Chrome、Firefox、Brave、Vivaldi、Opera 导入书签及历史；密码支持 CSV 导入、Windows 账户加密和用户选择账号填充。\n- 新增下载面板、进度、暂停／继续、取消及下载历史。\n- 完善标签菜单、标签老化与 Clear／Undo；切换工作区恢复各自上次显示的标签，侧栏滚动条按需显示。\n- 修复缓存图标被放大导致的模糊，并优先使用网站声明的清晰图标。\n\nWindows 10/11 x64。安装版升级保留原有会话、书签和登录状态；便携版解压后运行 Rove.exe。缺少 WebView2 时，安装版会使用微软引导程序安装运行时。\n\n默认浏览器须在 Windows 设置中最终选择；当前处理 HTTP／HTTPS 网页链接，未关联本地 HTML／PDF。密码导入使用原浏览器导出的 CSV。广告拦截后端尚未提供，安装包尚未代码签名。\n",
+      "assets": [
+        {
+          "name": "Rove-0.1.0-beta6-windows-x64-setup.exe",
+          "digest": "sha256:cd01c5476f9f412c5ba97688bf6ef661af837a2eff04d39e6546097fa811978b",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.0-beta6/Rove-0.1.0-beta6-windows-x64-setup.exe"
+        },
+        {
+          "name": "Rove-0.1.0-beta6-windows-x64.zip",
+          "digest": "sha256:bf7e8b19e01c6f1d740bf4ef648aa6779f20d55718ddc3ad59e10a8845d7859e",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.0-beta6/Rove-0.1.0-beta6-windows-x64.zip"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.1.0-beta5",
+      "draft": false,
+      "prerelease": true,
+      "body": "第五个 Windows 预览版，将安装程序改回 Inno Setup 原版向导，并整合页内查找、按站点缩放／静音、双指滑动与分屏拖动手感。\n\n## 更新\n\n- 安装程序改回 Inno Setup 原版向导：移除自定义的 Rove 官网风格界面、自绘按钮与进度条、Outfit 字体；保留当前用户安装、开始菜单／可选桌面快捷方式、覆盖升级、卸载、静默安装与 WebView2 运行时补装。安装包体积略减。\n- 新增页内查找栏：Ctrl+F 呼出，实时匹配计数，Enter／Shift+Enter 跳转，Esc 关闭，带入场与退场动画。\n- 新增按站点缩放：Ctrl+=、Ctrl+Shift+=、Ctrl+-、Ctrl+0，命令栏与标签右键菜单提供对应操作；比例按站点保存并在加载时恢复，缩放百分比胶囊带下拉与上滑动画。\n- 新增标签静音与播放指示：标签行显示扬声器状态，可点击标签或用右键菜单切换静音。\n- 启用 WebView2 原生双指滑动前进／后退手势。\n- 分屏边界拖动沿用 Zigzag 的原生命中测试与实时布局。\n- 发布工作流固定 Inno Setup 编译器版本，并支持重新触发已发布 tag 的构建。\n\n## 下载与安装\n\n- 安装版：下载 `Rove-0.1.0-beta5-windows-x64-setup.exe` 后运行。\n- 便携版：下载 `Rove-0.1.0-beta5-windows-x64.zip`，解压后运行 `Rove.exe`。\n\n支持 Windows 10/11，需要 Microsoft Edge WebView2 Evergreen Runtime。安装器在已有运行时时可离线使用，缺少运行时时需要联网；便携版需要事先安装运行时。无需 Node.js 或 Rust。继续沿用旧版 EraBrowser 用户数据目录，安装、升级和卸载均保留已有会话与登录状态。安装程序尚未代码签名。\n\n## 验证\n\n前端 59 项单元测试、Rust 43 项测试（串行）、Clippy（`-D warnings`）、前端生产构建及 x64 Release／安装器构建通过；实机截图核对英文与简体中文的 Inno Setup 原版向导。已实测静默安装与卸载、beta4 → beta5 覆盖升级、安装二进制与构建 SHA-256 一致、开始菜单快捷方式及用户数据保留。本轮未重跑界面 E2E 与原生功能集成；未在缺少",
+      "assets": [
+        {
+          "name": "Rove-0.1.0-beta5-windows-x64-setup.exe",
+          "digest": "sha256:3225962f3090b537e3be210b1f68df98806c85ee15592076914d7e05efb358fd",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.0-beta5/Rove-0.1.0-beta5-windows-x64-setup.exe"
+        },
+        {
+          "name": "Rove-0.1.0-beta5-windows-x64.zip",
+          "digest": "sha256:724d1608e22c1e66f0fbabaaa1c1b30cef11a657d0afc692cbce5ea285222404",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.0-beta5/Rove-0.1.0-beta5-windows-x64.zip"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.1.0-beta4",
+      "draft": false,
+      "prerelease": true,
+      "body": "第四个 Windows 预览版，新增与 Rove 官网风格一致的 Windows 安装程序，并整合完整设置页、工作区手势和窗口修复。\n\n## 更新\n\n- 新增 Windows 安装器：默认安装到当前用户目录，无需管理员权限，支持开始菜单快捷方式、可选桌面快捷方式、覆盖升级、卸载和静默安装。\n- 安装界面沿用官网的白底、深灰大标题、Outfit 字体及深色渐变按钮，支持简体中文和英文。\n- 安装器在缺少 WebView2 时使用微软签名的 Evergreen 引导程序联网补装；安装版和本次便携版均静态链接 VC++ 运行库，无需额外安装 VC++ Redistributable。\n- 移植 Zigzag 设置页：7 个分类、跨分类搜索、搜索引擎与自定义搜索地址、外观、工作区管理、下载目录、浏览数据清理及快捷键自定义；设置随会话保存。\n- 改善工作区左右轻扫的切换与回弹响应，减少惯性尾流带来的等待。\n- 修复无边框窗口状态变化时系统标题栏重新出现，以及最大化窗口超出工作区边界的问题。\n\n## 下载与安装\n\n- 安装版：下载 `Rove-0.1.0-beta4-windows-x64-setup.exe` 后运行。\n- 便携版：下载 `Rove-0.1.0-beta4-windows-x64.zip`，解压后运行 `Rove.exe`。\n\n支持 Windows 10/11，需要 Microsoft Edge WebView2 Evergreen Runtime。安装器在已有运行时时可离线使用，缺少运行时时需要联网；便携版需要事先安装运行时。无需 Node.js 或 Rust。继续沿用旧版 EraBrowser 用户数据目录，安装、升级和卸载均保留已有会话与登录状态。\n\n## 验证\n\n前端 54 项单元测试、Rust 38 项测试（串行）、Clippy（`-D warnings`）、前端生产构建及 x64 Release／安装器构建通过。界面 E2E 共 63 项分次通过：全量首次通过 62 项，工作区手势中间状态的时序断言失败后，工作区专项 19 项单 worker 复测全部通过。默认并行 Rust 测试中的两个真实 HWND 测试曾失败，串行复测通过。\n\n已实测 beta3 → beta4 覆盖升级、中文路径启动、快捷方式、卸载注册和用户数据库保留。未在缺少 WebView2 的干净系统、ARM64 或多屏混合 DP",
+      "assets": [
+        {
+          "name": "Rove-0.1.0-beta4-windows-x64-setup.exe",
+          "digest": "sha256:142869f14ef720e2dcffb0fc13566f5e4e753dad856040a473e5646e705d88fa",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.0-beta4/Rove-0.1.0-beta4-windows-x64-setup.exe"
+        },
+        {
+          "name": "Rove-0.1.0-beta4-windows-x64.zip",
+          "digest": "sha256:ba10d42beb76e851c2e8966974154c1d6fc96d9dd556e7760bfd7b9c8174534d",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.0-beta4/Rove-0.1.0-beta4-windows-x64.zip"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.1.0-beta3",
+      "draft": false,
+      "prerelease": true,
+      "body": "第三个 Windows 预览版，修复命令栏动效及弹窗入场闪白，并将所有应用内弹窗迁入独立透明层。\n\n## 更新\n\n- 命令栏恢复淡入和轻微缩放，直接覆盖实时网页；移除整页背景截图及解码等待，单页、分屏和 Peek 叠加时均保留底层网页。\n- 设置、全部标签页、右键菜单、固定网址编辑、标签悬停预览、Peek 外壳和错误提示统一使用独立透明 WebView。空区域透传鼠标，关闭弹窗恢复网页焦点。\n- 修复右键菜单的 Esc 关闭、悬停预览再次入场的透明度，以及 Peek 等待离场截图时的遮挡。\n- 导航按钮和地址入口移至完整顶栏。\n- 顶部常用网站最多 8 个，通过标签右键菜单或拖拽添加、网站右键编辑和移除；真实 PNG 图标随会话缓存，卸载、离线和重启后继续显示。\n- 修复 Windows 原生标题栏旧式按钮绘制覆盖的问题。\n\n## 运行\n\n下载 `Rove-0.1.0-beta3-windows-x64.zip`，解压后双击 `Rove.exe`。支持 Windows 10/11，需要 Microsoft Edge WebView2 Evergreen Runtime；无需安装 Node.js 或 Rust。沿用当前用户 LocalAppData 下的 EraBrowser 数据目录，保留已有标签和登录状态。\n\n## 验证\n\n前端 46 项单元测试、Rust 33 项测试、Clippy（`-D warnings`）及 Windows Release 构建通过。51 项界面用例分次通过；完整原生冒烟 35 项、弹窗专项 6 项、悬停预览专项 9 项、网站缓存专项 3 项通过。覆盖动画、鼠标区域、焦点、分屏/Peek 叠加和进程重启缓存。\n\nPeek 自身的离场缩放仍使用其临时网页截图；捕获超时会使用主题占位完成动画，来源网页持续显示。桌面逐帧和多屏混合 DPI 未完整覆盖。更多验证过程与已知限制见仓库 README 和 `docs/VALIDATION.md`。\n\n完整变更：https://github.com/haitang000/RoveBrowser/compare/v0.1.0-beta2...v0.1.0-beta3\n",
+      "assets": [
+        {
+          "name": "Rove-0.1.0-beta3-windows-x64.zip",
+          "digest": "sha256:e142cf5c5cf3b633c304d6bb2dca4e2772a3673218ca5afbcccaf4c8c635a625",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.0-beta3/Rove-0.1.0-beta3-windows-x64.zip"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.1.0-beta2",
+      "draft": false,
+      "prerelease": true,
+      "body": "第二个 Windows 预览版，包含标签悬停预览和窗口按钮修复。\n\n## 更新\n\n- 标签、固定项和常用网站支持网页悬停预览，包含淡入淡出、分屏组合及无缓存时的后台现场渲染。\n- 恢复完整顶栏、左上角 Rove 标题、240px 侧栏和内缩圆角网页卡片；兼容旧会话布局设置。\n- 修复非最大化时最小化、关闭按钮悬停背景与窗口边缘之间的空隙（#6）。\n- 修复窗口按钮悬停闪动：阻止系统按钮图案覆盖，仅在悬停状态变化时更新，并一次呈现背景与图标。保留边缘缩放、最大化/还原和 Windows 11 原生 Snap 菜单。\n\n## 运行\n\n- 下载 `Rove-0.1.0-beta2-windows-x64.zip`，解压后双击 `Rove.exe`。\n- 支持 Windows 10/11，需要 Microsoft Edge WebView2 Evergreen Runtime；不需要安装 Node.js 或 Rust。\n- 沿用当前用户 LocalAppData 下的 EraBrowser 数据目录，保留已有标签和登录状态。\n\n## 验证\n\n前端 43 项单元测试、窗口布局 4 项端到端测试、Rust 29 项测试及 Clippy（`-D warnings`）通过。窗口按钮修复覆盖 100%、125%、150%、200% 缩放的原生区域与像素检查；重复悬停消息不会触发连续重绘。Windows 实机核验了按钮悬停、最大化/还原和 Snap 菜单。\n\n这是预览版。功能范围与已知限制见仓库 README 和 `docs/VALIDATION.md`。\n\n完整变更：https://github.com/haitang000/RoveBrowser/compare/v0.1.0-beta1...v0.1.0-beta2\n",
+      "assets": [
+        {
+          "name": "Rove-0.1.0-beta2-windows-x64.zip",
+          "digest": "sha256:e4d3140638d9beb309af8f0acd6abb185560bf32bbd8036d07ae01a021fe1834",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.0-beta2/Rove-0.1.0-beta2-windows-x64.zip"
+        }
+      ]
+    },
+    {
+      "tag_name": "v0.1.0-beta1",
+      "draft": false,
+      "prerelease": true,
+      "body": "第一个 Windows 预览版，基于当前 `main`（`2013f7d`，应用图标）加上版本号标记。\n\n便携包由发布流程构建，完成后会附在这个 Release 上：`Rove-0.1.0-beta1-windows-x64.zip`。\n\n## 运行\n\n- Windows 10/11，需要 Microsoft Edge WebView2 Evergreen Runtime\n- 解压后双击 `Rove.exe`。前端已嵌入，不需要安装 Node.js 或 Rust\n- 用户数据沿用当前用户 LocalAppData 下的 EraBrowser 目录，保留已有标签和登录状态\n\n## 这个预览里有什么\n\n- 无边框窗口、12px 圆角、阴影，以及 Windows 11 的 Snap Layout\n- 多工作区、固定标签、Favorites、分屏、侧栏轻扫切换 Space\n- 命令栏、Peek、网页缩略图\n- Rove 应用图标\n\n## 还不是正式版\n\n没有安装器、自动更新、扩展或站点权限界面。已知限制见仓库里的 README 和 `docs/VALIDATION.md`。",
+      "assets": [
+        {
+          "name": "Rove-0.1.0-beta1-windows-x64.zip",
+          "digest": "sha256:d429dcfc2a7b7c1c8395058c5e78b15b46245686f6cd847d9b7144a59247a4de",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.0-beta1/Rove-0.1.0-beta1-windows-x64.zip"
+        }
+      ]
+    }
+  ],
+  "canary": {
+    "tag_name": "canary",
+    "draft": false,
+    "prerelease": true,
+    "body": "Windows builds from the latest packaged push to main.\n\nBuild [d841e981](https://github.com/haitang000/RoveBrowser/actions/runs/47619753785) · 0.1.5-beta2\n\n[Google Drive installer](https://drive.google.com/open?id=1ffxutffEA4c3NE0OfZDDdtkFZ_tgg_cj)\n\n[Google Drive portable ZIP](https://drive.google.com/open?id=1kksFwKkw1QBljU_iOfsGV2kmeHDXQIwt)\n\n<!-- rove-canary: {\"commit\":\"d841e98158902f8647943db9ff00af070e16d9ed\",\"version\":\"0.1.5-beta2\",\"run\":4,\"attempt\":1,\"setupDrive\":\"https://drive.google.com/open?id=1ffxutffEA4c3NE0OfZDDdtkFZ_tgg_cj\",\"portableDrive\":\"https://drive.google.com/open?id=1kksFwKkw1QBljU_iOfsGV2kmeHDXQIwt\"} -->\n",
+    "assets": [
+      {
+        "name": "Rove-0.1.5-beta2-canary.3.1-windows-x64-setup.exe",
+        "digest": "sha256:4e27d909972bd883b0919752e7dd3fcd73e051dddb4e0616bc54bafb857c1606",
+        "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/canary/Rove-0.1.5-beta2-canary.3.1-windows-x64-setup.exe"
+      },
+      {
+        "name": "Rove-0.1.5-beta2-canary.3.1-windows-x64.zip",
+        "digest": "sha256:1ba57de64d2283d3044738319391b4b15c1153e056b85e37c0a7dfc5b81b8134",
+        "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/canary/Rove-0.1.5-beta2-canary.3.1-windows-x64.zip"
+      },
+      {
+        "name": "Rove-0.1.5-beta2-canary.4.1-windows-x64-setup.exe",
+        "digest": "sha256:4c53d214b4c21240aba510a6610be0fca0681f5e8147398c36b02e79917abc9b",
+        "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/canary/Rove-0.1.5-beta2-canary.4.1-windows-x64-setup.exe"
+      },
+      {
+        "name": "Rove-0.1.5-beta2-canary.4.1-windows-x64.zip",
+        "digest": "sha256:531858f4010641aba91548a468debf4690fffd425e25d60c38474e4b6bf441d5",
+        "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/canary/Rove-0.1.5-beta2-canary.4.1-windows-x64.zip"
+      }
+    ]
+  }
+}
