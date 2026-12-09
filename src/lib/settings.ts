@@ -201,6 +201,7 @@ export interface Settings {
   /** Background pages give their memory back after a while, as Zigzag's TabSleep. */
   sleepTabs: boolean;
   downloadFolder: string;
+  organizeDownloads: boolean;
   /** Preview follows versioned GitHub releases. Canary follows packaged pushes. */
   updateChannel: "preview" | "canary";
   shortcuts: Record<string, Shortcut | null>;
@@ -230,6 +231,7 @@ export const defaultSettings = (): Settings => ({
   codexAccess: { allowAll: false, allowlist: [], blocklist: [] },
   sleepTabs: true,
   downloadFolder: "",
+  organizeDownloads: false,
   updateChannel: "preview",
   shortcuts: {},
 });

@@ -6758,17 +6758,18 @@ fn register_page_events(
                 // WebView2's PDF viewer saves through DownloadStarting. Its
                 // explicit Save As path takes precedence over the default folder.
                 let explicit = save_path.take_matching(&path);
-                let folder = settings.borrow().download_folder.clone();
-                if !explicit && !folder.is_empty() {
-                    let filename = path.file_name().unwrap_or(std::ffi::OsStr::new("download"));
-                    let mut destination = PathBuf::from(&folder).join(filename);
-                    if !std::path::Path::new(&folder).is_dir() { args.SetCancel(true)?; return Ok(()); }
-                    let stem = path.file_stem().unwrap_or(filename).to_string_lossy();
-                    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-                    let mut index = 1;
-                    while destination.exists() { destination = PathBuf::from(&folder).join(format!("{stem} ({index}){ext}")); index += 1; }
-                    args.SetResultFilePath(&HSTRING::from(destination.as_os_str()))?;
-                    path = destination;
+                if !explicit {
+                    let settings = settings.borrow();
+                    let configured = std::path::Path::new(&settings.download_folder);
+                    let configured = (!settings.download_folder.is_empty()).then_some(configured);
+                    match crate::download_organization::destination(&path, configured, settings.organize_downloads) {
+                        Ok(Some(destination)) => {
+                            args.SetResultFilePath(&HSTRING::from(destination.as_os_str()))?;
+                            path = destination;
+                        }
+                        Ok(None) => {},
+                        Err(()) => { args.SetCancel(true)?; return Ok(()); }
+                    }
                 }
                 // Keep the download history in sync with the native operation.
                 let operation = args.DownloadOperation()?;

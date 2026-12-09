@@ -1,4 +1,6 @@
 export const english: Readonly<Record<string, string>> = {
+  "下载自动归类": "Organize downloads automatically",
+  "按扩展名将图片、文档、压缩包、音频和视频保存到下载目录的子文件夹。其他文件及手动选择的保存位置不受影响。": "Save images, documents, archives, audio, and videos in subfolders by file extension. Other files and manually chosen save locations are unaffected.",
   "关闭提示": "Dismiss notification",
   "{name} · 编辑空间": "{name} · Edit workspace",
   "{width} 像素": "{width} pixels",
