@@ -163,6 +163,21 @@ test("privacy settings expose selectable defaults and a confirmation for selecte
   await expect(page.getByRole("radio", { name: "封鎖網站使用攝影機" })).toBeChecked();
 });
 
+test("download organization is off by default and available in experimental settings", async ({ page }) => {
+  const toggle = page.getByRole("switch", { name: "下载自动归类", exact: true });
+  await expect(toggle).toHaveCount(0);
+  await page.getByRole("button", { name: "实验性", exact: true }).click();
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await page.getByRole("button", { name: "通用", exact: true }).click();
+  await expect(toggle).toHaveCount(0);
+  await page.getByRole("searchbox", { name: "查找设置" }).fill("下载自动归类");
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+});
+
 test("DevTools MCP has a dedicated experimental setting and appears in search", async ({ page }) => {
   const toggle = page.getByRole("switch", { name: "Chrome DevTools MCP", exact: true });
   await expect(toggle).toHaveCount(0);

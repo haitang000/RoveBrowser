@@ -11,6 +11,7 @@ mod clip;
 mod chrome_store;
 mod codex_access;
 mod codex_mcp;
+mod download_organization;
 mod downloads;
 mod error_page;
 mod extension_view;

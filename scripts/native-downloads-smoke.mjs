@@ -346,6 +346,27 @@ try {
   await access(join(downloadsDir, 'small (2).txt')).catch(async () => access(join(downloadsDir, 'small.txt')));
   checks.push('下载历史经 SQLite 在重启后恢复，面板仍能打开原文件');
 
+  // Enable the experiment, then exercise the real DownloadStarting path.
+  await panel().getByRole('button', { name: '关闭下载面板' }).click();
+  const downloadSettings = await ui.evaluate(() => window.__ERA_INITIAL_STATE__.settings);
+  assert.equal(downloadSettings.organizeDownloads, false);
+  await send({
+    type: 'settingsUpdate',
+    settings: { ...downloadSettings, downloadFolder: downloadsDir, askBeforeQuit: false, organizeDownloads: true },
+  });
+  await downloadSmall();
+  assert.equal((await items())[0].path, join(downloadsDir, 'Documents', 'small.txt'));
+  assert.equal(await readFile(join(downloadsDir, 'Documents', 'small.txt'), 'utf8'), smallText);
+  await downloadSmall();
+  assert.equal((await items())[0].path, join(downloadsDir, 'Documents', 'small (1).txt'));
+  const known = new Set((await items()).map((entry) => entry.id));
+  await page.click('#empty');
+  const unclassified = await waitFor(async () => (await items()).find(
+    (entry) => !known.has(entry.id) && entry.filename === 'empty.bin' && entry.state === 'finished',
+  ), 'unclassified download completes');
+  assert.equal(unclassified.path, join(downloadsDir, 'empty.bin'));
+  checks.push('开启实验性下载归类后，文本下载进入 Documents，重名改名，未知扩展名仍留在根目录');
+
   const result = { passed: true, profile, checks };
   await writeFile(join(output, 'native-downloads-smoke.json'), JSON.stringify(result, null, 2));
   console.log(JSON.stringify(result, null, 2));

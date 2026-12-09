@@ -521,6 +521,20 @@ const groups = computed<Group[]>(() => [
   },
   {
     pane: "experimental",
+    title: b.t("下载"),
+    rows: [
+      {
+        id: "organize-downloads",
+        title: b.t("下载自动归类"),
+        detail: b.t("按扩展名将图片、文档、压缩包、音频和视频保存到下载目录的子文件夹。其他文件及手动选择的保存位置不受影响。"),
+        kind: "toggle",
+        setting: "organizeDownloads",
+        keywords: "download organize categories sort 文件类型 自動歸類",
+      },
+    ],
+  },
+  {
+    pane: "experimental",
     title: b.t("网页调试"),
     rows: [
       {

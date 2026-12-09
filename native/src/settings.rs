@@ -84,6 +84,7 @@ pub struct Settings {
     /// their memory back. On unless the user turns it off.
     pub sleep_tabs: bool,
     pub download_folder: String,
+    pub organize_downloads: bool,
     /// Preview follows versioned GitHub releases. Canary follows packaged pushes.
     pub update_channel: String,
     pub shortcuts: HashMap<String, Option<Shortcut>>,
@@ -115,6 +116,7 @@ impl Default for Settings {
             codex_access: crate::codex_access::CodexAccess::default(),
             sleep_tabs: true,
             download_folder: String::new(),
+            organize_downloads: false,
             update_channel: if crate::updates::running_commit().is_some() { "canary" } else { "preview" }.into(),
             shortcuts: HashMap::new(),
         }
