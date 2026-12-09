@@ -300,7 +300,7 @@
     "tag_name": "canary",
     "draft": false,
     "prerelease": true,
-    "body": "Windows builds from the latest packaged push to main.\n\nBuild [bfad8f1a](https://github.com/haitang000/RoveBrowser/actions/runs/47633250971) · 0.1.5\n\n[Google Drive installer](https://drive.google.com/open?id=1ffxutffEA4c3NE0OfZDDdtkFZ_tgg_cj)\n\n[Google Drive portable ZIP](https://drive.google.com/open?id=1kksFwKkw1QBljU_iOfsGV2kmeHDXQIwt)\n\n<!-- rove-canary: {\"commit\":\"bfad8f1a8931502c0b500978258d08296d37f21e\",\"version\":\"0.1.5\",\"run\":9,\"attempt\":1,\"setupDrive\":\"https://drive.google.com/open?id=1ffxutffEA4c3NE0OfZDDdtkFZ_tgg_cj\",\"portableDrive\":\"https://drive.google.com/open?id=1kksFwKkw1QBljU_iOfsGV2kmeHDXQIwt\"} -->\n",
+    "body": "Windows builds from the latest packaged push to main.\n\nBuild [52f1ce60](https://github.com/haitang000/RoveBrowser/actions/runs/48327440365) · 0.1.5\n\n[Google Drive installer](https://drive.google.com/open?id=1ffxutffEA4c3NE0OfZDDdtkFZ_tgg_cj)\n\n[Google Drive portable ZIP](https://drive.google.com/open?id=1kksFwKkw1QBljU_iOfsGV2kmeHDXQIwt)\n\n<!-- rove-canary: {\"commit\":\"52f1ce60dc9b31d328afb8553527909f1daaa53c\",\"version\":\"0.1.5\",\"run\":11,\"attempt\":1,\"setupDrive\":\"https://drive.google.com/open?id=1ffxutffEA4c3NE0OfZDDdtkFZ_tgg_cj\",\"portableDrive\":\"https://drive.google.com/open?id=1kksFwKkw1QBljU_iOfsGV2kmeHDXQIwt\"} -->\n",
     "assets": [
       {
         "name": "Rove-0.1.5-beta2-canary.7.1-windows-x64-setup.exe",
@@ -311,6 +311,16 @@
         "name": "Rove-0.1.5-beta2-canary.7.1-windows-x64.zip",
         "digest": "sha256:f3b0b9e74c77423fcf1c4561c94de0bdc4b9fc18836917dd091a47ff8cdf27e2",
         "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/canary/Rove-0.1.5-beta2-canary.7.1-windows-x64.zip"
+      },
+      {
+        "name": "Rove-0.1.5-canary.11.1-windows-x64-setup.exe",
+        "digest": "sha256:f671367310c9b74069053f4f35f3683aafd85fc30b6906d2bc97b01befc2b323",
+        "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/canary/Rove-0.1.5-canary.11.1-windows-x64-setup.exe"
+      },
+      {
+        "name": "Rove-0.1.5-canary.11.1-windows-x64.zip",
+        "digest": "sha256:41ec62e5aa6de3b80ce82d49e91c8a2ecc42ca78d8c7561070512a6416f5f1b3",
+        "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/canary/Rove-0.1.5-canary.11.1-windows-x64.zip"
       },
       {
         "name": "Rove-0.1.5-canary.9.1-windows-x64-setup.exe",
