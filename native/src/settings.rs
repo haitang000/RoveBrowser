@@ -55,6 +55,14 @@ pub enum TrackingProtection {
     Strict,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NewTabPosition {
+    #[default]
+    Bottom,
+    AfterCurrent,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
@@ -83,6 +91,7 @@ pub struct Settings {
     /// Zigzag `TabSleep`: background pages nobody has seen for a while give
     /// their memory back. On unless the user turns it off.
     pub sleep_tabs: bool,
+    pub new_tab_position: NewTabPosition,
     pub download_folder: String,
     pub organize_downloads: bool,
     /// Preview follows versioned GitHub releases. Canary follows packaged pushes.
@@ -115,6 +124,7 @@ impl Default for Settings {
             devtools_mcp: false,
             codex_access: crate::codex_access::CodexAccess::default(),
             sleep_tabs: true,
+            new_tab_position: NewTabPosition::default(),
             download_folder: String::new(),
             organize_downloads: false,
             update_channel: if crate::updates::running_commit().is_some() { "canary" } else { "preview" }.into(),

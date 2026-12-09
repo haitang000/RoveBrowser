@@ -200,6 +200,7 @@ export interface Settings {
   codexAccess: CodexAccess;
   /** Background pages give their memory back after a while, as Zigzag's TabSleep. */
   sleepTabs: boolean;
+  newTabPosition: "bottom" | "afterCurrent";
   downloadFolder: string;
   organizeDownloads: boolean;
   /** Preview follows versioned GitHub releases. Canary follows packaged pushes. */
@@ -230,6 +231,7 @@ export const defaultSettings = (): Settings => ({
   devtoolsMcp: false,
   codexAccess: { allowAll: false, allowlist: [], blocklist: [] },
   sleepTabs: true,
+  newTabPosition: "bottom",
   downloadFolder: "",
   organizeDownloads: false,
   updateChannel: "preview",

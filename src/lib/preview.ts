@@ -214,7 +214,19 @@ export function reduce(s: BrowserState, c: Command): BrowserState {
         pinned: false,
         lastActivated: nowSeconds(),
       };
-      s.tabs.push(t);
+      const activeIndex = s.tabs.findIndex((item) => item.id === s.activeTab && item.spaceId === s.activeSpace);
+      if (s.settings?.newTabPosition === "afterCurrent" && activeIndex >= 0) {
+        const regular = (item: Tab) => item.spaceId === s.activeSpace && !item.pinned && !item.bookmarkId;
+        const current = s.tabs[activeIndex]!;
+        const partnerId = current.splitWith ?? s.tabs.find((item) => item.splitWith === current.id)?.id;
+        const partnerIndex = s.tabs.findIndex((item) => item.id === partnerId && regular(item));
+        const position = regular(current)
+          ? Math.max(activeIndex, partnerIndex) + 1
+          : s.tabs.findIndex(regular);
+        s.tabs.splice(position < 0 ? s.tabs.length : position, 0, t);
+      } else {
+        s.tabs.push(t);
+      }
       activate(t);
       break;
     }

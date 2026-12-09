@@ -368,6 +368,15 @@ const groups = computed<Group[]>(() => [
     title: b.t("标签页"),
     rows: [
       {
+        id: "new-tab-position",
+        title: b.t("新标签位置"),
+        detail: b.t("选择新标签出现在列表底部，还是当前标签下方。当前标签已固定时，新标签会放在普通标签区顶部。"),
+        kind: "select",
+        setting: "newTabPosition",
+        options: [["bottom", b.t("列表底部")], ["afterCurrent", b.t("当前标签下方")]],
+        keywords: "new tab position placement tabs 新增分頁",
+      },
+      {
         id: "sleep",
         title: b.t("后台标签休眠"),
         detail:

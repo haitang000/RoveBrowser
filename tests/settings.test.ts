@@ -22,6 +22,22 @@ import {
 } from "../src/lib/settings";
 
 describe("Zigzag settings port", () => {
+  it("places new tabs at the bottom by default and below the active tab on request", () => {
+    const start = initialState();
+    const first = start.activeTab;
+    const seeded = reduce(start, { type: "new", url: "https://second.example" });
+    const second = seeded.activeTab;
+    const active = reduce(seeded, { type: "activate", id: first });
+    const bottom = reduce(active, { type: "new", url: "https://bottom.example" });
+    expect(bottom.tabs.at(-1)?.id).toBe(bottom.activeTab);
+    const configured = reduce(bottom, { type: "activate", id: first });
+    configured.settings = settingsFor({ ...configured.settings, newTabPosition: "afterCurrent" });
+    const adjacent = reduce(configured, { type: "new", url: "https://beside.example" });
+    const position = adjacent.tabs.findIndex((tab) => tab.id === adjacent.activeTab);
+    expect(adjacent.tabs[position - 1]?.id).toBe(first);
+    expect(adjacent.tabs[position + 1]?.id).toBe(second);
+  });
+
   it("keeps Chinese for old or invalid settings and interpolates translated labels", () => {
     expect(settingsFor().language).toBe("zh-CN");
     expect(settingsFor({ language: "en" }).language).toBe("en");
