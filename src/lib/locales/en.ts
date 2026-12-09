@@ -1,4 +1,8 @@
 export const english: Readonly<Record<string, string>> = {
+  "新标签位置": "New tab position",
+  "选择新标签出现在列表底部，还是当前标签下方。当前标签已固定时，新标签会放在普通标签区顶部。": "Choose whether new tabs appear at the bottom of the list or below the current tab. When the current tab is pinned, new tabs go at the top of the regular tabs.",
+  "列表底部": "Bottom of list",
+  "当前标签下方": "Below current tab",
   "下载自动归类": "Organize downloads automatically",
   "按扩展名将图片、文档、压缩包、音频和视频保存到下载目录的子文件夹。其他文件及手动选择的保存位置不受影响。": "Save images, documents, archives, audio, and videos in subfolders by file extension. Other files and manually chosen save locations are unaffected.",
   "关闭提示": "Dismiss notification",

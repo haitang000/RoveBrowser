@@ -163,6 +163,16 @@ test("privacy settings expose selectable defaults and a confirmation for selecte
   await expect(page.getByRole("radio", { name: "封鎖網站使用攝影機" })).toBeChecked();
 });
 
+test("new tab placement can be changed in General settings", async ({ page }) => {
+  const position = page.getByRole("combobox", { name: "新标签位置", exact: true });
+  await expect(position).toHaveValue("bottom");
+  await position.selectOption("afterCurrent");
+  await expect(position).toHaveValue("afterCurrent");
+  await page.getByRole("button", { name: "外观", exact: true }).click();
+  await page.getByRole("button", { name: "通用", exact: true }).click();
+  await expect(position).toHaveValue("afterCurrent");
+});
+
 test("download organization is off by default and available in experimental settings", async ({ page }) => {
   const toggle = page.getByRole("switch", { name: "下载自动归类", exact: true });
   await expect(toggle).toHaveCount(0);

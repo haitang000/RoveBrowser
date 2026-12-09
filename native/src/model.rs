@@ -1002,6 +1002,31 @@ impl State {
     }
 
     fn new_tab_with_url(&mut self, url: String) -> Result<(), String> {
+        self.insert_new_tab(url, self.tabs.len())
+    }
+
+    fn new_tab_position(&self) -> usize {
+        use crate::settings::NewTabPosition;
+        if self.settings.new_tab_position == NewTabPosition::Bottom {
+            return self.tabs.len();
+        }
+        let regular = |tab: &Tab| {
+            tab.space_id == self.active_space && !tab.pinned && tab.bookmark_id.is_none()
+        };
+        let Some(index) = self.tabs.iter().position(|tab| tab.id == self.active_tab && tab.space_id == self.active_space) else {
+            return self.tabs.len();
+        };
+        let active = &self.tabs[index];
+        if !regular(active) {
+            return self.tabs.iter().position(regular).unwrap_or(self.tabs.len());
+        }
+        let partner = self.partner_of(&active.id).and_then(|id| {
+            self.tabs.iter().position(|tab| tab.id == id && regular(tab))
+        });
+        index.max(partner.unwrap_or(index)) + 1
+    }
+
+    fn insert_new_tab(&mut self, url: String, position: usize) -> Result<(), String> {
         if self.tabs.len() >= MAX_TABS {
             return Err("已达到 256 个标签页上限".into());
         }
@@ -1011,7 +1036,7 @@ impl State {
             .filter(|_| url != "era://newtab")
             .unwrap_or("New Tab".into()) };
         let id = Uuid::new_v4().to_string();
-        self.tabs.push(Tab {
+        self.tabs.insert(position, Tab {
             id: id.clone(),
             space_id: self.active_space.clone(),
             title,
@@ -1399,7 +1424,10 @@ impl State {
                     }
                 }
             }
-            Command::New { url } => self.new_tab(url)?,
+            Command::New { url } => {
+                let url = normalize_tab_url(url, &self.settings)?;
+                self.insert_new_tab(url, self.new_tab_position())?;
+            }
             Command::OpenAfter { id, url } => self.open_tab_after(id, url)?,
             Command::OpenExtensionTab { url } if is_extension_page(url) => {
                 self.new_tab_with_url(url.clone())?;
@@ -1667,6 +1695,44 @@ mod tests {
         assert!(normalize("example.com")
             .unwrap()
             .starts_with("https://example.com"));
+    }
+    #[test]
+    fn new_tab_position_keeps_default_and_respects_split_and_pinned_tabs() {
+        use crate::settings::{NewTabPosition, Settings};
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.new_tab_position, NewTabPosition::Bottom);
+
+        let mut state = State::default();
+        state.tabs.clear();
+        state.new_tab("https://first.example").unwrap();
+        let first = state.active_tab.clone();
+        state.new_tab("https://second.example").unwrap();
+        let second = state.active_tab.clone();
+        state.new_tab("https://third.example").unwrap();
+        let third = state.active_tab.clone();
+        state.activate(&first);
+        state.apply(&Command::New { url: "https://bottom.example".into() }).unwrap();
+        assert_eq!(state.tabs.last().unwrap().id, state.active_tab);
+
+        state.settings.new_tab_position = NewTabPosition::AfterCurrent;
+        state.activate(&first);
+        state.apply(&Command::New { url: "https://adjacent.example".into() }).unwrap();
+        let adjacent = state.active_tab.clone();
+        assert_eq!(state.tabs[1].id, adjacent);
+
+        state.tabs[0].split_with = Some(second.clone());
+        state.activate(&first);
+        state.apply(&Command::New { url: "https://split.example".into() }).unwrap();
+        let split_index = state.tabs.iter().position(|tab| tab.id == second).unwrap();
+        assert_eq!(state.tabs[split_index + 1].id, state.active_tab);
+        assert_eq!(state.tabs[split_index + 2].id, third);
+
+        state.tabs[0].split_with = None;
+        state.tabs[0].pinned = true;
+        state.activate(&first);
+        state.apply(&Command::New { url: "https://regular.example".into() }).unwrap();
+        assert_eq!(state.tabs[1].id, state.active_tab);
+        assert_eq!(state.tabs[2].id, adjacent);
     }
     #[test]
     fn tabs_accept_local_drive_urls() {
