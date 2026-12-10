@@ -421,6 +421,7 @@ export const english: Readonly<Record<string, string>> = {
   "静音": "Mute",
   "取消静音标签页": "Unmute tab",
   "静音标签页": "Mute tab",
+  "此网站保持唤醒": "Keep this site awake",
   "正在播放": "Now playing",
   "转到正在播放的标签页：{name}": "Go to the tab playing now: {name}",
   "暂停播放": "Pause playback",

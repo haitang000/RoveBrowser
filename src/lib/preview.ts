@@ -14,6 +14,7 @@ import { ONBOARDING_STEPS, saveOnboardingSites } from "./onboarding";
 import { normalizeSidebarWidth } from "./sidebar-width";
 import { newTabSettings } from "./new-tab";
 import { syncPinLayouts } from "./pin-folders";
+import { awakeSiteKey } from "./tab-sleep";
 export function initialState(): BrowserState {
   return upgradeLibrary({
     spaces: [
@@ -143,6 +144,13 @@ export function reduce(s: BrowserState, c: Command): BrowserState {
       const next = settingsFor({ ...(c.settings as Settings), codexAccess: s.settings?.codexAccess });
       if (next.customSearchTemplate && !validSearchTemplate(next.customSearchTemplate)) throw Error("搜索地址需要包含 %s，并使用有效的 HTTP 或 HTTPS 网址");
       validateShortcuts(next); s.settings = next; break;
+    }
+    case "siteKeepAwake": {
+      const site = awakeSiteKey(String(c.url || ""));
+      if (!site) throw Error("只有网页可以设为保持唤醒");
+      const sites = (s.awakeSites || []).filter((host) => host !== site);
+      s.awakeSites = c.enabled ? [...sites, site].sort() : sites;
+      break;
     }
     case "codexAccessUpdate": {
       const change = c.change as CodexAccessChange;

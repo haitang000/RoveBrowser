@@ -46,10 +46,10 @@ use windows::{
         Foundation::{HWND, POINT, RECT},
         Graphics::Gdi::ScreenToClient,
         UI::{
-            Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT},
+            Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, VK_CONTROL, VK_LCONTROL, VK_RCONTROL, VK_LWIN, VK_RWIN, VK_MENU, VK_SHIFT},
             Shell::ShellExecuteW,
             WindowsAndMessaging::{
-                GetCursorPos, GetGUIThreadInfo, IsChild, IsWindowVisible, SetWindowPos,
+                GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, IsChild, IsWindowVisible, SetWindowPos,
                 GUITHREADINFO, HWND_BOTTOM, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
                 SWP_NOZORDER, SW_SHOWNORMAL,
             },
@@ -159,6 +159,7 @@ enum Event {
     PageMenuRequested,
     ContextMenuBackdrop(u64, usize, Rect, String),
     RestoreKeyboardFocus,
+    WorkspaceHintInput,
     Layout,
     SplitResize,
     SidebarResize,
@@ -496,6 +497,8 @@ struct App {
     next_tab_capture: Option<Instant>,
     tab_preview: Option<(String, Rect)>,
     tab_switcher: Option<TabSwitcher>,
+    workspace_hint_tracking: bool,
+    workspace_hints_visible: bool,
     tab_switching: Rc<Cell<bool>>,
     recent_tab_ids: RefCell<VecDeque<String>>,
     preview_renders: HashMap<String, PreviewRender>,
@@ -710,6 +713,8 @@ pub fn run(update_message: Option<String>) -> Result<(), Box<dyn std::error::Err
         next_tab_capture: None,
         tab_preview: None,
         tab_switcher: None,
+        workspace_hint_tracking: false,
+        workspace_hints_visible: false,
         tab_switching: Rc::default(),
         recent_tab_ids: RefCell::default(),
         preview_renders: HashMap::new(),
@@ -1953,7 +1958,25 @@ impl App {
             last_focused.set(hwnd);
             Ok(())
         }));
-        unsafe { view.controller().add_GotFocus(&got_focus, &mut 0) }
+        let proxy = self.proxy.clone();
+        let modifier = AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+            if let Some(args) = args {
+                let mut key = 0;
+                unsafe { args.VirtualKey(&mut key)?; }
+                if key == u32::from(VK_CONTROL.0) || key == u32::from(VK_LCONTROL.0)
+                    || key == u32::from(VK_RCONTROL.0)
+                {
+                    // Observe Ctrl without handling it or changing shortcut delivery.
+                    let _ = proxy.send_event(Event::WorkspaceHintInput);
+                }
+            }
+            Ok(())
+        }));
+        unsafe {
+            let controller = view.controller();
+            controller.add_GotFocus(&got_focus, &mut 0)?;
+            controller.add_AcceleratorKeyPressed(&modifier, &mut 0)
+        }
     }
     fn restore_keyboard_focus(&self) {
         let Some(handle) = self.window.as_ref().and_then(|window| window.window_handle().ok()) else {
@@ -2663,7 +2686,7 @@ impl App {
         let mut candidates = Vec::new();
         for (id, page) in &self.pages {
             let Some(tab) = self.state.tabs.iter().find(|tab| &tab.id == id) else { continue };
-            if !model::is_web(&tab.url) {
+            if !model::is_web(&tab.url) || self.state.keeps_site_awake(&tab.url) {
                 continue;
             }
             if page.sleeping.get() || page.sleep_pending.get() {
@@ -2741,6 +2764,10 @@ impl App {
         while in_flight < 2 {
             let Some(id) = self.sleep_queue.pop_front() else { return };
             let Some(page) = self.pages.get(&id) else { continue };
+            let Some(tab) = self.state.tabs.iter().find(|tab| tab.id == id) else { continue };
+            if self.state.keeps_site_awake(&tab.url) {
+                continue;
+            }
             if page.sleeping.get() || page.sleep_pending.get() {
                 continue;
             }
@@ -2791,6 +2818,8 @@ impl App {
             if slept {
                 let second = self.state.active().and_then(|t| t.split_with.as_deref());
                 stale = !self.state.settings.sleep_tabs
+                    || self.state.tabs.iter().find(|tab| tab.id == id)
+                        .is_some_and(|tab| self.state.keeps_site_awake(&tab.url))
                     || page.visible.get()
                     || id == self.state.active_tab
                     || second == Some(id)
@@ -2830,6 +2859,18 @@ impl App {
                 page.wake();
             }
             self.emit(json!({"type":"sleep","id":id,"asleep":false}));
+        }
+    }
+
+    /// Applying an exception also resumes pages from that host that already slept.
+    fn wake_exempt_sleeping(&self) {
+        for tab in &self.state.tabs {
+            if let Some(page) = self.pages.get(&tab.id) {
+                if page.sleeping.get() && self.state.keeps_site_awake(&tab.url) {
+                    page.wake();
+                    self.emit(json!({"type":"sleep","id":tab.id,"asleep":false}));
+                }
+            }
         }
     }
 
@@ -3787,6 +3828,27 @@ impl App {
                 self.publish_tab_switcher();
             }
         }
+    }
+
+    fn set_workspace_hints(&mut self, visible: bool) {
+        if self.workspace_hints_visible != visible {
+            self.workspace_hints_visible = visible;
+            self.emit(json!({"type":"workspaceHints","visible":visible}));
+        }
+    }
+
+    fn advance_workspace_hints(&mut self, now: Instant) -> Option<Instant> {
+        if !self.workspace_hint_tracking { return None; }
+        // WebView2 can miss key-up across focus changes and does not report
+        // every modifier. Check physical state only after observing Ctrl.
+        let is_down = |key: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY| {
+            unsafe { GetAsyncKeyState(i32::from(key.0)) < 0 }
+        };
+        let foreground = unsafe { GetForegroundWindow() };
+        self.workspace_hint_tracking = self.window_hwnd() == Some(foreground) && is_down(VK_CONTROL);
+        self.set_workspace_hints(self.workspace_hint_tracking
+            && ![VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN].into_iter().any(is_down));
+        self.workspace_hint_tracking.then_some(now + Duration::from_millis(32))
     }
 
     fn advance_tab_switcher(&mut self, now: Instant) -> Option<Instant> {
@@ -5518,6 +5580,13 @@ impl App {
                 self.publish();
                 return;
             }
+            Command::SiteKeepAwake { enabled, .. } => {
+                if let Err(error) = self.state.apply(&c) { self.error(error); return; }
+                if enabled { self.wake_exempt_sleeping(); }
+                self.save();
+                self.publish();
+                return;
+            }
             _ => {
                 if self.split_exit.is_some() { self.finish_split_resize(); }
                 self.dismiss_tab_preview();
@@ -5831,6 +5900,7 @@ impl ApplicationHandler<Event> for App {
                 let _ = request.reply.try_send(result.map_or_else(Response::error, Response::ok));
             }
             Event::RestoreKeyboardFocus => self.restore_keyboard_focus(),
+            Event::WorkspaceHintInput => self.workspace_hint_tracking = true,
             Event::PageMenuRequested => self.show_page_menu(),
             Event::ContextMenuBackdrop(ticket, layer, rect, image) => {
                 if let Some(popup) = &self.popup {
@@ -6531,7 +6601,12 @@ impl ApplicationHandler<Event> for App {
                 let _ = self.proxy.send_event(Event::RestoreKeyboardFocus);
                 self.publish_default_browser();
             }
+            WindowEvent::ModifiersChanged(modifiers) => {
+                if modifiers.state().control_key() { self.workspace_hint_tracking = true; }
+            }
             WindowEvent::Focused(false) => {
+                self.workspace_hint_tracking = false;
+                self.set_workspace_hints(false);
                 self.close_page_menu();
                 self.end_tab_switcher();
                 self.close_extension_menu();
@@ -6622,10 +6697,12 @@ impl ApplicationHandler<Event> for App {
             self.toast("无法截取网页", None);
         }
         let next_tab_switcher = self.advance_tab_switcher(now);
+        let next_workspace_hint = self.advance_workspace_hints(now);
         let next_read_aloud = self.advance_read_aloud(now);
         self.advance_thumbnail_work(now);
         let due = self.next_download_poll.into_iter().chain(self.next_session_save)
             .chain(next_tab_switcher)
+            .chain(next_workspace_hint)
             .chain(next_read_aloud)
             .chain(next_screenshot_card)
             .chain(self.page_screenshot.as_ref().map(|request| request.deadline))

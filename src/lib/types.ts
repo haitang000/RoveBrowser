@@ -110,6 +110,8 @@ export interface BrowserState {
   newTab?: import("./new-tab").NewTabSettings;
   /** Per-site zoom by normalized host; 100% is stored as absence. */
   siteZoom?: Record<string, number>;
+  /** Exact HTTP(S) hostnames that automatic tab sleep skips. */
+  awakeSites?: string[];
   readerPreferences?: import("./reader").ReaderPreferences;
   /** Legacy session preference; the restored framed layout ignores this flag. */
   borderless?: boolean;

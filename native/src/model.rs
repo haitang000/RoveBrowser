@@ -182,6 +182,9 @@ pub struct State {
     /// Per-site page zoom, keyed by `site_key`. Absent in an older session.
     #[serde(default)]
     pub site_zoom: HashMap<String, f64>,
+    /// Exact HTTP(S) hostnames excluded from automatic suspension.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub awake_sites: std::collections::BTreeSet<String>,
     #[serde(default)]
     pub reader_preferences: crate::reader::Preferences,
 }
@@ -280,6 +283,8 @@ pub enum Command {
     OpenHistory,
     #[serde(rename = "settingsUpdate")]
     UpdateSettings { settings: crate::settings::Settings },
+    #[serde(rename = "siteKeepAwake")]
+    SiteKeepAwake { url: String, enabled: bool },
     #[serde(rename = "codexAccessUpdate")]
     UpdateCodexAccess { change: crate::codex_access::Change },
     #[serde(rename = "restart")]
@@ -795,6 +800,15 @@ pub fn site_key(url: &str) -> Option<String> {
     let site = host.strip_prefix("www.").unwrap_or(&host);
     (!site.is_empty() && site.len() <= 253).then(|| site.to_string())
 }
+/// An exact HTTP(S) hostname, without scheme, port, path, or any subdomain folding.
+pub fn awake_site_key(url: &str) -> Option<String> {
+    let parsed = url::Url::parse(url).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = parsed.host_str()?.trim_end_matches('.');
+    (!host.is_empty() && host.len() <= 253).then(|| host.to_owned())
+}
 pub fn valid_zoom(factor: f64) -> bool {
     factor.is_finite() && (0.25..=5.0).contains(&factor)
 }
@@ -910,6 +924,7 @@ impl Default for State {
             new_tab: crate::new_tab::NewTab::default(),
             borderless: true,
             site_zoom: HashMap::new(),
+            awake_sites: Default::default(),
             reader_preferences: crate::reader::Preferences::default(),
         };
         for (title, url) in [
@@ -927,6 +942,10 @@ impl Default for State {
     }
 }
 impl State {
+    pub fn keeps_site_awake(&self, url: &str) -> bool {
+        !self.awake_sites.is_empty()
+            && awake_site_key(url).is_some_and(|host| self.awake_sites.contains(&host))
+    }
     pub fn active(&self) -> Option<&Tab> {
         self.tabs.iter().find(|t| t.id == self.active_tab)
     }
@@ -1290,6 +1309,9 @@ impl State {
         self.site_zoom.retain(|site, zoom| {
             !site.is_empty() && site.len() <= 253 && valid_zoom(*zoom)
         });
+        self.awake_sites.retain(|site| {
+            awake_site_key(&format!("https://{site}/")).as_ref() == Some(site)
+        });
         for tab in self.tabs.iter_mut().chain(self.closed.iter_mut()) {
             tab.zoom = tab.zoom.filter(|factor| valid_zoom(*factor));
             if let Some(url) = crate::settings::normalize_settings_url(&tab.url) {
@@ -1383,6 +1405,14 @@ impl State {
                 next.codex_access.clone_from(&self.settings.codex_access);
                 next.validate()?;
                 self.settings = next;
+            }
+            Command::SiteKeepAwake { url, enabled } => {
+                let host = awake_site_key(url).ok_or("只有网页可以设为保持唤醒")?;
+                if *enabled {
+                    self.awake_sites.insert(host);
+                } else {
+                    self.awake_sites.remove(&host);
+                }
             }
             Command::UpdateCodexAccess { change } => self.settings.codex_access.apply(change)?,
             Command::UpdateNewTab { settings } => {
@@ -1931,6 +1961,29 @@ mod tests {
         s.apply(&Command::CloseOthers { id: None }).unwrap();
         assert_eq!(s.active_tab, alpha);
         assert!(s.tabs.iter().filter(|tab| tab.bookmark_id.is_none()).all(|tab| tab.id == alpha));
+    }
+    #[test]
+    fn awake_sites_round_trip_and_match_only_the_exact_web_host() {
+        let mut state = State::default();
+        assert!(!state.keeps_site_awake("https://www.example.com/"));
+        let add = serde_json::from_str::<Command>(
+            r#"{"type":"siteKeepAwake","url":"https://WWW.Example.COM.:8080/edit","enabled":true}"#,
+        ).unwrap();
+        state.apply(&add).unwrap();
+        state.apply(&add).unwrap();
+        assert_eq!(state.awake_sites.len(), 1);
+        let mut loaded: State = serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
+        loaded.repair();
+        assert!(loaded.keeps_site_awake("http://www.example.com/other"));
+        assert!(!loaded.keeps_site_awake("https://example.com/"));
+        assert!(!loaded.keeps_site_awake("https://other.www.example.com/"));
+        assert!(!loaded.keeps_site_awake("file://www.example.com/"));
+        loaded.apply(&Command::SiteKeepAwake {
+            url: "https://www.example.com/".into(),
+            enabled: false,
+        }).unwrap();
+        assert!(loaded.awake_sites.is_empty());
+        assert!(loaded.settings.sleep_tabs);
     }
     #[test]
     fn zoom_sites_are_normalized_and_use_zigzags_ladder() {

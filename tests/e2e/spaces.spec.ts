@@ -354,3 +354,32 @@ test("same-color native state broadcasts leave the background animation alone", 
   }, state);
   expect(await page.locator(".browser-shell").evaluate((e) => e.getAnimations()[0] === (window as any).__spaceColorAnimation)).toBe(true);
 });
+
+test("Ctrl shows workspace numbers without changing the sidebar layout or shortcuts", async ({ page }) => {
+  const footer = page.locator(".workspace-switcher");
+  const hints = footer.locator(".workspace-hint");
+  await expect(hints).toHaveCount(0);
+  const before = await footer.boundingBox();
+
+  await page.keyboard.down("Control");
+  await expect(hints.locator("kbd")).toHaveText(["1", "2", "3"]);
+  await expect(hints.locator("kbd").first()).toBeVisible();
+  expect(await footer.boundingBox()).toEqual(before);
+
+  await page.keyboard.down("Shift");
+  await expect(hints).toHaveCount(0);
+  await page.keyboard.up("Shift");
+  await expect(hints.locator("kbd")).toHaveText(["1", "2", "3"]);
+
+  await page.keyboard.press("2");
+  await expect(currentName(page)).toHaveText("Work");
+  await expect(hints.filter({ has: page.locator("kbd", { hasText: "2" }) })).toHaveClass(/is-current/);
+  await page.keyboard.up("Control");
+  await expect(hints).toHaveCount(0);
+
+  await page.keyboard.down("Control");
+  await expect(hints).toHaveCount(3);
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(hints).toHaveCount(0);
+  await page.keyboard.up("Control");
+});

@@ -199,6 +199,22 @@ try {
   assert.ok(again.some((event) => event.asleep === true), 'sleeping comes back with the setting');
   checks.push('重新打开设置后休眠继续生效');
 
+  const addedAt = (await events('sleep')).length;
+  await send({ type: 'siteKeepAwake', url: base + '/c', enabled: true });
+  const sleepers = again.filter((event) => event.asleep === true).map((event) => event.id);
+  await waitFor(async () => {
+    const recent = (await events('sleep')).slice(addedAt);
+    return sleepers.every((id) => recent.some((event) => event.id === id && event.asleep === false));
+  }, 'the exception wakes already sleeping tabs on the same host');
+  const protectedAt = (await events('sleep')).length;
+  await new Promise((resolve) => setTimeout(resolve, 4500));
+  assert.equal((await events('sleep')).slice(protectedAt).some((event) => event.asleep === true), false,
+    'all background tabs of the exempt host stay awake through later sleep ticks');
+  await send({ type: 'siteKeepAwake', url: base + '/different-path', enabled: false });
+  await waitFor(async () => (await events('sleep')).slice(protectedAt).some((event) => event.asleep === true),
+    'background tabs can sleep again after clearing the exception');
+  checks.push('按站点设置保持唤醒会唤醒同域名后台标签；取消后恢复自动休眠');
+
   const report = {
     passed: true,
     profile,
