@@ -1,6 +1,27 @@
 import { test, expect, type Page } from "@playwright/test";
 import { initialState } from "../../src/lib/preview";
 
+test("the tab menu toggles a persisted website sleep exception", async ({ page }) => {
+  await page.goto("/");
+  const tab = page.getByRole("tab", { name: "Wikipedia" });
+  const item = page.getByRole("menuitemcheckbox", { name: "此网站保持唤醒" });
+  await tab.click({ button: "right" });
+  await expect(item).not.toBeChecked();
+  await item.click();
+  await expect(item).toHaveCount(0);
+
+  await page.reload();
+  await tab.click({ button: "right" });
+  await expect(item).toBeChecked();
+  await item.click();
+  await tab.click({ button: "right" });
+  await expect(item).not.toBeChecked();
+  await item.press("Escape");
+  await page.getByRole("tab", { selected: true }).click({ button: "right" });
+  await expect(page.getByRole("menu")).toBeVisible();
+  await expect(item).toHaveCount(0);
+});
+
 async function setup(page: Page) {
   const state = initialState();
   for (const id of ["alpha", "beta"])

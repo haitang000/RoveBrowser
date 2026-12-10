@@ -14,7 +14,7 @@ Rove 是一款面向 Windows 10/11 的浏览器，使用 WebView2 加载网页�
 - **首次引导和导入**：可从 Edge、Chrome、Firefox、Brave、Vivaldi、Opera 的配置导入书签和历史，并从 CSV 导入密码。导入的密码使用 Windows DPAPI 加密，并需用户手动选择填充。
 - **会话恢复**：工作区、标签和历史保存在 SQLite；网站登录等站点状态由 WebView2 管理。支持通过 Windows 设置将 Rove 设为 HTTP/HTTPS 链接的默认浏览器。
 
-在「设置 → 通用 → 标签页」可选择新标签出现在列表底部（默认）或当前标签下方。
+在「设置 → 通用 → 标签页」可选择新标签出现在列表底部（默认）或当前标签下方。右键点击网页标签可设置「此网站保持唤醒」：只按当前域名记住，不影响其他网站的自动休眠。
 
 在「设置 → 实验性」可开启下载自动归类，默认关闭。开启后，常见文件按扩展名保存至下载目录下的 Images、Documents、Archives、Audio 或 Videos 子文件夹；未匹配的文件和手动指定的保存位置不变。
 
@@ -22,7 +22,7 @@ Rove 是一款面向 Windows 10/11 的浏览器，使用 WebView2 加载网页�
 
 点击侧栏「固定标签」旁的 `+` 可创建文件夹。拖动标签可以归类或排序，也可以通过标签右键菜单移入、移出文件夹。文件夹顺序和折叠状态随工作区保存，解散文件夹会把标签放回固定区。
 
-默认快捷键包括 `Ctrl+L`、`Ctrl+T`、`Ctrl+W`、`Ctrl+Shift+T`、`Ctrl+Tab`、`Ctrl+B`、`Ctrl+R`、`Alt+←/→` 和 `Ctrl+,`；`Ctrl+1` 至 `Ctrl+9` 切换工作区，`Ctrl+Shift+F` 切换侧栏完整展开。快捷键可在设置中修改。
+默认快捷键包括 `Ctrl+L`、`Ctrl+T`、`Ctrl+W`、`Ctrl+Shift+T`、`Ctrl+Tab`、`Ctrl+B`、`Ctrl+R`、`Alt+←/→` 和 `Ctrl+,`；按住 `Ctrl` 时，侧栏工作区图标显示对应编号；`Ctrl+1` 至 `Ctrl+9` 切换工作区，`Ctrl+Shift+F` 切换侧栏完整展开。快捷键可在设置中修改。
 
 ## 安装与使用
 

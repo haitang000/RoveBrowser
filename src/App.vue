@@ -177,7 +177,12 @@ watch(
 function syncTransparency() { transparencyReduced.value = reducedTransparency.matches; }
 const key = (event: KeyboardEvent) => browserKey(b, event);
 const keyUp = (event: KeyboardEvent) => browserKeyUp(b, event);
+function previewModifiers(event: KeyboardEvent) {
+  b.workspaceHints = !event.isComposing && event.ctrlKey
+    && !event.altKey && !event.shiftKey && !event.metaKey;
+}
 function previewBlur() {
+  b.workspaceHints = false;
   refreshGrainTexture();
   if (b.tabSwitcher) b.switchTab({ action: "cancel" });
 }
@@ -186,7 +191,11 @@ function dismissCommand() { if (b.native) b.commandOpen = false; }
 onMounted(async () => {
   window.addEventListener("keydown", key);
   window.addEventListener("keyup", keyUp);
-  if (!b.native) window.addEventListener("blur", previewBlur);
+  if (!b.native) {
+    window.addEventListener("keydown", previewModifiers, true);
+    window.addEventListener("keyup", previewModifiers, true);
+    window.addEventListener("blur", previewBlur);
+  }
   document.addEventListener("pointerdown", dismissCommand, true);
   reducedMotion.addEventListener("change", finishFrameAnimation);
   reducedTransparency.addEventListener("change", syncTransparency);
@@ -208,6 +217,8 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", key);
   window.removeEventListener("keyup", keyUp);
+  window.removeEventListener("keydown", previewModifiers, true);
+  window.removeEventListener("keyup", previewModifiers, true);
   window.removeEventListener("blur", previewBlur);
   document.removeEventListener("pointerdown", dismissCommand, true);
   reducedMotion.removeEventListener("change", finishFrameAnimation);

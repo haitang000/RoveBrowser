@@ -6,6 +6,7 @@ import { MAX_FAVORITES } from "../../lib/favorites";
 import { savedPage, samePinnedUrl } from "../../lib/bookmarks";
 import { tabsToDismiss } from "../../lib/command";
 import { tabDisplayTitle } from "../../lib/tab-meta";
+import { awakeSiteKey } from "../../lib/tab-sleep";
 import Icon from "../common/Icon.vue";
 import SpaceGlyph from "../common/SpaceGlyph.vue";
 import ContextMenuSurface from "./ContextMenuSurface.vue";
@@ -32,6 +33,9 @@ const liveTab = computed(() => {
   );
 });
 const isWeb = computed(() => /^https?:/i.test(menu.value?.tab.url || ""));
+const sleepUrl = computed(() => liveTab.value?.url ?? menu.value?.tab.url ?? "");
+const sleepSite = computed(() => awakeSiteKey(sleepUrl.value));
+const keepAwake = computed(() => Boolean(sleepSite.value && b.state.awakeSites?.includes(sleepSite.value)));
 const isActive = computed(() =>
   menu.value?.tab.id === b.state.activeTab && !b.peek,
 );
@@ -58,6 +62,10 @@ const belowCount = computed(() =>
 );
 function zoom(action: "in" | "out" | "reset") { b.zoom(action); }
 function mute() { b.toggleMute(liveTab.value || menu.value?.tab); }
+function toggleKeepAwake() {
+  if (sleepSite.value) b.send({ type: "siteKeepAwake", url: sleepUrl.value, enabled: !keepAwake.value });
+  closeMenu();
+}
 function beginEdit() { const f = bookmark(); if (f) { editTitle.value = f.title; editUrl.value = f.url; edit.value = true; nextTick(() => document.querySelector<HTMLInputElement>(".bookmark-menu-form input")?.focus()); } }
 function beginRename() {
   if (!liveTab.value) return;
@@ -191,6 +199,9 @@ function act(type: string, extra = {}) {
               }}
             </button>
           </template>
+          <button v-if="sleepSite" role="menuitemcheckbox" :aria-checked="keepAwake" :title="sleepSite" @click="toggleKeepAwake">
+            <Icon :name="keepAwake ? 'check' : 'sun'" />{{ b.t('此网站保持唤醒') }}
+          </button>
           <template v-if="isActive && isWeb">
             <div class="menu-label">{{ b.t('网页缩放') }} {{ zoomLabel }}</div>
             <div class="menu-zoom">

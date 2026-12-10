@@ -32,10 +32,12 @@ import { useNowPlaying } from "../lib/now-playing";
 import { tabSwitcherIds, type TabSwitcherInput, type TabSwitcherState } from "../lib/tab-switcher";
 import { compareHistory, historyMatches, type HistoryEdit, type HistoryQuery, type HistoryReply, type HistoryVisit } from "../lib/history";
 import type { ContextMenuBackdrop, PageContextMenu } from "../lib/context-menu";
+import { AWAKE_SITES_STORAGE_KEY, normalizeAwakeSites } from "../lib/tab-sleep";
 export const useBrowser = defineStore("browser", () => {
   const native = Boolean(window.__ERA_NATIVE__ && window.ipc);
   const popupWindow = Boolean(window.__ERA_POPUP__);
   const windowDeactivations = ref(0);
+  const workspaceHints = ref(false);
   const pendingNewTab: NewTabSettings[] = [];
   const contextMenu = ref<{ x: number; y: number; tab?: Tab; favorite?: Favorite; pinFolder?: { spaceId: string; id?: string } }>();
   const pageContextMenu = ref<PageContextMenu>();
@@ -109,7 +111,7 @@ export const useBrowser = defineStore("browser", () => {
     });
   }
   // Native preferences live in the session database. The standalone preview
-  // stores the new-tab layout, interface language and sidebar density locally.
+  // stores its supported preferences locally.
   if (!native && !popupWindow) {
     try {
       const saved = localStorage.getItem(NEW_TAB_STORAGE_KEY);
@@ -126,6 +128,13 @@ export const useBrowser = defineStore("browser", () => {
     watch(() => state.value.newTab, (value) => {
       try { localStorage.setItem(NEW_TAB_STORAGE_KEY, JSON.stringify(newTabSettings(value))); } catch { /* Keep the current layout in memory. */ }
     }, { deep: true });
+    try {
+      const saved = localStorage.getItem(AWAKE_SITES_STORAGE_KEY);
+      if (saved) state.value.awakeSites = normalizeAwakeSites(JSON.parse(saved));
+    } catch { /* Keep the default exceptions. */ }
+    watch(() => state.value.awakeSites, (sites) => {
+      try { localStorage.setItem(AWAKE_SITES_STORAGE_KEY, JSON.stringify(normalizeAwakeSites(sites))); } catch { /* Keep exceptions in memory. */ }
+    });
   }
   const commandOpen = ref(false),
     quitOpen = ref(false),
@@ -850,7 +859,11 @@ export const useBrowser = defineStore("browser", () => {
     if (e.type === "contextMenuBackdrop" && e.ticket === contextMenuBackdropTicket && e.rect && e.image && e.layer !== undefined) {
       contextMenuBackdrops.value = [...contextMenuBackdrops.value, { layer: e.layer, rect: e.rect, image: e.image }];
     }
-    if (e.type === "windowDeactivated" && !popupWindow) windowDeactivations.value++;
+    if (e.type === "windowDeactivated" && !popupWindow) {
+      workspaceHints.value = false;
+      windowDeactivations.value++;
+    }
+    if (e.type === "workspaceHints") workspaceHints.value = e.visible === true;
     if (e.type === "permissionState") {
       permissionPrompt.value = e.permissionPrompt ?? undefined;
       permissionTabs.value = new Set(e.permissionTabs);
@@ -1112,6 +1125,7 @@ export const useBrowser = defineStore("browser", () => {
     native,
     popupWindow,
     windowDeactivations,
+    workspaceHints,
     contextMenu,
     pageContextMenu,
     contextMenuBackdrops,
