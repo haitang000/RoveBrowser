@@ -177,6 +177,8 @@ export const useBrowser = defineStore("browser", () => {
     previewPresentedTicket = ref(0),
     previewFailures = ref<Record<string, boolean>>({}),
     peek = ref<Tab | null>(null),
+    nativePeekCanSplit = ref(false),
+    previewPeekSource = ref<string>(),
     peekBackground = ref<Record<number, string>>({}),
     peekBackgroundReady = ref(true),
     peekOrigin = ref<Point | null>(null),
@@ -274,6 +276,14 @@ export const useBrowser = defineStore("browser", () => {
     browserMenuOpen.value = false;
     send({ type: "readAloudStop" });
   }
+  const peekCanSplit = computed(() => {
+    const source = active.value;
+    return !!peek.value && peekPhase.value !== "closing" && (native
+      ? nativePeekCanSplit.value
+      : !!source && source.id === previewPeekSource.value
+        && source.spaceId === peek.value.spaceId && /^https?:\/\//i.test(source.url)
+        && !source.splitWith && !state.value.tabs.some((tab) => tab.splitWith === source.id));
+  });
   const splitPartner = computed(() =>
     state.value.tabs.find((tab) => tab.id === active.value?.splitWith),
   );
@@ -590,6 +600,7 @@ export const useBrowser = defineStore("browser", () => {
       } else if (c.type === "peekOpen") {
         const url = address(String(c.url));
         if (!url.startsWith("http")) throw Error("Peek 仅支持网页");
+        previewPeekSource.value = state.value.activeTab;
         peek.value = {
           id: crypto.randomUUID(),
           spaceId: state.value.activeSpace,
@@ -628,12 +639,18 @@ export const useBrowser = defineStore("browser", () => {
             peekBackground.value = {};
           }
         }
-      } else if (c.type === "peekPromote") {
-        if (peek.value)
-          state.value = reduce(JSON.parse(JSON.stringify(state.value)), {
+      } else if (c.type === "peekPromote" || c.type === "peekSplit") {
+        if (c.type === "peekSplit" && (!peekCanSplit.value || c.id !== peek.value?.id)) return;
+        if (peek.value) {
+          const source = state.value.activeTab;
+          const next = reduce(JSON.parse(JSON.stringify(state.value)), {
             type: "new",
             url: peek.value.url,
           });
+          state.value = c.type === "peekSplit"
+            ? reduce(next, { type: "split", id: source, other: next.activeTab })
+            : next;
+        }
         peek.value = null;
         peekBackground.value = {};
       } else if (c.type === "peekBackdropFailed") {
@@ -962,6 +979,7 @@ export const useBrowser = defineStore("browser", () => {
       peekPhase.value = e.phase === "opening" || e.phase === "closing" ? e.phase : "open";
       peekTicket.value = e.ticket || 0;
       peekOrigin.value = e.origin || null;
+      nativePeekCanSplit.value = e.canSplit ?? false;
       peek.value = e.peek ?? null;
     }
     if (
@@ -1209,6 +1227,7 @@ export const useBrowser = defineStore("browser", () => {
     previewPresentedTicket,
     previewFailures,
     peek,
+    peekCanSplit,
     peekBackground,
     peekBackgroundReady,
     peekOrigin,

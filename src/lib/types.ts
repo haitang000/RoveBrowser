@@ -200,6 +200,7 @@ declare global {
       source?: string;
       action?: string;
       peek?: Tab | null;
+      canSplit?: boolean;
       id?: string;
       other?: string;
       background?: string;

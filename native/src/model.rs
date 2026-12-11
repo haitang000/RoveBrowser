@@ -698,6 +698,8 @@ pub enum Command {
     PeekClose,
     #[serde(rename = "peekPromote")]
     PeekPromote,
+    #[serde(rename = "peekSplit")]
+    PeekSplit { id: String },
     #[serde(rename = "peekLayout")]
     PeekLayout { id: String, rect: Rect },
     #[serde(rename = "peekMotionStart")]

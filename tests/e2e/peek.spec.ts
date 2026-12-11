@@ -34,3 +34,29 @@ test("Peek UI dismissal, command stacking, promotion and minimum layout", async 
   await expect(panel).toHaveCount(0);
   await expect(page.locator(".tab-row.selected")).toContainText("github.com");
 });
+
+test("Peek opens on the right and does not replace an existing split", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("tab", { name: "GitHub", exact: true }).click();
+  const previewWikipedia = async () => {
+    await page.getByRole("tab", { name: "Wikipedia", exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "在 Peek 中预览" }).click();
+  };
+  const openRight = page.getByRole("button", { name: "在右侧并排打开" });
+  await previewWikipedia();
+  await openRight.click();
+  await expect(page.locator(".peek-panel")).toHaveCount(0);
+  const left = page.getByRole("region", { name: "左侧窗格" });
+  const right = page.getByRole("region", { name: "右侧窗格" });
+  await expect(left).toContainText("GitHub");
+  await expect(right).toContainText("en.wikipedia.org");
+
+  await previewWikipedia();
+  await expect(page.locator(".peek-panel")).toBeVisible();
+  await expect(openRight).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "将预览转为标签页" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".peek-panel")).toHaveCount(0);
+  await expect(left).toContainText("GitHub");
+  await expect(right).toContainText("en.wikipedia.org");
+});
