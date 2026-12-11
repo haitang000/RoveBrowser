@@ -3,7 +3,7 @@
 // Copyright 2026 Zigao Wang, Apache-2.0; modified for Vue and Web Animations.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useBrowser } from "../../stores/browser";
-import { SPACE_SWIPE, settleFrames, swipeCoasting, swipeLanding, swipeNewImpulse, swipeOffset, swipeOffsetVelocity, swipeReleaseDelay, swipeTravel, swipeVelocity, type SwipeSample } from "../../lib/space-swipe";
+import { SPACE_SWIPE, settleFrames, swipeCoasting, swipeLanding, swipeNewImpulse, swipeOffset, swipeOffsetVelocity, swipeReleaseDelay, swipeTravel, swipeVelocity, type SwipeSample, type SwipeSurface } from "../../lib/space-swipe";
 import type { Tab } from "../../lib/types";
 import SpaceList from "./SpaceList.vue";
 
@@ -18,6 +18,7 @@ const motion = matchMedia("(prefers-reduced-motion: reduce)");
 const systemReduced = ref(motion.matches);
 const reduced = computed(() => systemReduced.value || b.settings.reduceMotion);
 let phase: "idle" | "deciding" | "scrolling" | "tracking" | "finished" = "idle";
+let trackedSurface: SwipeSurface | undefined;
 let lastEvent = -Infinity, lastDeltaX = 0, accumX = 0, accumY = 0, travel = 0;
 let samples: SwipeSample[] = [], release: ReturnType<typeof setTimeout> | undefined;
 let animations: Animation[] = [], generation = 0, observer: ResizeObserver | undefined;
@@ -93,6 +94,7 @@ async function switchTo(id: string, velocity?: number, send = false) {
   panes.value = [{ id: center.value, slot: -side }, { id, slot: 0 }];
   center.value = id;
   phase = "finished";
+  trackedSurface = undefined;
   tracking.value = false;
   // Submit the compositor slide before native page activation/color updates can do work.
   await settle(from, velocity, true);
@@ -103,18 +105,37 @@ function neighbors() {
   panes.value = b.state.spaces.slice(Math.max(0, index.value - 1), index.value + 2)
     .map((s) => ({ id: s.id, slot: b.state.spaces.indexOf(s) - index.value }));
 }
+const tabs: SwipeSurface = {
+  geometry,
+  begin() {
+    const shown = interrupt();
+    neighbors();
+    tracking.value = true;
+    return shown;
+  },
+  move(pulled) { offset.value = reduced.value ? 0 : pulled; },
+  settle(direction, velocity) {
+    tracking.value = false;
+    const target = b.state.spaces[index.value + direction];
+    if (direction && target) void switchTo(target.id, velocity, true);
+    else void settle(interrupt(), velocity);
+  },
+  step(direction) {
+    const target = b.state.spaces[index.value + direction];
+    if (target) void switchTo(target.id, undefined, true);
+  },
+};
 function finish(cancelled = false) {
   clearRelease();
-  if (phase !== "tracking") return;
+  if (phase !== "tracking" || !trackedSurface) return;
+  const surface = trackedSurface;
+  trackedSurface = undefined;
   phase = "finished";
-  tracking.value = false;
   // Use the last input time, not the silence timer, so a flick retains its release velocity.
   const velocity = cancelled ? 0 : swipeVelocity(samples, lastEvent);
-  const direction = cancelled ? 0 : swipeLanding(swipeOffset(travel, geometry()), velocity, width.value);
-  const visibleVelocity = swipeOffsetVelocity(travel, velocity, geometry());
-  const target = b.state.spaces[index.value + direction];
-  if (direction && target) void switchTo(target.id, visibleVelocity, true);
-  else void settle(interrupt(), visibleVelocity);
+  const bounds = surface.geometry();
+  const direction = cancelled ? 0 : swipeLanding(swipeOffset(travel, bounds), velocity, bounds.width);
+  surface.settle(direction, swipeOffsetVelocity(travel, velocity, bounds));
 }
 function cancel() {
   clearRelease();
@@ -123,9 +144,12 @@ function cancel() {
 }
 function begin() { phase = "deciding"; accumX = 0; accumY = 0; samples = []; clearRelease(); }
 
-function wheel(event: WheelEvent) {
-  if (props.blocked || b.state.sidebarCollapsed || event.ctrlKey || event.metaKey || event.altKey) { cancel(); return; }
-  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? width.value : 1;
+function wheel(event: WheelEvent, alternate?: SwipeSurface) {
+  if ((!alternate && props.blocked) || b.state.sidebarCollapsed || event.ctrlKey || event.metaKey || event.altKey) { cancel(); return; }
+  const surface = alternate ?? tabs;
+  if (trackedSurface && trackedSurface !== surface) cancel();
+  const bounds = surface.geometry();
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? bounds.width : 1;
   // DOM deltas describe scrolling; NSEvent deltas describe the list's movement.
   const dx = -(event.shiftKey && !event.deltaX ? event.deltaY : event.deltaX) * unit;
   const dy = (event.shiftKey && !event.deltaX ? 0 : event.deltaY) * unit;
@@ -152,18 +176,18 @@ function wheel(event: WheelEvent) {
       return;
     }
     if (event.deltaMode !== 0) {
-      event.preventDefault();
       phase = "finished";
-      const target = b.state.spaces[index.value + (accumX > 0 ? -1 : 1)];
-      if (target) void switchTo(target.id, undefined, true);
+      if (surface.step) {
+        event.preventDefault();
+        surface.step(accumX > 0 ? -1 : 1);
+      }
       return;
     }
-    const shown = interrupt();
-    neighbors();
-    travel = swipeTravel(shown, geometry()) + accumX;
+    const shown = surface.begin();
+    travel = swipeTravel(shown, bounds) + accumX;
     samples = [{ time: now, dx: accumX }];
     phase = "tracking";
-    tracking.value = true;
+    trackedSurface = surface;
   } else {
     travel += dx;
     samples.push({ time: now, dx });
@@ -172,13 +196,12 @@ function wheel(event: WheelEvent) {
     samples = samples.filter((s, i) => samples.length - i <= 5 || now - s.time <= SPACE_SWIPE.velocityWindow);
   }
   event.preventDefault();
-  const pulled = swipeOffset(travel, geometry());
-  offset.value = reduced.value ? 0 : pulled;
-  const direction = swipeLanding(pulled, swipeVelocity(samples, now), width.value);
+  const pulled = swipeOffset(travel, bounds);
+  surface.move(pulled);
   // Coasting releases both a successful swipe and a spring home. At the edges
   // there is no target space; its inertia must not keep stretching the list.
   if (swipeCoasting(samples)
-    || (direction && b.state.spaces[index.value + direction] && Math.abs(pulled) >= width.value)) {
+    || (bounds.width > 0 && Math.abs(pulled) >= bounds.width && swipeLanding(pulled, swipeVelocity(samples, now), bounds.width))) {
     finish();
     return;
   }
@@ -187,7 +210,7 @@ function wheel(event: WheelEvent) {
 }
 
 function reset() {
-  clearRelease(); interrupt(); phase = "idle"; tracking.value = false;
+  cancel(); interrupt(); phase = "idle"; tracking.value = false;
   offset.value = 0; panes.value = [{ id: center.value, slot: 0 }];
 }
 function motionChanged() { systemReduced.value = motion.matches; reset(); }
@@ -210,7 +233,7 @@ onBeforeUnmount(() => {
   motion.removeEventListener("change", motionChanged); window.removeEventListener("blur", cancel);
   document.removeEventListener("visibilitychange", visibilityChanged);
 });
-defineExpose({ wheel });
+defineExpose({ wheel, cancel });
 </script>
 
 <template>
