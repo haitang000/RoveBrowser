@@ -385,6 +385,7 @@ impl Page {
     }
 }
 struct Peek {
+    source_id: String,
     tab: Tab,
     page: Page,
     rect: Option<Rect>,
@@ -3007,8 +3008,26 @@ impl App {
         if tabs_ready { self.next_tab_capture = None; }
         if tabs_ready || timed_out { self.pump_thumbnails(); }
     }
+    fn can_split_peek(&self, peek: &Peek) -> bool {
+        peek.phase != PeekPhase::Closing
+            && self.state.active_space == peek.tab.space_id
+            && self.state.active().is_some_and(|source| {
+                source.id == peek.source_id && source.space_id == peek.tab.space_id
+                    && model::is_web(&source.url) && source.split_with.is_none()
+                    && !self.state.tabs.iter().any(|tab| tab.split_with.as_deref() == Some(source.id.as_str()))
+            })
+    }
     fn publish_peek(&self) {
-        self.emit(json!({"type":"peek","peek":self.peek.as_ref().map(|p|&p.tab),"phase":self.peek.as_ref().map(|p|p.phase),"ticket":self.peek.as_ref().map(|p|p.ticket),"origin":self.peek.as_ref().and_then(|p|p.origin),"backgroundReady":true}));
+        let peek = self.peek.as_ref();
+        self.emit(json!({
+            "type": "peek",
+            "peek": peek.map(|p| &p.tab),
+            "phase": peek.map(|p| p.phase),
+            "ticket": peek.map(|p| p.ticket),
+            "origin": peek.and_then(|p| p.origin),
+            "canSplit": peek.is_some_and(|p| self.can_split_peek(p)),
+            "backgroundReady": true,
+        }));
     }
     fn open_peek(
         &mut self,
@@ -3038,6 +3057,7 @@ impl App {
         let page = self.build_page(&tab)?;
         // Replacing a Peek drops its controller, without stacking temporary tabs.
         self.peek = Some(Peek {
+            source_id: self.state.active_tab.clone(),
             tab,
             page,
             rect: None,
@@ -3160,7 +3180,12 @@ impl App {
             }
         }
     }
-    fn promote_peek(&mut self) {
+    fn promote_peek(&mut self, split_id: Option<&str>) {
+        if let Some(id) = split_id {
+            if !self.peek.as_ref().is_some_and(|peek| peek.tab.id == id && self.can_split_peek(peek)) {
+                return;
+            }
+        }
         if self.state.tabs.len() >= 256 {
             self.error("已达到 256 个标签页上限");
             return;
@@ -3170,7 +3195,14 @@ impl App {
         let id = peek.tab.id.clone();
         if self.state.settings.remember_history { self.session_writer.visit(&peek.tab.title, &peek.tab.url); }
         self.state.tabs.push(peek.tab);
-        self.state.activate(&id);
+        if split_id.is_some() {
+            // The source is still active; keep it as the primary (left) pane.
+            if let Some(source) = self.state.tabs.iter_mut().find(|tab| tab.id == peek.source_id) {
+                source.split_with = Some(id.clone());
+            }
+        } else {
+            self.state.activate(&id);
+        }
         // Transfer the same controller: DOM, scroll, JS state and navigation stack remain intact.
         self.pages.insert(id, peek.page);
         self.publish_peek();
@@ -4776,6 +4808,7 @@ impl App {
                     | Command::PeekOpen { .. }
                     | Command::PeekClose
                     | Command::PeekPromote
+                    | Command::PeekSplit { .. }
             )
         {
             self.close_find(true);
@@ -5055,7 +5088,11 @@ impl App {
                 return;
             }
             Command::PeekPromote => {
-                self.promote_peek();
+                self.promote_peek(None);
+                return;
+            }
+            Command::PeekSplit { id } => {
+                self.promote_peek(Some(&id));
                 return;
             }
             Command::PeekBackdropFailed { id, ticket } => {

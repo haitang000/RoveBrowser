@@ -542,6 +542,7 @@ export const traditionalChinese: Readonly<Record<string, string>> = {
   "网页预览区域": "網頁預覽區域",
   "正在加载…": "正在載入…",
   "将预览转为标签页": "將預覽轉為分頁",
+  "在右侧并排打开": "在右側並排開啟",
   "关闭 Peek": "關閉 Peek",
   "关闭 Peek (Esc)": "關閉 Peek (Esc)",
   "正在打开预览…": "正在開啟預覽…",

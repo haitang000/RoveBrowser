@@ -314,6 +314,14 @@ onBeforeUnmount(() => {
           b.peek.loading ? b.t('正在加载…') : ""
         }}</span
         ><button
+          v-if="b.peekCanSplit"
+          class="peek-button"
+          :aria-label="b.t('在右侧并排打开')"
+          :title="b.t('在右侧并排打开')"
+          @click="b.send({ type: 'peekSplit', id: b.peek.id })"
+        >
+          <Icon name="split" :size="17" /></button
+        ><button
           class="peek-button"
           :aria-label="b.t('将预览转为标签页')"
           title="Open as Tab"

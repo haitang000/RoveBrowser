@@ -542,6 +542,7 @@ export const english: Readonly<Record<string, string>> = {
   "网页预览区域": "Page preview area",
   "正在加载…": "Loading…",
   "将预览转为标签页": "Open preview in a tab",
+  "在右侧并排打开": "Open in right split pane",
   "关闭 Peek": "Close Peek",
   "关闭 Peek (Esc)": "Close Peek (Esc)",
   "正在打开预览…": "Opening preview…",

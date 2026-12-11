@@ -24,6 +24,7 @@
     "test:native:import": "npm run build && cargo build --manifest-path native/Cargo.toml && node scripts/native-import-smoke.mjs",
     "test:native:default-browser": "npm run build && cargo build --manifest-path native/Cargo.toml && node scripts/native-default-browser-smoke.mjs",
     "test:native:split": "node scripts/native-split-smoke.mjs",
+    "test:native:peek-split": "node scripts/native-peek-split-smoke.mjs",
     "test:native:sidebar": "node scripts/native-sidebar-smoke.mjs",
     "test:native:resize": "node scripts/native-resize-smoke.mjs",
     "test:native:favorites": "node scripts/native-favorites-smoke.mjs",
