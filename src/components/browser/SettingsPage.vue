@@ -734,19 +734,31 @@ function dropSpace(event: DragEvent, before: string) {
   if (id) b.send({ type: "spaceReorder", id, before });
 }
 function askToUpdate(offerId: string) {
-  const { channel, version } = b.updateStatus;
+  const { channel, version, phase, offerId: readyId } = b.updateStatus;
+  if (phase !== "ready" || offerId !== readyId) return;
   const name = b.t(channel === "canary" ? "Canary 构建 {version}" : "版本 {version}", { version: version ?? "" });
   pending.value = {
     kind: "update",
     id: offerId,
     title: b.t("更新并重启 Rove？"),
-    detail: b.t("Rove 将下载 {name} 并保存浏览会话，然后关闭窗口、安装更新并重新打开。", { name }),
+    detail: b.t("{name} 已下载并校验。确认后，Rove 会保存浏览会话、安装更新并重新打开。", { name }),
   };
 }
-watch(() => b.updateStatus.offerId, (offerId) => {
-  if (pending.value?.kind === "update" && pending.value.id !== offerId)
-    pending.value = undefined;
-});
+watch(
+  () => [
+    b.updateStatus.phase, b.updateStatus.offerId, pane.value, searching.value,
+    b.state.activeTab, editing.value, pending.value?.kind,
+  ] as const,
+  ([phase, offerId, currentPane, isSearching, activeTab, activeEditor, existingDialog]) => {
+    if (pending.value?.kind === "update" && (phase !== "ready" || pending.value.id !== offerId))
+      pending.value = undefined;
+    if (phase === "ready" && offerId && currentPane === "about" && !isSearching
+        && activeTab === props.tabId && !activeEditor && !existingDialog && b.claimUpdatePrompt(offerId)) {
+      askToUpdate(offerId);
+    }
+  },
+  { immediate: true },
+);
 function confirm() {
   if (!pending.value) return;
   if (pending.value.kind === "space")
@@ -1196,7 +1208,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", record, true));
         </div>
         <footer>
           <button class="setting-button" @click="pending = undefined">
-            {{ b.t('取消') }}</button
+            {{ b.t(pending.kind === 'update' ? '稍后' : '取消') }}</button
             ><button class="primary-button" :disabled="pending.kind === 'data' && (!clearKinds.length || b.dataClearPending)" @click="confirm">
             {{ pending.kind === "update" ? b.t('确认更新并重启') : pending.kind === "space" ? b.t('删除工作区') : b.t('确认清除') }}
           </button>

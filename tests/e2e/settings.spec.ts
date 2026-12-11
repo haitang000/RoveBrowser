@@ -718,7 +718,7 @@ test("about is a separate, searchable settings pane with both update channels", 
   expect(await page.locator(".settings-scroll").evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
 });
 
-test("an available update waits for explicit confirmation and sends the displayed offer only once", async ({ page }) => {
+test("updates download first, then prompt once and require explicit restart confirmation", async ({ page }) => {
   type UpdateTestWindow = Window & { updateCommands: Command[] };
   await page.addInitScript(() => {
     const w = window as UpdateTestWindow;
@@ -745,34 +745,43 @@ test("an available update waits for explicit confirmation and sends the displaye
   await status("checking", "正在检查更新…");
   await expect(check).toBeDisabled();
   await expect(channel).toBeDisabled();
-  await status("available", "发现新版本 1.2.3。");
-  await expect(page.getByRole("status")).toHaveText("发现新版本 1.2.3。");
-  expect(await commands()).toEqual([{ type: "updateCheck" }]);
-
   const update = page.getByRole("button", { name: "更新并重启…", exact: true });
   const dialog = page.getByRole("alertdialog", { name: "更新并重启 Rove？" });
-  const cancel = dialog.getByRole("button", { name: "取消" });
-  await update.click();
-  await expect(dialog).toContainText("1.2.3");
-  await expect(cancel).toBeFocused();
-  await cancel.click();
+  await status("downloading", "正在下载并校验更新包（42%）。");
+  await expect(page.getByRole("status")).toHaveText("正在下载并校验更新包（42%）。");
   await expect(dialog).toHaveCount(0);
-  await expect(update).toBeFocused();
+  await expect(update).toHaveCount(0);
+  await expect(check).toBeDisabled();
   expect(await commands()).toEqual([{ type: "updateCheck" }]);
+
+  await status("error", "更新包校验失败，已取消安装。");
+  await expect(page.getByRole("status")).toHaveText("更新包校验失败，已取消安装。");
+  await expect(dialog).toHaveCount(0);
+  await expect(check).toBeEnabled();
+  await expect(channel).toBeEnabled();
+  await check.click();
+  await status("downloading", "正在下载并校验更新包。");
+  const ready = "更新已下载并校验，确认后重启安装。";
+  await status("ready", ready);
+  await expect(dialog).toContainText("1.2.3");
+  const later = dialog.getByRole("button", { name: "稍后" });
+  await expect(later).toBeFocused();
+  await later.click();
+  await expect(dialog).toHaveCount(0);
+  await status("ready", ready);
+  await expect(dialog).toHaveCount(0);
+  await expect(update).toBeVisible();
+  expect(await commands()).toEqual([{ type: "updateCheck" }, { type: "updateCheck" }]);
 
   await update.click();
   await dialog.getByRole("button", { name: "确认更新并重启" }).click();
-  expect(await commands()).toEqual([{ type: "updateCheck" }, { type: "updateInstall", offerId }]);
-  await status("downloading", "正在下载并校验更新包（42%）。");
-  await expect(page.getByRole("status")).toHaveText("正在下载并校验更新包（42%）。");
+  expect(await commands()).toEqual([{ type: "updateCheck" }, { type: "updateCheck" }, { type: "updateInstall", offerId }]);
+  await status("installing", "正在准备安装更新。");
+  await expect(dialog).toHaveCount(0);
   await expect(update).toHaveCount(0);
-  await status("error", "更新包校验失败，已取消安装。");
-  await expect(page.getByRole("status")).toHaveText("更新包校验失败，已取消安装。");
-  await expect(check).toBeEnabled();
-  await expect(channel).toBeEnabled();
 });
 
-test("a Canary offer opens Google Drive independently of the GitHub installer", async ({ page }) => {
+test("Canary keeps the manual Google Drive fallback when automatic download fails", async ({ page }) => {
   type CanaryWindow = Window & { updateCommands: Command[] };
   await page.addInitScript((settings) => {
     const w = window as CanaryWindow;
@@ -789,26 +798,23 @@ test("a Canary offer opens Google Drive independently of the GitHub installer", 
   await page.reload();
 
   const offerId = "f38cd673-9ebf-4f4b-b2fa-ef0f28eb4882";
-  const report = (hasDriveDownload: boolean) => page.evaluate((payload) => window.__ERA_RECEIVE__?.(payload), {
-    type: "updateStatus", channel: "canary", phase: "available", version: "f99534f3", message: "发现新的 Canary 构建。",
+  const report = (phase: string, hasDriveDownload: boolean) => page.evaluate((payload) => window.__ERA_RECEIVE__?.(payload), {
+    type: "updateStatus", channel: "canary", phase, version: "f99534f3", message: "Canary",
     offerId, hasDriveDownload,
   });
   const drive = page.getByRole("button", { name: "从 Google Drive 下载 ↗", exact: true });
-  const github = page.getByRole("button", { name: "通过 GitHub 更新…", exact: true });
+  const restart = page.getByRole("button", { name: "更新并重启…", exact: true });
   const dialog = page.getByRole("alertdialog", { name: "更新并重启 Rove？" });
-  await report(false);
-  await expect(github).toBeVisible();
+  await report("downloading", true);
+  await expect(restart).toHaveCount(0);
   await expect(drive).toHaveCount(0);
-  await report(true);
+  await report("error", true);
+  await expect(drive).toBeVisible();
+  await expect(restart).toHaveCount(0);
   await drive.click();
   await expect(dialog).toHaveCount(0);
-  await expect(github).toBeEnabled();
   const commands = () => page.evaluate(() => (window as CanaryWindow).updateCommands.filter((c) => c.type.startsWith("update")));
   expect(await commands()).toEqual([{ type: "updateOpenDrive", offerId }]);
-  await github.click();
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "确认更新并重启" }).click();
-  expect(await commands()).toEqual([{ type: "updateOpenDrive", offerId }, { type: "updateInstall", offerId }]);
 });
 
 test("settings keep search aligned and visible while the content scrolls", async ({ page }) => {

@@ -3,6 +3,10 @@ import { useBrowser } from "../../stores/browser";
 import Icon from "../common/Icon.vue";
 
 const b = useBrowser();
+function reviewUpdate() {
+  b.dismissToast();
+  b.openSettings("about");
+}
 function undo() {
   b.undoBatch();
   b.dismissToast();
@@ -26,6 +30,9 @@ function undo() {
           @click="undo"
         >
           {{ b.t('撤销') }}
+        </button>
+        <button v-else-if="b.actionToast.action === 'updateReady'" class="toast-button" type="button" @click="reviewUpdate">
+          {{ b.t('查看更新') }}
         </button>
       </div>
     </div>
