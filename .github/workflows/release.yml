@@ -127,18 +127,23 @@ jobs:
         run: bash scripts/publish-update-feed.sh
 
   drive:
-    name: Back up release assets to Google Drive
-    needs: windows
+    name: Publish Preview packages on Google Drive
+    if: github.repository == 'haitang000/RoveBrowser'
+    needs: [windows, update_feed]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: read
+      contents: write
     concurrency:
-      group: google-drive-release-backup
+      group: publish-update-feed
       queue: max
     env:
       RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
       - name: Download and verify the published assets
         shell: bash
         env:
@@ -168,10 +173,14 @@ jobs:
           unzip -q "$archive"
           echo "$RUNNER_TEMP/${archive%.zip}" >> "$GITHUB_PATH"
 
-      - name: Copy release assets to Google Drive
+      - name: Publish version-specific Google Drive links
         shell: bash
         env:
           RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          INSTALLER: ${{ needs.windows.outputs.installer }}
+          ARCHIVE: ${{ needs.windows.outputs.archive }}
         run: |
           if [[ -z "$RCLONE_CONFIG_CONTENT" ]]; then
             echo '::error::The RCLONE_CONFIG Actions secret must contain an authorized [gdrive] remote.'
@@ -185,3 +194,7 @@ jobs:
 
           rclone --config "$config_path" copy --checksum --log-level INFO \
             "$RUNNER_TEMP/release-assets" "gdrive:RoveBrowser/releases/$RELEASE_TAG"
+
+          bash scripts/publish-preview-drive.sh "$config_path" "$RUNNER_TEMP/release-assets" \
+            "$RELEASE_TAG" "$INSTALLER" "$ARCHIVE"
+          bash scripts/publish-update-feed.sh

@@ -97,6 +97,8 @@ pub struct Settings {
     pub workspace_number_hints: bool,
     /// Preview follows versioned GitHub releases. Canary follows packaged pushes.
     pub update_channel: String,
+    pub preview_update_source: crate::updates::Source,
+    pub canary_update_source: crate::updates::Source,
     pub shortcuts: HashMap<String, Option<Shortcut>>,
 }
 impl Default for Settings {
@@ -130,6 +132,8 @@ impl Default for Settings {
             organize_downloads: false,
             workspace_number_hints: false,
             update_channel: if crate::updates::running_commit().is_some() { "canary" } else { "preview" }.into(),
+            preview_update_source: crate::updates::Source::default(),
+            canary_update_source: crate::updates::Source::default(),
             shortcuts: HashMap::new(),
         }
     }
@@ -189,6 +193,10 @@ fn encode(value: &str) -> String {
         .collect()
 }
 impl Settings {
+    pub fn update_source(&self) -> crate::updates::Source {
+        if self.update_channel == "canary" { self.canary_update_source } else { self.preview_update_source }
+    }
+
     pub fn repair(&mut self) {
         self.normalize_choices();
         if !self.download_folder.is_empty() && !std::path::Path::new(&self.download_folder).is_dir()

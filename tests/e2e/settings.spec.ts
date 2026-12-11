@@ -710,12 +710,28 @@ test("about is a separate, searchable settings pane with both update channels", 
   await expect(channel).toHaveValue("preview");
   await expect(page.locator(".settings-page")).toContainText("GitHub");
   await channel.selectOption("canary");
-  await expect(page.locator(".settings-page")).toContainText("GitHub main");
+  await expect(page.locator(".settings-page")).toContainText("main 分支的最新构建");
   await expect(page.locator(".settings-page")).toContainText("Google Drive");
   await page.getByRole("button", { name: "检查更新", exact: true }).click();
   await expect(page.locator(".settings-page")).toContainText("请在 Rove 桌面版中检查更新");
   await page.setViewportSize({ width: 480, height: 640 });
   expect(await page.locator(".settings-scroll").evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+});
+
+test("Preview and Canary each remember a download source", async ({ page }) => {
+  await page.getByRole("button", { name: "关于 Rove", exact: true }).click();
+  const channel = page.getByRole("combobox", { name: "更新通道" });
+  const source = page.getByRole("combobox", { name: "更新来源" });
+  await expect(source.locator("option")).toHaveText(["GitHub", "Google Drive", "GitLab"]);
+  await expect(source).toHaveValue("github");
+  await source.selectOption("googleDrive");
+  await channel.selectOption("canary");
+  await expect(source).toHaveValue("github");
+  await source.selectOption("gitlab");
+  await channel.selectOption("preview");
+  await expect(source).toHaveValue("googleDrive");
+  await channel.selectOption("canary");
+  await expect(source).toHaveValue("gitlab");
 });
 
 test("updates download first, then prompt once and require explicit restart confirmation", async ({ page }) => {
@@ -741,10 +757,12 @@ test("updates download first, then prompt once and require explicit restart conf
   );
   const check = page.getByRole("button", { name: "检查更新", exact: true });
   const channel = page.getByRole("combobox", { name: "更新通道" });
+  const source = page.getByRole("combobox", { name: "更新来源" });
   await check.click();
   await status("checking", "正在检查更新…");
   await expect(check).toBeDisabled();
   await expect(channel).toBeDisabled();
+  await expect(source).toBeDisabled();
   const update = page.getByRole("button", { name: "更新并重启…", exact: true });
   const dialog = page.getByRole("alertdialog", { name: "更新并重启 Rove？" });
   await status("downloading", "正在下载并校验更新包（42%）。");

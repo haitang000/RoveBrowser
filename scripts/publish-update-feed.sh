@@ -14,6 +14,18 @@ if ! gh api "repos/$GH_REPO/releases/tags/canary" > "$tmp/canary.json" 2>"$tmp/e
 fi
 
 jq -n --slurpfile preview "$tmp/preview.json" --slurpfile canary "$tmp/canary.json" '
+  def preview_drive:
+    ((.body // "") | split("\n")
+      | map(select(startswith("<!-- rove-preview-drive: ") and endswith(" -->")))
+      | last // ""
+      | ltrimstr("<!-- rove-preview-drive: ") | rtrimstr(" -->")
+      | (try fromjson catch {}) | if type == "object" then . else {} end) as $links
+    | .assets |= map(
+        . as $asset
+        | ($links[$asset.name] | if type == "object" then . else {} end) as $link
+        | if ($asset.digest | type == "string") and $link.digest == $asset.digest
+             and ($link.url | type == "string")
+          then . + {drive_url: $link.url} else . end);
   def release:
     {
       tag_name, draft, prerelease, body,
@@ -23,7 +35,8 @@ jq -n --slurpfile preview "$tmp/preview.json" --slurpfile canary "$tmp/canary.js
     preview: [$preview[0][]
       | select(.draft == false and .tag_name != "canary")
       | release
-      | .body = ((.body // "")[:1024])],
+      | preview_drive
+      | .body = ((.body // "") | split("\n") | map(select(startswith("<!-- rove-preview-drive: ") | not)) | join("\n") | .[:1024])],
     canary: ($canary[0]
       | if .tag_name == "canary" and .draft == false and .prerelease == true then release else null end)
   }
