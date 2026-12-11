@@ -133,6 +133,18 @@ try {
     const viewports = await Promise.all([left, right].map(page => page.evaluate(() => innerWidth)));
     return viewports.every((width, index) => Math.abs(width - widths[index]) <= 1);
   }, 'split entry commits both viewports');
+  if (process.env.ERA_SMOKE_REAL_SWAP_KEY === '1') {
+    // CDP keys bypass AcceleratorKeyPressed. Test a physical chord before
+    // opening menus or measuring animations, then restore the fixture order.
+    await input('powershell.exe', [
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', resolve('scripts/real-keys.ps1'),
+      '-ProcessId', String(child.pid), '-Action', 'ctrl-shift-y', '-xFrac', '0.75',
+    ], { windowsHide: true, timeout: 15000 });
+    await waitFor(async () => (await ui.getByRole('tab', { selected: true }).getAttribute('data-tab-id')) === rightId, 'split swapped by WebView2 accelerator');
+    await ui.locator('.split-divider').waitFor();
+    await send({ type: 'swapSplit', id: rightId, other: leftId });
+    await splitTab.waitFor();
+  }
   if (process.env.ERA_SMOKE_REVIEW === '1') {
     await ui.evaluate(() => {
       window.__nativeSplitEvents = [];
@@ -176,15 +188,7 @@ try {
   const expected = draggedRatio + (key === 'ArrowRight' ? 0.05 : -0.05);
   await ui.locator('.split-divider').press(key);
   await waitFor(() => Math.abs(savedRatio(leftId, rightId) - expected) < 0.001, 'keyboard ratio written to SQLite');
-  if (process.env.ERA_SMOKE_IPC_SPLIT === '1' && process.env.ERA_SMOKE_REAL_SWAP_KEY !== '1') {
-    await send({ type: 'swapSplit', id: leftId, other: rightId });
-  } else {
-    // CDP keys do not pass through WebView2's AcceleratorKeyPressed handler.
-    await input('powershell.exe', [
-      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', resolve('scripts/real-keys.ps1'),
-      '-ProcessId', String(child.pid), '-Action', 'ctrl-shift-y', '-xFrac', '0.75',
-    ], { windowsHide: true, timeout: 15000 });
-  }
+  await send({ type: 'swapSplit', id: leftId, other: rightId });
   await waitFor(async () => (await ui.getByRole('tab', { selected: true }).getAttribute('data-tab-id')) === rightId, 'split swapped');
   await waitFor(() => savedState().activeTab === rightId, 'swapped order written to SQLite');
   await stop();
