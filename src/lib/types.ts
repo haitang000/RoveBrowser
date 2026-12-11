@@ -196,6 +196,7 @@ declare global {
       version?: string;
       offerId?: string | null;
       hasDriveDownload?: boolean;
+      source?: string;
       action?: string;
       peek?: Tab | null;
       id?: string;

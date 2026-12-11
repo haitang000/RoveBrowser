@@ -622,7 +622,7 @@ const showShortcuts = computed(
     !!visibleShortcuts.value.length,
 );
 const aboutPane = SETTINGS_PANES.find((item) => item.id === "about")!;
-const aboutSummary = computed(() => b.t("当前版本、软件更新和更新通道。"));
+const aboutSummary = computed(() => b.t("当前版本、软件更新、更新通道和更新来源。"));
 const showAboutResult = computed(() =>
   searching.value && matches(b.t(aboutPane.title), aboutSummary.value, aboutPane.keywords),
 );

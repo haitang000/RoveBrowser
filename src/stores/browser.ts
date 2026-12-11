@@ -20,7 +20,7 @@ import type { ExtensionsState } from "../lib/extensions";
 import { samePermissionScope, type PermissionPrompt, type PermissionRule, type PermissionScope } from "../lib/permissions";
 import { nowSeconds } from "../lib/tab-meta";
 import { activeDownloadCount, isActiveDownload } from "../lib/downloads";
-import { SHORTCUTS, SIDEBAR_DENSITY_STORAGE_KEY, sameShortcut, settingsFor, shortcutFor, shortcutText, sidebarDensityFor, type BrowsingDataKind, type SettingsPane, type UpdateChannel } from "../lib/settings";
+import { SHORTCUTS, SIDEBAR_DENSITY_STORAGE_KEY, isUpdateSource, updateSourceFor, type UpdateSource, sameShortcut, settingsFor, shortcutFor, shortcutText, sidebarDensityFor, type BrowsingDataKind, type SettingsPane, type UpdateChannel } from "../lib/settings";
 import { upgradeLibrary } from "../lib/bookmarks";
 import { onboardingPreview, ONBOARDING_PREVIEW_KEY } from "../lib/onboarding";
 import type { LookFields } from "../lib/space-look";
@@ -305,17 +305,19 @@ export const useBrowser = defineStore("browser", () => {
   }
   const updatePhases = ["idle", "checking", "current", "ahead", "downloading", "ready", "extracting", "installing", "error"] as const;
   type UpdatePhase = (typeof updatePhases)[number];
-  type UpdateStatus = { phase: UpdatePhase; channel?: UpdateChannel; version?: string; message: string; offerId?: string; hasDriveDownload?: boolean };
+  type UpdateStatus = { phase: UpdatePhase; channel?: UpdateChannel; source?: UpdateSource; version?: string; message: string; offerId?: string; hasDriveDownload?: boolean };
   const idleUpdate: UpdateStatus = { phase: "idle", message: "" };
   const reportedUpdate = ref<UpdateStatus>(idleUpdate);
+  const updateSource = computed(() => updateSourceFor(settings.value));
   const updateStatus = computed(() =>
-    reportedUpdate.value.channel === settings.value.updateChannel ? reportedUpdate.value : idleUpdate,
+    reportedUpdate.value.channel === settings.value.updateChannel
+      && reportedUpdate.value.source === updateSource.value ? reportedUpdate.value : idleUpdate,
   );
   const updating = computed(() => ["checking", "downloading", "extracting", "installing"].includes(updateStatus.value.phase));
   function checkUpdates() {
     if (updating.value) return;
     if (!native) {
-      reportedUpdate.value = { phase: "error", channel: settings.value.updateChannel, message: "请在 Rove 桌面版中检查更新。" };
+      reportedUpdate.value = { phase: "error", channel: settings.value.updateChannel, source: updateSource.value, message: "请在 Rove 桌面版中检查更新。" };
       return;
     }
     send({ type: "updateCheck" });
@@ -332,11 +334,11 @@ export const useBrowser = defineStore("browser", () => {
   }
   function openUpdateDrive(offerId: string) {
     const offer = updateStatus.value;
-    if (native && offer.channel === "canary" && (offer.phase === "ready" || offer.phase === "error") && offer.hasDriveDownload && offer.offerId === offerId)
+    if (native && (offer.phase === "ready" || offer.phase === "error") && offer.hasDriveDownload && offer.offerId === offerId)
       send({ type: "updateOpenDrive", offerId });
   }
-  watch(() => settings.value.updateChannel, (channel) => {
-    if (reportedUpdate.value.channel !== channel) reportedUpdate.value = idleUpdate;
+  watch([() => settings.value.updateChannel, updateSource], ([channel, source]) => {
+    if (reportedUpdate.value.channel !== channel || reportedUpdate.value.source !== source) reportedUpdate.value = idleUpdate;
   }, { flush: "sync" });
   const importSources = ref<ImportSource[]>([]);
   const importBusy = ref(false);
@@ -975,10 +977,11 @@ export const useBrowser = defineStore("browser", () => {
       reportedUpdate.value = {
         phase,
         channel: e.channel,
+        source: isUpdateSource(e.source) ? e.source : updateSource.value,
         version: e.version,
         message: e.message,
         offerId: phase === "ready" || phase === "error" ? e.offerId ?? undefined : undefined,
-        hasDriveDownload: (phase === "ready" || phase === "error") && e.channel === "canary" && e.hasDriveDownload === true,
+        hasDriveDownload: (phase === "ready" || phase === "error") && e.hasDriveDownload === true,
       };
     }
     if (e.type === "state" && e.state) {
@@ -1181,6 +1184,7 @@ export const useBrowser = defineStore("browser", () => {
     message,
     t,
     updateStatus,
+    updateSource,
     updating,
     checkUpdates,
     installUpdate,

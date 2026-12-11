@@ -206,6 +206,8 @@ export interface Settings {
   workspaceNumberHints: boolean;
   /** Preview follows versioned GitHub releases. Canary follows packaged pushes. */
   updateChannel: "preview" | "canary";
+  previewUpdateSource: UpdateSource;
+  canaryUpdateSource: UpdateSource;
   shortcuts: Record<string, Shortcut | null>;
 }
 export const defaultSettings = (): Settings => ({
@@ -237,6 +239,8 @@ export const defaultSettings = (): Settings => ({
   organizeDownloads: false,
   workspaceNumberHints: false,
   updateChannel: "preview",
+  previewUpdateSource: "github",
+  canaryUpdateSource: "github",
   shortcuts: {},
 });
 export const UPDATE_CHANNELS = [
@@ -244,10 +248,22 @@ export const UPDATE_CHANNELS = [
   ["canary", "Canary"],
 ] as const;
 export type UpdateChannel = Settings["updateChannel"];
+export const UPDATE_SOURCES = [
+  ["github", "GitHub"],
+  ["googleDrive", "Google Drive"],
+  ["gitlab", "GitLab"],
+] as const;
+export type UpdateSource = (typeof UPDATE_SOURCES)[number][0];
+export function isUpdateSource(source: unknown): source is UpdateSource {
+  return UPDATE_SOURCES.some(([id]) => id === source);
+}
+export function updateSourceFor(settings: Settings): UpdateSource {
+  return settings.updateChannel === "canary" ? settings.canaryUpdateSource : settings.previewUpdateSource;
+}
 export function updateChannelDetail(channel: UpdateChannel): string {
   return channel === "canary"
-    ? "Canary 跟随 GitHub main 的 push 构建。可通过 GitHub 更新，或前往 Google Drive 手动下载。"
-    : "Preview 跟随 GitHub 上带版本号的正式发布和预发布。";
+    ? "Canary 跟随 main 分支的最新构建。"
+    : "Preview 跟随带版本号的正式发布和预发布。";
 }
 export function settingsFor(value?: Partial<Settings>): Settings {
   const settings = { ...defaultSettings(), ...value };
@@ -268,6 +284,8 @@ export function settingsFor(value?: Partial<Settings>): Settings {
   settings.workspaceNumberHints = settings.workspaceNumberHints === true;
   if (!READ_ALOUD_RATES.some(([rate]) => rate === settings.readAloudRate)) settings.readAloudRate = 0;
   settings.updateChannel = settings.updateChannel === "canary" ? "canary" : "preview";
+  if (!isUpdateSource(settings.previewUpdateSource)) settings.previewUpdateSource = "github";
+  if (!isUpdateSource(settings.canaryUpdateSource)) settings.canaryUpdateSource = "github";
   return settings;
 }
 export function isSettingsUrl(value = ""): boolean {

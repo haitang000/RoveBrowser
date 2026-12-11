@@ -15,6 +15,7 @@ import {
   defaultSettings,
   settingsFor,
   updateChannelDetail,
+  updateSourceFor,
   searchUrl,
   validSearchTemplate,
   validateShortcuts,
@@ -75,12 +76,17 @@ describe("Zigzag settings port", () => {
   });
   it("keeps the update channel on Preview or Canary", () => {
     expect(defaultSettings().updateChannel).toBe("preview");
-    expect(updateChannelDetail("preview")).toContain("GitHub");
     expect(settingsFor({ updateChannel: "canary" }).updateChannel).toBe("canary");
     expect(updateChannelDetail("preview")).toContain("预发布");
-    expect(updateChannelDetail("canary")).toContain("GitHub main");
-    expect(updateChannelDetail("canary")).toContain("Google Drive");
+    expect(updateChannelDetail("canary")).toContain("main");
     expect(settingsFor({ updateChannel: "nightly" as "preview" }).updateChannel).toBe("preview");
+  });
+  it("defaults both download sources to GitHub and keeps channel choices independent", () => {
+    expect(updateSourceFor(defaultSettings())).toBe("github");
+    const saved = settingsFor({ previewUpdateSource: "googleDrive", canaryUpdateSource: "gitlab" });
+    expect(updateSourceFor(saved)).toBe("googleDrive");
+    expect(updateSourceFor({ ...saved, updateChannel: "canary" })).toBe("gitlab");
+    expect(settingsFor({ previewUpdateSource: "unknown" as "github" }).previewUpdateSource).toBe("github");
   });
   it("maps every section to an internal address and preserves it as a tab", () => {
     for (const pane of SETTINGS_PANES)

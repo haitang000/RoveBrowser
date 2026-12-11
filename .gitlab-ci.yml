@@ -178,6 +178,10 @@ windows-installer:
       if (-not (Test-Path -LiteralPath 'dist\index.html' -PathType Leaf)) {
         throw 'The frontend artifact is missing: dist/index.html not found.'
       }
+      if (-not $env:CI_COMMIT_TAG -and $env:CI_COMMIT_BRANCH -eq $env:CI_DEFAULT_BRANCH) {
+        $env:ROVE_CANARY_COMMIT = $env:CI_COMMIT_SHA
+        Remove-Item Env:ROVE_CANARY_RUN -ErrorAction SilentlyContinue
+      }
       cargo build --release --locked --manifest-path native/Cargo.toml --target $env:ROVE_TARGET
       if ($LASTEXITCODE -ne 0) { throw 'Native release build failed.' }
     - |
@@ -202,6 +206,9 @@ windows-installer:
         "$sha  $(Split-Path -Leaf $file)"
       }
       $hashes | Set-Content -LiteralPath 'release\SHA256SUMS.txt' -Encoding ascii
+      if (-not $env:CI_COMMIT_TAG -and $env:CI_COMMIT_BRANCH -eq $env:CI_DEFAULT_BRANCH) {
+        $env:CI_COMMIT_SHA | Set-Content -LiteralPath 'release\ROVE-CANARY-COMMIT.txt' -Encoding ascii
+      }
       Get-Content -LiteralPath 'release\SHA256SUMS.txt'
       Get-ChildItem -LiteralPath 'release' | Select-Object Name, Length
   artifacts:
@@ -210,4 +217,5 @@ windows-installer:
       - release/Rove-*-windows-x64-setup.exe
       - release/Rove-*-windows-x64.zip
       - release/SHA256SUMS.txt
+      - release/ROVE-CANARY-COMMIT.txt
     expire_in: 1 month
