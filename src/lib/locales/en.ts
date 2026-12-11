@@ -248,6 +248,8 @@ export const english: Readonly<Record<string, string>> = {
   "阻止": "Block",
   "你的工作区": "Your workspaces",
   "工作区": "Workspaces",
+  "工作区数字提示": "Workspace number hints",
+  "按住 Ctrl 时，在侧栏显示工作区编号。关闭提示不影响 Ctrl + 1–9 切换工作区。": "Show workspace numbers in the sidebar while holding Ctrl. Ctrl + 1–9 still switches workspaces when hints are off.",
   "新建工作区": "New workspace",
   "编辑工作区": "Edit workspace",
   "删除工作区": "Delete workspace",

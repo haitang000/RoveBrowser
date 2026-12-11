@@ -5641,6 +5641,10 @@ impl App {
                 self.playing.retain(|id| self.state.tabs.iter().any(|tab| &tab.id == id));
                 *self.live_settings.borrow_mut() = self.state.settings.clone();
                 if matches!(c, Command::UpdateSettings { .. }) {
+                    if !self.state.settings.workspace_number_hints {
+                        self.workspace_hint_tracking = false;
+                        self.set_workspace_hints(false);
+                    }
                     if self.state.settings.default_page_zoom != previous_default_zoom {
                         self.apply_default_page_zoom();
                     }
@@ -5900,7 +5904,11 @@ impl ApplicationHandler<Event> for App {
                 let _ = request.reply.try_send(result.map_or_else(Response::error, Response::ok));
             }
             Event::RestoreKeyboardFocus => self.restore_keyboard_focus(),
-            Event::WorkspaceHintInput => self.workspace_hint_tracking = true,
+            Event::WorkspaceHintInput => {
+                if self.state.settings.workspace_number_hints {
+                    self.workspace_hint_tracking = true;
+                }
+            }
             Event::PageMenuRequested => self.show_page_menu(),
             Event::ContextMenuBackdrop(ticket, layer, rect, image) => {
                 if let Some(popup) = &self.popup {
@@ -6602,7 +6610,9 @@ impl ApplicationHandler<Event> for App {
                 self.publish_default_browser();
             }
             WindowEvent::ModifiersChanged(modifiers) => {
-                if modifiers.state().control_key() { self.workspace_hint_tracking = true; }
+                if self.state.settings.workspace_number_hints && modifiers.state().control_key() {
+                    self.workspace_hint_tracking = true;
+                }
             }
             WindowEvent::Focused(false) => {
                 self.workspace_hint_tracking = false;

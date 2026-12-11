@@ -203,6 +203,7 @@ export interface Settings {
   newTabPosition: "bottom" | "afterCurrent";
   downloadFolder: string;
   organizeDownloads: boolean;
+  workspaceNumberHints: boolean;
   /** Preview follows versioned GitHub releases. Canary follows packaged pushes. */
   updateChannel: "preview" | "canary";
   shortcuts: Record<string, Shortcut | null>;
@@ -234,6 +235,7 @@ export const defaultSettings = (): Settings => ({
   newTabPosition: "bottom",
   downloadFolder: "",
   organizeDownloads: false,
+  workspaceNumberHints: false,
   updateChannel: "preview",
   shortcuts: {},
 });
@@ -263,6 +265,7 @@ export function settingsFor(value?: Partial<Settings>): Settings {
   settings.secureDns = settings.secureDns !== false;
   if (!PAGE_ZOOM_STEPS.includes(settings.defaultPageZoom)) settings.defaultPageZoom = 1;
   settings.readAloudEnabled = settings.readAloudEnabled === true;
+  settings.workspaceNumberHints = settings.workspaceNumberHints === true;
   if (!READ_ALOUD_RATES.some(([rate]) => rate === settings.readAloudRate)) settings.readAloudRate = 0;
   settings.updateChannel = settings.updateChannel === "canary" ? "canary" : "preview";
   return settings;

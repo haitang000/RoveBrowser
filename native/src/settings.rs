@@ -94,6 +94,7 @@ pub struct Settings {
     pub new_tab_position: NewTabPosition,
     pub download_folder: String,
     pub organize_downloads: bool,
+    pub workspace_number_hints: bool,
     /// Preview follows versioned GitHub releases. Canary follows packaged pushes.
     pub update_channel: String,
     pub shortcuts: HashMap<String, Option<Shortcut>>,
@@ -127,6 +128,7 @@ impl Default for Settings {
             new_tab_position: NewTabPosition::default(),
             download_folder: String::new(),
             organize_downloads: false,
+            workspace_number_hints: false,
             update_channel: if crate::updates::running_commit().is_some() { "canary" } else { "preview" }.into(),
             shortcuts: HashMap::new(),
         }
@@ -458,6 +460,19 @@ mod tests {
         );
         assert_eq!(restored.settings.search_engine, "baidu");
         assert!(restored.settings.reduce_motion);
+    }
+    #[test]
+    fn workspace_number_hints_default_to_off_and_round_trip() {
+        let legacy: Settings = serde_json::from_str(r#"{"sleepTabs":true}"#).unwrap();
+        assert!(!legacy.workspace_number_hints);
+        let mut state = State::default();
+        let mut settings = state.settings.clone();
+        settings.workspace_number_hints = true;
+        state.apply(&Command::UpdateSettings { settings }).unwrap();
+        let stored = serde_json::to_value(&state).unwrap();
+        assert_eq!(stored["settings"]["workspaceNumberHints"], true);
+        let restored: State = serde_json::from_value(stored).unwrap();
+        assert!(restored.settings.workspace_number_hints);
     }
     #[test]
     fn shortcut_validation_is_atomic_and_has_one_owner() {

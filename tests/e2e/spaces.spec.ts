@@ -355,7 +355,31 @@ test("same-color native state broadcasts leave the background animation alone", 
   expect(await page.locator(".browser-shell").evaluate((e) => e.getAnimations()[0] === (window as any).__spaceColorAnimation)).toBe(true);
 });
 
-test("Ctrl shows workspace numbers without changing the sidebar layout or shortcuts", async ({ page }) => {
+test("workspace number hints are off by default without disabling Ctrl shortcuts", async ({ page }) => {
+  const hints = page.locator(".workspace-hint");
+  await page.keyboard.down("Control");
+  await expect(hints).toHaveCount(0);
+  await page.keyboard.press("2");
+  await expect(currentName(page)).toHaveText("Work");
+  await expect(hints).toHaveCount(0);
+  await page.keyboard.up("Control");
+
+  await chooseBrowserMenuItem(page, "设置");
+  const toggle = page.getByRole("switch", { name: "工作区数字提示" });
+  await expect(toggle).toHaveCount(0);
+  await page.getByRole("button", { name: "实验性", exact: true }).click();
+  await expect(toggle).not.toBeChecked();
+});
+
+test("Ctrl shows workspace numbers when enabled without changing the layout or shortcuts", async ({ page }) => {
+  const openToggle = async () => {
+    await chooseBrowserMenuItem(page, "设置");
+    await page.getByRole("button", { name: "实验性", exact: true }).click();
+    return page.getByRole("switch", { name: "工作区数字提示" });
+  };
+  await (await openToggle()).click();
+  await page.reload(); // The opt-in should survive a restart in the standalone preview.
+  await expect(currentName(page)).toHaveText("Personal");
   const footer = page.locator(".workspace-switcher");
   const hints = footer.locator(".workspace-hint");
   await expect(hints).toHaveCount(0);
@@ -380,6 +404,14 @@ test("Ctrl shows workspace numbers without changing the sidebar layout or shortc
   await page.keyboard.down("Control");
   await expect(hints).toHaveCount(3);
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(hints).toHaveCount(0);
+  await page.keyboard.up("Control");
+
+  const toggle = await openToggle();
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await page.keyboard.down("Control");
   await expect(hints).toHaveCount(0);
   await page.keyboard.up("Control");
 });
