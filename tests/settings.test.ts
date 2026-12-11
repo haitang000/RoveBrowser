@@ -92,6 +92,12 @@ describe("Zigzag settings port", () => {
     for (const pane of SETTINGS_PANES)
       expect(settingsPane(settingsUrl(pane.id))).toBe(pane.id);
     expect(settingsUrl()).toBe("rove://settings");
+    expect(settingsUrl("languages")).toBe("rove://settings/languages");
+    expect(settingsPane("rove://settings/translation")).toBe("languages");
+    expect(settingsPane("era://settings/translation")).toBe("languages");
+    expect(settingsFor().websiteLanguage).toBe("");
+    expect(settingsFor({ websiteLanguage: "ja-JP" }).websiteLanguage).toBe("ja-JP");
+    expect(settingsFor({ websiteLanguage: "unknown" as "ja-JP" }).websiteLanguage).toBe("");
     expect(settingsPane("rove://settings/unknown")).toBe("general");
     expect(isSettingsUrl("https://settings.example.com")).toBe(false);
     expect(isSettingsUrl("era://history")).toBe(false);

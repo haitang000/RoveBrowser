@@ -18,6 +18,7 @@ import {
   SHORTCUTS,
   SIDEBAR_DENSITIES,
   TRACKING_PROTECTION_LEVELS,
+  WEBSITE_LANGUAGES,
   settingsPane,
   settingsFor,
   settingsPermission,
@@ -98,7 +99,7 @@ function trapFocus(event: KeyboardEvent) {
 }
 const navigationIds = [
   ["general", "appearance", "spaces", "shortcuts"],
-  ["privacy", "ai-agent", "passwords", "translation", "accessibility", "about"],
+  ["privacy", "ai-agent", "passwords", "languages", "accessibility", "about"],
   ["extensions"],
   ["experimental"],
 ] as const satisfies readonly (readonly SettingsPane[])[];
@@ -183,6 +184,7 @@ type Group = { pane: SettingsPane; title: string; rows: Row[] };
 const devtoolsMcpFromEnv = window.__ERA_DEVTOOLS_MCP_FROM_ENV__ === true;
 const startupSettings = settingsFor(window.__ERA_INITIAL_STATE__?.settings);
 const restartRequired = computed(() => b.native && (
+  b.settings.websiteLanguage !== startupSettings.websiteLanguage ||
   b.settings.secureDns !== startupSettings.secureDns ||
   b.settings.webRtcAddressProtection !== startupSettings.webRtcAddressProtection ||
   (!devtoolsMcpFromEnv && b.settings.devtoolsMcp !== startupSettings.devtoolsMcp)
@@ -237,15 +239,6 @@ const groups = computed<Group[]>(() => [
         kind: "button",
         action: b.t("设为默认浏览器"),
         keywords: "default browser",
-      },
-      {
-        id: "language",
-        title: b.t("界面语言"),
-        detail: "",
-        kind: "select",
-        setting: "language",
-        options: INTERFACE_LANGUAGES,
-        keywords: "language locale 界面语言 简体中文 繁體中文 介面語言 English",
       },
       {
         id: "quit",
@@ -515,7 +508,45 @@ const groups = computed<Group[]>(() => [
     ],
   },
   {
-    pane: "translation",
+    pane: "languages",
+    title: b.t("首选语言"),
+    rows: [
+      {
+        id: "language",
+        title: b.t("界面语言"),
+        detail: b.t("用于显示 Rove 的菜单、设置和提示。"),
+        kind: "select",
+        setting: "language",
+        options: INTERFACE_LANGUAGES,
+        keywords: "language locale 界面语言 简体中文 繁體中文 介面語言 English",
+      },
+      {
+        id: "website-language",
+        title: b.t("网站使用的语言"),
+        detail: b.t("向网站发送首选语言。网站可自行决定显示语言，更改后重启 Rove 生效。"),
+        kind: "select",
+        setting: "websiteLanguage",
+        options: WEBSITE_LANGUAGES.map(([id, label]) => [id, id ? label : b.t(label)] as const),
+        keywords: "website language accept-language 网页语言 網站語言",
+      },
+    ],
+  },
+  {
+    pane: "languages",
+    title: b.t("拼写检查"),
+    rows: [
+      {
+        id: "spell-check",
+        title: b.t("在网页中检查拼写"),
+        detail: b.t("由 Windows 和 WebView2 管理，取决于输入语言与网站设置。"),
+        kind: "status",
+        action: b.t("跟随系统"),
+        keywords: "spell check spelling 拼字 拼寫",
+      },
+    ],
+  },
+  {
+    pane: "languages",
     title: b.t("网页翻译"),
     rows: [
       {
@@ -524,7 +555,7 @@ const groups = computed<Group[]>(() => [
         detail: b.t("Rove 尚未接入网页翻译服务。"),
         kind: "status",
         action: b.t("暂未提供"),
-        keywords: "translation language 翻译 语言",
+        keywords: "translation translate 翻译 翻譯",
       },
     ],
   },
