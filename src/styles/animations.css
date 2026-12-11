@@ -81,6 +81,9 @@ html[data-reduce-motion="true"] :is(.bubble-enter-active, .bubble-leave-active) 
 }
 .navigation-reload-icons > svg {
   grid-area: 1 / 1;
+  /* Both glyphs turn around the SVG viewport, not their asymmetric ink. */
+  transform-box: view-box;
+  transform-origin: 50% 50%;
   transition: opacity var(--motion-quick) linear;
 }
 .navigation-reload-icons > .navigation-reload {
