@@ -57,6 +57,12 @@
 .space-form .space-icon-trigger > svg { width: 23px; height: 23px; }
 .space-form .icon-grid { grid-template-columns: repeat(auto-fit, minmax(26px, 1fr)); }
 .space-form .icon-grid button { width: 26px; height: 28px; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion="true"]) .space-form .icon-picker-fold {
+    transition: grid-template-rows var(--motion-standard) var(--ease-out),
+      margin-block-start var(--motion-standard) var(--ease-out), opacity var(--motion-standard) ease;
+  }
+}
 .space-form-profile {
   display: flex;
   align-items: center;
@@ -76,8 +82,10 @@
 .space-form-actions > button { height: 38px; border: 0; border-radius: 7px; font-size: 14px; }
 .space-form-actions .plain-button { background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .space-form-actions > p { margin: 0 0 4px; font-size: 12px; color: var(--quiet); }
-.space-form-theme {
+.space-form-theme-layer {
   --space-theme-top: max(48px, calc(var(--titlebar-block) + 12px));
+  --bubble-enter-y: 4px;
+  --bubble-exit-y: 4px;
   position: fixed;
   z-index: 100;
   top: var(--space-theme-top);
@@ -85,13 +93,19 @@
   width: min(300px, calc(100vw - var(--sidebar-width) - 20px));
   max-height: calc(100vh - var(--space-theme-top) - 16px);
 }
+.space-form-theme {
+  max-height: inherit;
+  transform-origin: top left;
+}
+.space-form-theme-layer.is-reopening.bubble-enter-from { opacity: 1; }
+.space-form-theme-layer.is-reopening.bubble-enter-from .space-form-theme { transform: none; }
 .space-form-theme > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .space-form-theme h2 { margin: 0; font-size: 14px; font-weight: 600; }
 .space-form-theme .look-presets { grid-template-columns: repeat(auto-fit, 24px); gap: 8px; }
 .space-form-open .page-area { background: var(--surface); }
 .space-form-open .page-area > * { visibility: hidden; }
 @media (max-width: 620px) {
-  .space-form-theme {
+  .space-form-theme-layer {
     left: 12px;
     width: min(300px, calc(100vw - 24px));
   }
