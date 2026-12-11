@@ -124,7 +124,7 @@ test("privacy settings expose selectable defaults and a confirmation for selecte
   await expect(allowedSites.getByRole("combobox")).toHaveValue("allow");
   await page.setViewportSize({ width: 360, height: 640 });
   await expect(page.locator(".settings-scroll")).toHaveJSProperty("scrollLeft", 0);
-  expect(await page.locator(".settings-scroll").evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await expect.poll(() => page.locator(".settings-scroll").evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
   await page.setViewportSize({ width: 1280, height: 820 });
   await rule.selectOption("default");
   await expect(rule).toHaveCount(0);
