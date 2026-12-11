@@ -303,7 +303,7 @@ export const useBrowser = defineStore("browser", () => {
       try { localStorage.setItem(SIDEBAR_DENSITY_STORAGE_KEY, value); } catch { /* Keep the preference in memory. */ }
     });
   }
-  const updatePhases = ["idle", "checking", "current", "ahead", "available", "downloading", "extracting", "installing", "error"] as const;
+  const updatePhases = ["idle", "checking", "current", "ahead", "downloading", "ready", "extracting", "installing", "error"] as const;
   type UpdatePhase = (typeof updatePhases)[number];
   type UpdateStatus = { phase: UpdatePhase; channel?: UpdateChannel; version?: string; message: string; offerId?: string; hasDriveDownload?: boolean };
   const idleUpdate: UpdateStatus = { phase: "idle", message: "" };
@@ -320,13 +320,19 @@ export const useBrowser = defineStore("browser", () => {
     }
     send({ type: "updateCheck" });
   }
+  let promptedUpdate: string | undefined;
+  function claimUpdatePrompt(offerId: string) {
+    if (!native || updateStatus.value.phase !== "ready" || updateStatus.value.offerId !== offerId || promptedUpdate === offerId) return false;
+    promptedUpdate = offerId;
+    return true;
+  }
   function installUpdate(offerId: string) {
-    if (native && updateStatus.value.phase === "available" && updateStatus.value.offerId === offerId)
+    if (native && updateStatus.value.phase === "ready" && updateStatus.value.offerId === offerId)
       send({ type: "updateInstall", offerId });
   }
   function openUpdateDrive(offerId: string) {
     const offer = updateStatus.value;
-    if (native && offer.channel === "canary" && offer.phase === "available" && offer.hasDriveDownload && offer.offerId === offerId)
+    if (native && offer.channel === "canary" && (offer.phase === "ready" || offer.phase === "error") && offer.hasDriveDownload && offer.offerId === offerId)
       send({ type: "updateOpenDrive", offerId });
   }
   watch(() => settings.value.updateChannel, (channel) => {
@@ -971,8 +977,8 @@ export const useBrowser = defineStore("browser", () => {
         channel: e.channel,
         version: e.version,
         message: e.message,
-        offerId: phase === "available" ? e.offerId ?? undefined : undefined,
-        hasDriveDownload: phase === "available" && e.channel === "canary" && e.hasDriveDownload === true,
+        offerId: phase === "ready" || phase === "error" ? e.offerId ?? undefined : undefined,
+        hasDriveDownload: (phase === "ready" || phase === "error") && e.channel === "canary" && e.hasDriveDownload === true,
       };
     }
     if (e.type === "state" && e.state) {
@@ -1043,7 +1049,7 @@ export const useBrowser = defineStore("browser", () => {
       asleep.value = Object.fromEntries(e.ids.map((id) => [id, true]));
     if (e.type === "downloads" && e.items) downloads.value = e.items;
     if (e.type === "toast" && e.message) {
-      notify(e.message, e.action, e.action === "undoBatch" ? 4000 : 2400);
+      notify(e.message, e.action, e.action === "updateReady" ? 8000 : e.action === "undoBatch" ? 4000 : 2400);
       if (e.action === "undoBatch") armUndoWindow();
     }
     if (e.type === "shortcut") {
@@ -1178,6 +1184,7 @@ export const useBrowser = defineStore("browser", () => {
     updating,
     checkUpdates,
     installUpdate,
+    claimUpdatePrompt,
     openUpdateDrive,
     shortcutLabel,
     shortcutTitle,

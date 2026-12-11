@@ -152,7 +152,7 @@ impl Report {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Offer {
     pub id: String,
     pub channel: Channel,
@@ -186,30 +186,63 @@ impl Offer {
         self.release.drive_url.as_deref()
     }
 
-    pub fn prepare(self, progress: impl Fn(Report)) -> Result<(PreparedUpdate, Report), Report> {
+    pub fn download(self, progress: impl Fn(Report)) -> Result<DownloadedUpdate, Report> {
         let Self { mut report, target, kind, release, .. } = self;
         report.phase = "downloading";
         report.message = "正在下载并校验更新包。".into();
         progress(report.clone());
         let result = (|| {
             let update = PreparedUpdate::new(target, kind)?;
-            let notify = &progress;
-            download(&release, &update.package(), &mut |received, total| {
+            let checksum = download(&release, &update.package(), &mut |received, total| {
                 let Some(message) = download_progress(received, total) else { return };
                 if message == report.message { return; }
                 report.message = message;
-                notify(report.clone());
+                progress(report.clone());
             })?;
+            Ok((update, checksum))
+        })();
+        match result {
+            Ok((update, checksum)) => {
+                report.phase = "ready";
+                report.message = "更新已下载并校验，确认后重启安装。".into();
+                Ok(DownloadedUpdate { update, checksum, kind, report })
+            }
+            Err(message) => {
+                report.phase = "error";
+                report.message = message;
+                Err(report)
+            }
+        }
+    }
+}
+
+/// Verified download held by the running browser. No installer files are staged
+/// and no helper is launched until the user confirms this particular offer.
+#[derive(Debug)]
+pub struct DownloadedUpdate {
+    update: PreparedUpdate,
+    checksum: String,
+    kind: PackageKind,
+    pub report: Report,
+}
+
+impl DownloadedUpdate {
+    pub fn prepare(self, progress: impl Fn(Report)) -> Result<(PreparedUpdate, Report), Report> {
+        let Self { update, checksum, kind, mut report } = self;
+        let result = (|| {
+            // The package may have been waiting for approval for a long time.
+            if !sha256_file(&update.package())?.eq_ignore_ascii_case(&checksum) {
+                return Err("更新包校验失败，已取消安装。".into());
+            }
             if kind == PackageKind::Portable {
                 report.phase = "extracting";
                 report.message = "正在解压更新包。".into();
                 progress(report.clone());
             }
-            update.stage()?;
-            Ok(update)
+            update.stage()
         })();
         match result {
-            Ok(update) => {
+            Ok(()) => {
                 report.phase = "installing";
                 report.message = "正在安装更新，Rove 即将重启。".into();
                 Ok((update, report))
@@ -441,7 +474,7 @@ fn download(
     release: &Release,
     path: &Path,
     progress: &mut dyn FnMut(u64, Option<u64>),
-) -> Result<(), String> {
+) -> Result<String, String> {
     let url = Url::parse(&release.asset_url).map_err(|_| "发布文件地址无效。")?;
     let expected = if let Some(expected) = &release.checksum {
         expected.clone()
@@ -455,7 +488,7 @@ fn download(
     if !sha256_file(path)?.eq_ignore_ascii_case(&expected) {
         return Err("更新包校验失败，已取消安装。".into());
     }
-    Ok(())
+    Ok(expected)
 }
 /// Percent when the server sent a length, otherwise the size saved so far.
 fn download_progress(received: u64, total: Option<u64>) -> Option<String> {
@@ -590,6 +623,27 @@ fn request_target(url: &Url) -> Result<String, String> {
 mod tests {
     use super::*;
     fn version(tag: &str) -> Version { parse_version(tag).unwrap().0 }
+    #[test]
+    fn a_download_changed_while_waiting_cannot_be_staged() {
+        let directory = std::env::temp_dir().join(format!("rove-update-test-{}", Uuid::new_v4()));
+        std::fs::create_dir(&directory).unwrap();
+        let target = directory.join("Rove.exe");
+        std::fs::write(&target, b"MZ original executable").unwrap();
+        let kind = PackageKind::Setup;
+        let update = PreparedUpdate::new(target, kind).unwrap();
+        let package = update.package();
+        std::fs::write(&package, b"MZ verified installer").unwrap();
+        let checksum = sha256_file(&package).unwrap();
+        let report = Report::new(Channel::Preview, "ready", "");
+        let downloaded = DownloadedUpdate { update, checksum, kind, report };
+        assert_eq!(std::fs::read_dir(package.parent().unwrap()).unwrap().count(), 1);
+        std::fs::write(&package, b"MZ changed installer").unwrap();
+
+        let result = downloaded.prepare(|_| panic!("should not stage a changed package"));
+        assert!(matches!(result, Err(Report { phase: "error", .. })));
+        assert!(!package.exists());
+        std::fs::remove_dir_all(directory).unwrap();
+    }
     #[test]
     fn versions_follow_semver_and_preview_does_not_downgrade_to_canary() {
         assert!(version("v0.1.3") > version("0.1.2"));

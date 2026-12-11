@@ -229,6 +229,7 @@ enum Event {
     PermissionsChanged,
     UpdateChecked(Result<crate::updates::Offer, crate::updates::Report>),
     UpdateProgress(crate::updates::Report),
+    UpdateDownloaded(Result<crate::updates::DownloadedUpdate, crate::updates::Report>),
     UpdatePrepared(Result<(crate::update_install::PreparedUpdate, crate::updates::Report), crate::updates::Report>),
 }
 struct Page {
@@ -451,6 +452,7 @@ struct App {
     codex_grant: Option<crate::codex_mcp::Grant>,
     updating: bool,
     update_offer: Option<crate::updates::Offer>,
+    downloaded_update: Option<crate::updates::DownloadedUpdate>,
     update_message: Option<String>,
     external_urls: Vec<String>,
     import_sources: Vec<crate::import::Source>,
@@ -668,6 +670,7 @@ pub fn run(update_message: Option<String>) -> Result<(), Box<dyn std::error::Err
         codex_grant: None,
         updating: false,
         update_offer: None,
+        downloaded_update: None,
         update_message,
         external_urls,
         import_sources: vec![],
@@ -977,7 +980,7 @@ impl App {
         true
     }
     fn publish_update(&self, report: crate::updates::Report) {
-        let offer = self.update_offer.as_ref().filter(|_| report.phase == "available");
+        let offer = self.update_offer.as_ref().filter(|_| matches!(report.phase, "ready" | "error"));
         self.emit(json!({"type":"updateStatus","phase":report.phase,"channel":report.channel,"version":report.version,"message":report.message,
             "offerId":offer.map(|offer| &offer.id), "hasDriveDownload":offer.is_some_and(|offer| offer.drive_url().is_some())}));
     }
@@ -4763,6 +4766,10 @@ impl App {
             }
             Command::UpdateCheck => {
                 if self.updating { return; }
+                if let Some(update) = &self.downloaded_update {
+                    self.publish_update(update.report.clone());
+                    return;
+                }
                 self.update_offer = None;
                 self.updating = true;
                 let channel = crate::updates::Channel::parse(&self.state.settings.update_channel);
@@ -4786,14 +4793,19 @@ impl App {
             Command::UpdateInstall { offer_id } => {
                 if self.updating { return; }
                 let channel = crate::updates::Channel::parse(&self.state.settings.update_channel);
-                // Consume the exact offer once, before any package is downloaded.
-                let Some(offer) = self.update_offer.take_if(|offer| offer.id == offer_id && offer.channel == channel) else {
+                // A confirmation applies only to the exact verified download.
+                if !self.update_offer.as_ref().is_some_and(|offer| offer.id == offer_id && offer.channel == channel) {
                     return;
-                };
+                }
+                let Some(update) = self.downloaded_update.take() else { return; };
                 self.updating = true;
+                let mut report = update.report.clone();
+                report.phase = "installing";
+                report.message = "正在准备安装更新。".into();
+                self.publish_update(report);
                 let proxy = self.proxy.clone();
                 std::thread::spawn(move || {
-                    let result = offer.prepare(|report| {
+                    let result = update.prepare(|report| {
                         let _ = proxy.send_event(Event::UpdateProgress(report));
                     });
                     let _ = proxy.send_event(Event::UpdatePrepared(result));
@@ -5008,6 +5020,9 @@ impl App {
                 }
                 if let Some(message) = self.update_message.take() {
                     self.toast(&message, None);
+                }
+                if let Some(update) = &self.downloaded_update {
+                    self.publish_update(update.report.clone());
                 }
                 self.open_external_urls(event_loop);
                 if let Err(e) = self.update_window_frame() {
@@ -5653,6 +5668,7 @@ impl App {
                     }
                     if self.update_offer.as_ref().is_some_and(|offer| offer.channel.as_str() != self.state.settings.update_channel) {
                         self.update_offer = None;
+                        self.downloaded_update = None;
                     }
                     let mut errors = vec![];
                     let language = &self.state.settings.language;
@@ -6031,19 +6047,37 @@ impl ApplicationHandler<Event> for App {
                 self.report_data_clear(kind, ok);
                 self.clear_next_browsing_data();
             }
-            Event::UpdateChecked(result) => {
-                self.updating = false;
-                let report = match result {
-                    Ok(offer) => {
-                        let report = offer.report.clone();
-                        self.update_offer = Some(offer);
-                        report
-                    }
-                    Err(report) => report,
-                };
-                self.publish_update(report);
-            }
+            Event::UpdateChecked(result) => match result {
+                Ok(offer) => {
+                    self.update_offer = Some(offer.clone());
+                    let proxy = self.proxy.clone();
+                    std::thread::spawn(move || {
+                        let result = offer.download(|report| {
+                            let _ = proxy.send_event(Event::UpdateProgress(report));
+                        });
+                        let _ = proxy.send_event(Event::UpdateDownloaded(result));
+                    });
+                }
+                Err(report) => {
+                    self.updating = false;
+                    self.publish_update(report);
+                }
+            },
             Event::UpdateProgress(report) => self.publish_update(report),
+            Event::UpdateDownloaded(result) => {
+                self.updating = false;
+                match result {
+                    Ok(update) => {
+                        let report = update.report.clone();
+                        self.downloaded_update = Some(update);
+                        self.publish_update(report);
+                        if !self.state.active().is_some_and(|tab| tab.url == "rove://settings/about") {
+                            self.toast("更新已下载并校验，确认后重启安装。", Some("updateReady"));
+                        }
+                    }
+                    Err(report) => self.publish_update(report),
+                }
+            }
             Event::UpdatePrepared(result) => {
                 let report = match result {
                     Ok((update, mut report)) => {

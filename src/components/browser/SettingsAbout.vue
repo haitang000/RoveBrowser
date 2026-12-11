@@ -12,7 +12,7 @@ const version = __APP_VERSION__;
 const statusIcon = computed(() => {
   if (b.updating) return "spinner";
   switch (b.updateStatus.phase) {
-    case "available": return "download";
+    case "ready": return "check";
     case "current": return "check";
     case "error": return "warning";
     default: return "reload";
@@ -45,17 +45,17 @@ function changeChannel(event: Event) {
           <strong>{{ b.t('软件更新') }}</strong>
           <p role="status">{{ b.message(b.updateStatus.message || '检查所选通道是否有新版本。') }}</p>
         </div>
-        <div v-if="b.updateStatus.phase === 'available' && b.updateStatus.offerId" class="about-update-actions">
-          <button class="primary-button" @click="emit('confirmUpdate', b.updateStatus.offerId)">
-            {{ b.t(b.updateStatus.channel === 'canary' ? '通过 GitHub 更新…' : '更新并重启…') }}
+        <div class="about-update-actions">
+          <button v-if="b.updateStatus.phase === 'ready' && b.updateStatus.offerId" class="primary-button" @click="emit('confirmUpdate', b.updateStatus.offerId)">
+            {{ b.t('更新并重启…') }}
           </button>
-          <button v-if="b.updateStatus.hasDriveDownload" class="setting-button" @click="b.openUpdateDrive(b.updateStatus.offerId)">
+          <button v-else class="setting-button" :disabled="b.updating" @click="b.checkUpdates()">
+            {{ b.t('检查更新') }}
+          </button>
+          <button v-if="b.updateStatus.hasDriveDownload && b.updateStatus.offerId" class="setting-button" @click="b.openUpdateDrive(b.updateStatus.offerId)">
             {{ b.t('从 Google Drive 下载 ↗') }}
           </button>
         </div>
-        <button v-else class="setting-button" :disabled="b.updating" @click="b.checkUpdates()">
-          {{ b.t('检查更新') }}
-        </button>
       </div>
 
       <div class="setting-row about-channel">
