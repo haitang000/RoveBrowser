@@ -13,7 +13,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { checkSplitResize } from './native-split-checks.mjs';
 
 const profile = await mkdtemp(join(tmpdir(), 'rove-split-'));
-createLegacyNativeProfile(profile);
+createLegacyNativeProfile(profile, { devtoolsMcp: false, shortcuts: {
+  swapSplit: { key: 89, ctrl: true, shift: true, alt: false },
+} });
 const port = Number(process.env.ERA_SMOKE_PORT || 19876);
 const output = resolve(process.env.ERA_SMOKE_OUTPUT || 'test-results/native-split');
 await mkdir(output, { recursive: true });
@@ -174,7 +176,15 @@ try {
   const expected = draggedRatio + (key === 'ArrowRight' ? 0.05 : -0.05);
   await ui.locator('.split-divider').press(key);
   await waitFor(() => Math.abs(savedRatio(leftId, rightId) - expected) < 0.001, 'keyboard ratio written to SQLite');
-  await send({ type: 'swapSplit', id: leftId, other: rightId });
+  if (process.env.ERA_SMOKE_IPC_SPLIT === '1' && process.env.ERA_SMOKE_REAL_SWAP_KEY !== '1') {
+    await send({ type: 'swapSplit', id: leftId, other: rightId });
+  } else {
+    // CDP keys do not pass through WebView2's AcceleratorKeyPressed handler.
+    await input('powershell.exe', [
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', resolve('scripts/real-keys.ps1'),
+      '-ProcessId', String(child.pid), '-Action', 'ctrl-shift-y', '-xFrac', '0.75',
+    ], { windowsHide: true, timeout: 15000 });
+  }
   await waitFor(async () => (await ui.getByRole('tab', { selected: true }).getAttribute('data-tab-id')) === rightId, 'split swapped');
   await waitFor(() => savedState().activeTab === rightId, 'swapped order written to SQLite');
   await stop();

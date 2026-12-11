@@ -106,6 +106,12 @@ export function browserKey(b: ReturnType<typeof useBrowser>, e: KeyboardEvent) {
   else if (action === "readAloud") {
     if (!e.repeat) b.toggleReadAloud();
   }
+  else if (action === "swapSplit") {
+    if (!e.repeat && !b.peek && !b.overlay && !b.tabSwitcher && b.active && b.splitPartner) {
+      b.splitControls = undefined;
+      b.send({ type: "swapSplit", id: b.active.id, other: b.splitPartner.id });
+    }
+  }
   else if (action === "copyScreenshot") {
     if (!e.repeat && !b.commandOpen && !b.deskOpen && !b.settingsOpen && !b.spaceFormOpen) b.screenshot(true);
   }

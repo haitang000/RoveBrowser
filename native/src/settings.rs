@@ -23,6 +23,7 @@ pub struct Shortcut {
     pub shift: bool,
 }
 pub const COPY_SCREENSHOT_SHORTCUT: &str = "copyScreenshot";
+pub const SWAP_SPLIT_SHORTCUT: &str = "swapSplit";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -72,7 +73,7 @@ fn shortcut_defaults() -> impl Iterator<Item = (&'static str, Option<Shortcut>)>
             }),
         )
     })
-    .chain([(COPY_SCREENSHOT_SHORTCUT, None)])
+    .chain([(COPY_SCREENSHOT_SHORTCUT, None), (SWAP_SPLIT_SHORTCUT, None)])
 }
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -333,7 +334,7 @@ impl Settings {
                 ]
                 .contains(&key);
             // Downloads, zoom and Reader reload are handled before user bindings.
-            let screenshot_reserved = id == COPY_SCREENSHOT_SHORTCUT && matches!(
+            let built_in_reserved = matches!(id, COPY_SCREENSHOT_SHORTCUT | SWAP_SPLIT_SHORTCUT) && matches!(
                 (value.ctrl, value.alt, value.shift, key),
                 (true, false, _, 74 | 187 | 189) | (true, false, false, 48) | (false, false, false, 116)
             );
@@ -341,7 +342,7 @@ impl Settings {
                 || (!value.ctrl && !value.alt && !(112..=123).contains(&key))
                 || (value.ctrl && !value.alt && (49..=57).contains(&key))
                 || (value.alt && key == 115)
-                || screenshot_reserved
+                || built_in_reserved
                 || used.contains(&value)
             {
                 return Err("快捷键重复或被系统／工作区保留".into());
@@ -604,6 +605,27 @@ mod tests {
         restored.validate().unwrap();
         assert!(restored.action(&binding).is_none());
     }
+    #[test]
+    fn split_swap_shortcut_is_unbound_by_default_and_checks_conflicts() {
+        let mut settings: Settings = serde_json::from_str("{}").unwrap();
+        let binding = Shortcut { key: 89, ctrl: true, alt: false, shift: true };
+        assert!(settings.action(&binding).is_none());
+        settings.shortcuts.insert(SWAP_SPLIT_SHORTCUT.into(), Some(binding.clone()));
+        settings.validate().unwrap();
+        let mut restored: Settings = serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
+        restored.repair();
+        assert_eq!(restored.action(&binding).as_deref(), Some(SWAP_SPLIT_SHORTCUT));
+
+        for key in [74, 187, 189, 48, 76] {
+            restored.shortcuts.insert(SWAP_SPLIT_SHORTCUT.into(), Some(Shortcut { key, ctrl: true, alt: false, shift: false }));
+            assert!(restored.validate().is_err(), "conflicting key {key}");
+        }
+
+        restored.shortcuts.insert(SWAP_SPLIT_SHORTCUT.into(), None);
+        restored.validate().unwrap();
+        assert!(restored.action(&binding).is_none());
+    }
+
     #[test]
     fn update_channel_defaults_to_preview_and_drops_unknown_values() {
         let settings: Settings = serde_json::from_str("{}").unwrap();

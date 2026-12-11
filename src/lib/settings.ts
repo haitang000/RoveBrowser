@@ -111,6 +111,7 @@ export const SHORTCUTS = [
   { id: "reader", title: "阅读模式", group: "浏览", value: combo(82, true, false, true) },
   { id: "readAloud", title: "文本朗读", group: "浏览", value: combo(85, true, true) },
   { id: "copyScreenshot", title: "复制网页截图", group: "浏览", value: null },
+  { id: "swapSplit", title: "对调左右分屏", group: "标签页", value: null },
   { id: "new", title: "新建标签页", group: "标签页", value: combo(84) },
   { id: "close", title: "关闭标签页", group: "标签页", value: combo(87) },
   {
@@ -468,7 +469,7 @@ export function validateShortcuts(settings: Settings) {
     const value = shortcutFor(item.id, settings);
     if (!value) continue;
     // Downloads, zoom and Reader reload are handled before user bindings.
-    const screenshotReserved = item.id === "copyScreenshot" && !value.alt && (
+    const builtInReserved = (item.id === "copyScreenshot" || item.id === "swapSplit") && !value.alt && (
       value.ctrl ? [74, 187, 189].includes(value.key) || (!value.shift && value.key === 48)
         : !value.shift && value.key === 116
     );
@@ -476,7 +477,7 @@ export function validateShortcuts(settings: Settings) {
       !shortcutFromValue(value) ||
       (value.ctrl && !value.alt && value.key >= 49 && value.key <= 57) ||
       (value.alt && value.key === 115) ||
-      screenshotReserved ||
+      builtInReserved ||
       used.some((other) => sameShortcut(value, other))
     )
       throw Error("快捷键重复或被系统／工作区保留");

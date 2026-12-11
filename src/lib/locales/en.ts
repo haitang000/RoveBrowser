@@ -508,6 +508,7 @@ export const english: Readonly<Record<string, string>> = {
   "拖到这里，打开左右分屏": "Drop here to split the view",
   "分屏操作": "Split view actions",
   "对调": "Swap panes",
+  "对调左右分屏": "Swap left and right split panes",
   "退出全屏": "Exit full screen",
   "全屏": "Full screen",
   "调整侧栏宽度": "Resize sidebar",

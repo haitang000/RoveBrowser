@@ -3975,6 +3975,16 @@ impl App {
             }
             return;
         }
+        if key == crate::settings::SWAP_SPLIT_SHORTCUT {
+            if !self.overlay && self.peek.is_none() && self.tab_switcher.is_none() && self.fullscreen_page.is_none() {
+                if let Some((id, other)) = self.state.active().and_then(|tab| {
+                    tab.split_with.as_ref().map(|other| (tab.id.clone(), other.clone()))
+                }) {
+                    self.command(Command::SwapSplit { id, other }, None);
+                }
+            }
+            return;
+        }
         if key == "readAloud" {
             self.toggle_read_aloud(None);
             return;
@@ -7542,7 +7552,7 @@ fn register_accelerators(
                         let _ = p.send_event(Event::Command(Command::TabSwitcher { input }));
                         return Ok(());
                     }
-                    if matches!(action.as_str(), "historyOpen" | "printPage" | "savePageAs" | "readAloud" | crate::settings::COPY_SCREENSHOT_SHORTCUT) {
+                    if matches!(action.as_str(), "historyOpen" | "printPage" | "savePageAs" | "readAloud" | crate::settings::COPY_SCREENSHOT_SHORTCUT | crate::settings::SWAP_SPLIT_SHORTCUT) {
                         let mut status = Default::default();
                         args.PhysicalKeyStatus(&mut status)?;
                         if status.WasKeyDown.as_bool() { return Ok(()); }
