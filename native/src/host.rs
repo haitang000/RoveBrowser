@@ -563,6 +563,7 @@ struct App {
     /// Reuse the first WebView2 environment for every controller in the
     /// browsing profile. WebContext only stores its data path on Windows.
     web_environment: Option<ICoreWebView2Environment>,
+    website_language_failed: bool,
     // These settings are fixed when the WebView2 environments start.
     devtools_mcp_enabled: bool,
     font_fingerprint_protection: bool,
@@ -781,6 +782,7 @@ pub fn run(update_message: Option<String>) -> Result<(), Box<dyn std::error::Err
         window: None,
         context: WebContext::new(Some(browsing_data)),
         web_environment: None,
+        website_language_failed: false,
         devtools_mcp_enabled: state.settings.devtools_mcp || devtools_mcp_from_env,
         font_fingerprint_protection: state.settings.font_fingerprint_protection,
         devtools_mcp_from_env,
@@ -1016,7 +1018,8 @@ impl App {
     }
     fn publish_update(&self, report: crate::updates::Report) {
         let offer = self.update_offer.as_ref().filter(|_| matches!(report.phase, "ready" | "error"));
-        self.emit(json!({"type":"updateStatus","phase":report.phase,"channel":report.channel,"version":report.version,"message":report.message,
+        self.emit(json!({"type":"updateStatus","phase":report.phase,"channel":report.channel,
+            "source":self.state.settings.update_source().as_str(),"version":report.version,"message":report.message,
             "offerId":offer.map(|offer| &offer.id), "hasDriveDownload":offer.is_some_and(|offer| offer.drive_url().is_some())}));
     }
     /// One-time: replace icons an older build enlarged to 64 pixels. Each saved
@@ -4744,6 +4747,8 @@ impl App {
         if let Command::UpdateSettings { settings } = &mut c {
             if self.updating {
                 settings.update_channel.clone_from(&self.state.settings.update_channel);
+                settings.preview_update_source = self.state.settings.preview_update_source;
+                settings.canary_update_source = self.state.settings.canary_update_source;
             }
         }
         // A find session lives on one page. Switching, closing, splitting or
@@ -4861,17 +4866,20 @@ impl App {
                 self.update_offer = None;
                 self.updating = true;
                 let channel = crate::updates::Channel::parse(&self.state.settings.update_channel);
+                let source = self.state.settings.update_source();
                 self.publish_update(crate::updates::Report::new(channel, "checking", "正在检查更新…"));
                 let proxy = self.proxy.clone();
                 std::thread::spawn(move || {
-                    let _ = proxy.send_event(Event::UpdateChecked(crate::updates::check(channel)));
+                    let _ = proxy.send_event(Event::UpdateChecked(crate::updates::check(channel, source)));
                 });
                 return;
             }
             Command::UpdateOpenDrive { offer_id } => {
-                if self.updating || self.state.settings.update_channel != "canary" { return; }
+                if self.updating { return; }
+                let channel = crate::updates::Channel::parse(&self.state.settings.update_channel);
+                let source = self.state.settings.update_source();
                 let Some(url) = self.update_offer.as_ref()
-                    .filter(|offer| offer.id == offer_id && offer.channel == crate::updates::Channel::Canary)
+                    .filter(|offer| offer.id == offer_id && offer.channel == channel && offer.source == source)
                     .and_then(|offer| offer.drive_url()) else { return; };
                 let url = HSTRING::from(url);
                 let result = unsafe { ShellExecuteW(None, windows::core::w!("open"), &url, None, None, SW_SHOWNORMAL) };
@@ -4882,7 +4890,7 @@ impl App {
                 if self.updating { return; }
                 let channel = crate::updates::Channel::parse(&self.state.settings.update_channel);
                 // A confirmation applies only to the exact verified download.
-                if !self.update_offer.as_ref().is_some_and(|offer| offer.id == offer_id && offer.channel == channel) {
+                if !self.update_offer.as_ref().is_some_and(|offer| offer.id == offer_id && offer.channel == channel && offer.source == self.state.settings.update_source()) {
                     return;
                 }
                 let Some(update) = self.downloaded_update.take() else { return; };
@@ -5105,6 +5113,9 @@ impl App {
                 }
                 if self.web_preference_failures.secure_dns {
                     self.error("安全 DNS 设置未能应用，请重启 Rove 后重试。");
+                }
+                if self.website_language_failed {
+                    self.error("无法应用网站语言，已使用系统语言。");
                 }
                 if let Some(message) = self.update_message.take() {
                     self.toast(&message, None);
@@ -5735,7 +5746,10 @@ impl App {
                     if self.state.settings.read_aloud_enabled != previous_read_aloud {
                         self.announce_read_aloud_setting();
                     }
-                    if self.update_offer.as_ref().is_some_and(|offer| offer.channel.as_str() != self.state.settings.update_channel) {
+                    if self.update_offer.as_ref().is_some_and(|offer| {
+                        offer.channel.as_str() != self.state.settings.update_channel
+                            || offer.source != self.state.settings.update_source()
+                    }) {
                         self.update_offer = None;
                         self.downloaded_update = None;
                     }
@@ -5843,6 +5857,18 @@ impl ApplicationHandler<Event> for App {
                     }
                 }).build_as_child(&window)?;
             self.track_webview_focus(&ui)?;
+            if let Some(data) = self.context.data_directory().filter(|_| !self.state.settings.website_language.is_empty()) {
+                match web_settings::browsing_environment(
+                    data, browser_args(false, self.devtools_mcp_enabled),
+                    self.font_fingerprint_protection, &self.state.settings.website_language,
+                ) {
+                    Ok(environment) => self.web_environment = Some(environment),
+                    Err(error) => {
+                        self.website_language_failed = true;
+                        eprintln!("Rove website language: {error}");
+                    }
+                }
+            }
             // Both trusted UI surfaces share a data directory and options.
             let ui_environment = ui.environment();
             let proxy = self.proxy.clone();

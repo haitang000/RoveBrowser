@@ -42,10 +42,10 @@ export const SETTINGS_PANES = [
     keywords: "codex website access whitelist blacklist allowlist blocklist 网站访问",
   },
   {
-    id: "translation",
-    title: "翻译",
+    id: "languages",
+    title: "语言",
     icon: "translate",
-    keywords: "translation 语言",
+    keywords: "languages locale translation spell check 語言 翻譯 拼字檢查",
   },
   {
     id: "accessibility",
@@ -177,6 +177,7 @@ export type BrowsingDataKind = (typeof BROWSING_DATA_OPTIONS)[number][0];
 
 export interface Settings {
   language: InterfaceLanguage;
+  websiteLanguage: WebsiteLanguage;
   searchEngine: string;
   customSearchTemplate: string;
   searchSuggestions: boolean;
@@ -206,10 +207,13 @@ export interface Settings {
   workspaceNumberHints: boolean;
   /** Preview follows versioned GitHub releases. Canary follows packaged pushes. */
   updateChannel: "preview" | "canary";
+  previewUpdateSource: UpdateSource;
+  canaryUpdateSource: UpdateSource;
   shortcuts: Record<string, Shortcut | null>;
 }
 export const defaultSettings = (): Settings => ({
   language: DEFAULT_INTERFACE_LANGUAGE,
+  websiteLanguage: "",
   searchEngine: "google",
   customSearchTemplate: "",
   searchSuggestions: true,
@@ -237,17 +241,38 @@ export const defaultSettings = (): Settings => ({
   organizeDownloads: false,
   workspaceNumberHints: false,
   updateChannel: "preview",
+  previewUpdateSource: "github",
+  canaryUpdateSource: "github",
   shortcuts: {},
 });
+export const WEBSITE_LANGUAGES = [
+  ["", "跟随系统"], ["zh-CN", "简体中文"], ["zh-TW", "繁體中文"],
+  ["en-US", "English (US)"], ["en-GB", "English (UK)"], ["ja-JP", "日本語"],
+  ["ko-KR", "한국어"], ["fr-FR", "Français"], ["de-DE", "Deutsch"], ["es-ES", "Español"],
+] as const;
+export type WebsiteLanguage = (typeof WEBSITE_LANGUAGES)[number][0];
+
 export const UPDATE_CHANNELS = [
   ["preview", "Preview"],
   ["canary", "Canary"],
 ] as const;
 export type UpdateChannel = Settings["updateChannel"];
+export const UPDATE_SOURCES = [
+  ["github", "GitHub"],
+  ["googleDrive", "Google Drive"],
+  ["gitlab", "GitLab"],
+] as const;
+export type UpdateSource = (typeof UPDATE_SOURCES)[number][0];
+export function isUpdateSource(source: unknown): source is UpdateSource {
+  return UPDATE_SOURCES.some(([id]) => id === source);
+}
+export function updateSourceFor(settings: Settings): UpdateSource {
+  return settings.updateChannel === "canary" ? settings.canaryUpdateSource : settings.previewUpdateSource;
+}
 export function updateChannelDetail(channel: UpdateChannel): string {
   return channel === "canary"
-    ? "Canary 跟随 GitHub main 的 push 构建。可通过 GitHub 更新，或前往 Google Drive 手动下载。"
-    : "Preview 跟随 GitHub 上带版本号的正式发布和预发布。";
+    ? "Canary 跟随 main 分支的最新构建。"
+    : "Preview 跟随带版本号的正式发布和预发布。";
 }
 export function settingsFor(value?: Partial<Settings>): Settings {
   const settings = { ...defaultSettings(), ...value };
@@ -261,6 +286,7 @@ export function settingsFor(value?: Partial<Settings>): Settings {
     if (settings.permissionDefaults[kind] !== "block") settings.permissionDefaults[kind] = "ask";
   }
   settings.language = interfaceLanguage(settings.language);
+  if (!WEBSITE_LANGUAGES.some(([id]) => id === settings.websiteLanguage)) settings.websiteLanguage = "";
   settings.sidebarDensity = sidebarDensityFor(settings.sidebarDensity);
   settings.secureDns = settings.secureDns !== false;
   if (!PAGE_ZOOM_STEPS.includes(settings.defaultPageZoom)) settings.defaultPageZoom = 1;
@@ -268,6 +294,8 @@ export function settingsFor(value?: Partial<Settings>): Settings {
   settings.workspaceNumberHints = settings.workspaceNumberHints === true;
   if (!READ_ALOUD_RATES.some(([rate]) => rate === settings.readAloudRate)) settings.readAloudRate = 0;
   settings.updateChannel = settings.updateChannel === "canary" ? "canary" : "preview";
+  if (!isUpdateSource(settings.previewUpdateSource)) settings.previewUpdateSource = "github";
+  if (!isUpdateSource(settings.canaryUpdateSource)) settings.canaryUpdateSource = "github";
   return settings;
 }
 export function isSettingsUrl(value = ""): boolean {
@@ -294,6 +322,7 @@ export function settingsPane(value: string): SettingsPane {
   const path = isSettingsUrl(value)
     ? new URL(value).pathname.split("/").filter(Boolean)[0]
     : "";
+  if (path === "translation") return "languages"; // Old bookmarks and restored sessions.
   return SETTINGS_PANES.find((pane) => pane.id === path)?.id || "general";
 }
 export type PermissionSettingsPath = `privacy/permissions/${PermissionKind}`;

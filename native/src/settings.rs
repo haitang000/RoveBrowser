@@ -24,6 +24,15 @@ pub struct Shortcut {
 }
 pub const COPY_SCREENSHOT_SHORTCUT: &str = "copyScreenshot";
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateSource {
+    #[default]
+    Github,
+    GoogleDrive,
+    Gitlab,
+}
+
 fn default_update_channel() -> &'static str {
     #[cfg(windows)]
     if crate::updates::running_commit().is_some() {
@@ -86,6 +95,7 @@ pub enum NewTabPosition {
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
     pub language: String,
+    pub website_language: String,
     pub search_engine: String,
     pub custom_search_template: String,
     pub search_suggestions: bool,
@@ -116,12 +126,15 @@ pub struct Settings {
     pub workspace_number_hints: bool,
     /// Preview follows versioned GitHub releases. Canary follows packaged pushes.
     pub update_channel: String,
+    pub preview_update_source: UpdateSource,
+    pub canary_update_source: UpdateSource,
     pub shortcuts: HashMap<String, Option<Shortcut>>,
 }
 impl Default for Settings {
     fn default() -> Self {
         Self {
             language: "zh-CN".into(),
+            website_language: String::new(),
             search_engine: "google".into(),
             custom_search_template: String::new(),
             search_suggestions: true,
@@ -149,6 +162,8 @@ impl Default for Settings {
             organize_downloads: false,
             workspace_number_hints: false,
             update_channel: default_update_channel().into(),
+            preview_update_source: UpdateSource::default(),
+            canary_update_source: UpdateSource::default(),
             shortcuts: HashMap::new(),
         }
     }
@@ -172,6 +187,7 @@ pub fn normalize_settings_url(value: &str) -> Option<String> {
 }
 pub fn settings_url(pane: Option<&str>) -> String {
     match pane {
+        Some("translation") => "rove://settings/languages".into(),
         Some(p @ (
             "privacy/permissions/location"
             | "privacy/permissions/camera"
@@ -180,7 +196,7 @@ pub fn settings_url(pane: Option<&str>) -> String {
             | "privacy/permissions/screen"
         )) => format!("rove://settings/{p}"),
         Some(
-            p @ ("appearance" | "spaces" | "passwords" | "privacy" | "ai-agent" | "translation" | "accessibility" | "extensions" | "experimental" | "shortcuts" | "about"),
+            p @ ("appearance" | "spaces" | "passwords" | "privacy" | "ai-agent" | "languages" | "accessibility" | "extensions" | "experimental" | "shortcuts" | "about"),
         ) => format!("rove://settings/{p}"),
         _ => "rove://settings".into(),
     }
@@ -208,6 +224,10 @@ fn encode(value: &str) -> String {
         .collect()
 }
 impl Settings {
+    pub fn update_source(&self) -> UpdateSource {
+        if self.update_channel == "canary" { self.canary_update_source } else { self.preview_update_source }
+    }
+
     pub fn repair(&mut self) {
         self.normalize_choices();
         if !self.download_folder.is_empty() && !std::path::Path::new(&self.download_folder).is_dir()
@@ -234,6 +254,11 @@ impl Settings {
     fn normalize_choices(&mut self) {
         if !matches!(self.language.as_str(), "zh-CN" | "zh-TW" | "en") {
             self.language = "zh-CN".into();
+        }
+        if !matches!(self.website_language.as_str(),
+            "" | "zh-CN" | "zh-TW" | "en-US" | "en-GB" | "ja-JP" | "ko-KR" | "fr-FR" | "de-DE" | "es-ES"
+        ) {
+            self.website_language.clear();
         }
         if !matches!(self.sidebar_density.as_str(), "compact" | "standard" | "comfortable") {
             self.sidebar_density = "standard".into();
@@ -380,15 +405,21 @@ mod tests {
         let mut state = State::default();
         let mut settings: Settings = serde_json::from_str(r#"{"searchEngine":"bing"}"#).unwrap();
         assert_eq!(settings.language, "zh-CN");
+        assert!(settings.website_language.is_empty());
+        settings.website_language = "ja-JP".into();
+        assert_eq!(settings_url(Some("translation")), settings_url(Some("languages")));
         settings.language = "en".into();
         state.apply(&Command::UpdateSettings { settings }).unwrap();
 
         let mut restored: State = serde_json::from_value(serde_json::to_value(&state).unwrap()).unwrap();
         restored.repair();
         assert_eq!(restored.settings.language, "en");
+        assert_eq!(restored.settings.website_language, "ja-JP");
+        restored.settings.website_language = "--invalid-flag".into();
         restored.settings.language = "zh-TW".into();
         restored.repair();
         assert_eq!(restored.settings.language, "zh-TW");
+        assert!(restored.settings.website_language.is_empty());
 
         restored.settings.language = "invalid".into();
         restored.repair();

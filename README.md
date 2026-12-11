@@ -39,7 +39,7 @@ Linux 便携包以 Debian 12（glibc 2.36）为构建基线，运行需要 GTK 3
 
 在「设置 → 关于 Rove」选择通道并点击「检查更新」。Preview 跟随 GitHub 上带版本号的正式发布和预发布。Canary 跟随 GitHub `main` 分支 push 后成功打包的构建。发布流程会更新 `update-feed` 分支的静态清单，应用直接读取该文件。
 
-检查到 GitHub 有新版时，Rove 会自动下载并校验更新包；确认后才保存当前会话、安装和重启。Canary 还可通过「从 Google Drive 下载」打开对应安装包或便携 ZIP 的外链，由用户在浏览器中手动下载和安装。
+检查到 GitHub 有新版时，Rove 会自动下载并校验更新包；确认后才保存当前会话、安装和重启。在「关于 Rove」可分别为 Preview 和 Canary 选择 GitHub、Google Drive 或 GitLab 作为更新包的下载来源。版本仍通过官方更新清单检查；镜像没同步时不会改下其他来源。GitLab Canary 只接受同一提交且标记正确的构建。Google Drive 镜像发布后也可以打开外链手动下载。
 
 在「设置 → 通用 → 设为默认浏览器」或首次引导最后一步打开 Windows 默认应用设置，再由用户选择 Rove。便携版移动位置后，可再次点击该按钮更新注册路径。当前仅注册 HTTP/HTTPS 链接，不关联本地 HTML 或 PDF；详情见 [默认浏览器支持](docs/DEFAULT_BROWSER.md)。
 

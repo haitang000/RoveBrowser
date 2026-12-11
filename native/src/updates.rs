@@ -3,6 +3,7 @@
 //! pushes. Canary compares commits even when the package version is unchanged.
 
 use crate::https;
+use crate::settings::UpdateSource as Source;
 use crate::update_install::{PackageKind, PreparedUpdate};
 use serde_json::Value;
 use std::cmp::Ordering;
@@ -25,6 +26,8 @@ pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const COMMIT: Option<&str> = option_env!("ROVE_CANARY_COMMIT");
 const CANARY_RUN: Option<&str> = option_env!("ROVE_CANARY_RUN");
 const UPDATE_FEED: &str = "https://raw.githubusercontent.com/haitang000/RoveBrowser/refs/heads/update-feed/updates.json";
+const GITLAB_PROJECT: &str = "https://hub.haitang000.cn/api/v4/projects/2";
+const GITLAB_HOST: &str = "hub.haitang000.cn";
 const JSON_LIMIT: u64 = 1024 * 1024;
 const SUM_LIMIT: u64 = 64 * 1024;
 const PACKAGE_LIMIT: u64 = 256 * 1024 * 1024;
@@ -45,6 +48,12 @@ impl Channel {
     }
     pub fn label(self) -> &'static str {
         match self { Self::Preview => "Preview", Self::Canary => "Canary" }
+    }
+}
+
+impl Source {
+    pub fn as_str(self) -> &'static str {
+        match self { Self::Github => "github", Self::GoogleDrive => "googleDrive", Self::Gitlab => "gitlab" }
     }
 }
 
@@ -113,6 +122,7 @@ fn parse_version(tag: &str) -> Option<(Version, String)> {
 struct Release {
     version: Version,
     version_text: String,
+    tag: String,
     notes: String,
     asset_name: String,
     asset_url: String,
@@ -156,13 +166,14 @@ impl Report {
 pub struct Offer {
     pub id: String,
     pub channel: Channel,
+    pub source: Source,
     pub report: Report,
     target: PathBuf,
     kind: PackageKind,
     release: Release,
 }
 
-pub fn check(channel: Channel) -> Result<Offer, Report> {
+pub fn check(channel: Channel, source: Source) -> Result<Offer, Report> {
     let target = std::env::current_exe()
         .map_err(|_| Report::new(channel, "error", "无法定位当前的 Rove 程序。"))?;
     let kind = PackageKind::for_executable(&target);
@@ -172,6 +183,7 @@ pub fn check(channel: Channel) -> Result<Offer, Report> {
         Ok(Outcome::Available(release)) => Ok(Offer {
             id: Uuid::new_v4().to_string(),
             channel,
+            source,
             report,
             target,
             kind,
@@ -187,13 +199,17 @@ impl Offer {
     }
 
     pub fn download(self, progress: impl Fn(Report)) -> Result<DownloadedUpdate, Report> {
-        let Self { mut report, target, kind, release, .. } = self;
+        let Self { mut report, target, kind, release, channel, source, .. } = self;
         report.phase = "downloading";
         report.message = "正在下载并校验更新包。".into();
         progress(report.clone());
         let result = (|| {
             let update = PreparedUpdate::new(target, kind)?;
-            let checksum = download(&release, &update.package(), &mut |received, total| {
+            let release = match source {
+                Source::Gitlab => gitlab_package(release, channel, kind)?,
+                _ => release,
+            };
+            let checksum = download(&release, source, &update.package(), &mut |received, total| {
                 let Some(message) = download_progress(received, total) else { return };
                 if message == report.message { return; }
                 report.message = message;
@@ -385,7 +401,7 @@ fn parse_canary(item: &Value, kind: PackageKind) -> Result<Release, String> {
     let drive_key = match kind { PackageKind::Setup => "setupDrive", PackageKind::Portable => "portableDrive" };
     let drive_url = build[drive_key].as_str().and_then(drive_file_url);
     Ok(Release {
-        version, version_text, notes: String::new(), asset_name, asset_url,
+        version, version_text, tag: "canary".into(), notes: String::new(), asset_name, asset_url,
         checksum_url: None, checksum: Some(checksum), canary: Some(CanaryBuild { commit: commit.to_owned(), run }), drive_url,
     })
 }
@@ -423,10 +439,11 @@ fn release_from_github(item: &Value, kind: PackageKind) -> Result<Release, Strin
         if package_version(name, kind) != Some(version_text.as_str()) { continue; }
         let url = github_asset_url(raw, tag, name)?;
         let digest = github_asset_digest(asset);
-        package = Some((name.to_owned(), url, digest));
+        let drive_url = asset["drive_url"].as_str().and_then(drive_file_url);
+        package = Some((name.to_owned(), url, digest, drive_url));
     }
-    let Some((asset_name, asset_url, checksum)) = package else { return Err("这个版本没有适用于当前 Rove 的更新包。".into()); };
-    Ok(Release { version, version_text, notes, asset_name, asset_url, checksum_url, checksum, canary: None, drive_url: None })
+    let Some((asset_name, asset_url, checksum, drive_url)) = package else { return Err("这个版本没有适用于当前 Rove 的更新包。".into()); };
+    Ok(Release { version, version_text, tag: tag.into(), notes, asset_name, asset_url, checksum_url, checksum, canary: None, drive_url })
 }
 fn github_asset_digest(asset: &Value) -> Option<String> {
     let digest = asset["digest"].as_str()?.strip_prefix("sha256:")?;
@@ -470,12 +487,93 @@ fn brief(text: &str) -> String {
     if text.chars().count() > 160 && !trimmed.is_empty() { format!("{trimmed}…") } else { trimmed }
 }
 
+fn drive_download_url(share: &str) -> Option<Url> {
+    let share = Url::parse(&drive_file_url(share)?).ok()?;
+    let (_, id) = share.query_pairs().next()?;
+    let mut url = Url::parse("https://drive.usercontent.google.com/download").ok()?;
+    url.query_pairs_mut().append_pair("id", &id).append_pair("export", "download").append_pair("confirm", "t");
+    Some(url)
+}
+
+fn allowed_drive_download(url: &Url) -> bool {
+    trusted_https(url) && url.fragment().is_none() && url.host_str() == Some("drive.usercontent.google.com")
+        && url.path() == "/download"
+}
+
+fn gitlab_json(path: &str) -> Result<Value, String> {
+    let raw = format!("{GITLAB_PROJECT}/{path}");
+    let body = get_text(&raw, |url| url.as_str() == raw, "application/json", JSON_LIMIT)?;
+    serde_json::from_str(&body).map_err(|_| "无法读取 GitLab 构建信息。".into())
+}
+
+fn gitlab_pipeline_ids(data: &Value, reference: &str, expected_sha: Option<&str>) -> Vec<u64> {
+    data.as_array().into_iter().flatten()
+        .filter(|p| p["ref"].as_str() == Some(reference) && p["status"] == "success")
+        .filter(|p| p["sha"].as_str().filter(|sha| is_commit(sha))
+            .is_some_and(|sha| expected_sha.is_none_or(|expected| sha.eq_ignore_ascii_case(expected))))
+        .filter_map(|p| p["id"].as_u64().filter(|id| *id > 0))
+        .take(5).collect()
+}
+
+fn gitlab_job_id(data: &Value, reference: &str) -> Option<u64> {
+    data.as_array()?.iter()
+        .find(|job| job["name"] == "windows-installer" && job["status"] == "success"
+            && job["ref"].as_str() == Some(reference) && job["artifacts_file"]["filename"].as_str().is_some_and(|name| !name.is_empty()))
+        .and_then(|job| job["id"].as_u64()).filter(|id| *id > 0)
+}
+
+fn allowed_gitlab_download(url: &Url) -> bool {
+    trusted_https(url) && url.host_str() == Some(GITLAB_HOST) && url.fragment().is_none()
+        && url.query().is_none() && url.path().starts_with("/api/v4/projects/2/jobs/")
+}
+
+fn gitlab_package(mut release: Release, channel: Channel, kind: PackageKind) -> Result<Release, String> {
+    // Use the same release chosen from the canonical manifest. Never silently
+    // substitute an older Canary if its GitLab mirror is still building.
+    let reference = if channel == Channel::Canary { "main" } else { &release.tag };
+    let expected_sha = release.canary.as_ref().map(|build| build.commit.as_str());
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    query.append_pair("ref", reference).append_pair("status", "success").append_pair("per_page", "5");
+    if let Some(sha) = expected_sha { query.append_pair("sha", sha); }
+    let data = gitlab_json(&format!("pipelines?{}", query.finish()))?;
+    for id in gitlab_pipeline_ids(&data, reference, expected_sha) {
+        let jobs = gitlab_json(&format!("pipelines/{id}/jobs?per_page=50"))?;
+        let Some(job) = gitlab_job_id(&jobs, reference) else { continue; };
+        let base = format!("{GITLAB_PROJECT}/jobs/{job}/artifacts/release");
+        if let Some(sha) = expected_sha {
+            let marker = format!("{base}/ROVE-CANARY-COMMIT.txt");
+            let Ok(build) = get_text(&marker, |url| url.as_str() == marker, "text/plain", 256) else { continue; };
+            if !build.trim().eq_ignore_ascii_case(sha) { continue; }
+        }
+        let sums = format!("{base}/SHA256SUMS.txt");
+        let sums = get_text(&sums, |url| allowed_gitlab_download(url) && url.as_str() == sums, "text/plain", SUM_LIMIT)?;
+        let name = format!("Rove-{}{}", release.version_text, kind.suffix());
+        let Some(checksum) = checksum_for(&sums, &name) else { continue; };
+        release.asset_url = format!("{base}/{name}");
+        release.asset_name = name;
+        release.checksum = Some(checksum);
+        release.checksum_url = None;
+        return Ok(release);
+    }
+    Err("该版本的 GitLab 更新包暂不可用，请稍后重试或切换来源。".into())
+}
+
 fn download(
     release: &Release,
+    source: Source,
     path: &Path,
     progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> Result<String, String> {
-    let url = Url::parse(&release.asset_url).map_err(|_| "发布文件地址无效。")?;
+    let url = match source {
+        Source::GoogleDrive => release.drive_url.as_deref().and_then(drive_download_url)
+            .ok_or("该版本的 Google Drive 更新包暂不可用，请稍后重试或切换来源。")?,
+        _ => Url::parse(&release.asset_url).map_err(|_| "发布文件地址无效。")?,
+    };
+    let allowed = match source {
+        Source::Github => allowed_download as fn(&Url) -> bool,
+        Source::GoogleDrive => allowed_drive_download,
+        Source::Gitlab => allowed_gitlab_download,
+    };
     let expected = if let Some(expected) = &release.checksum {
         expected.clone()
     } else if let Some(checksum) = &release.checksum_url {
@@ -484,7 +582,7 @@ fn download(
     } else {
         return Err("发布页缺少更新包的 SHA-256 校验值。".into());
     };
-    save_to(&url, path, PACKAGE_LIMIT, progress)?;
+    save_to(&url, allowed, path, PACKAGE_LIMIT, progress)?;
     if !sha256_file(path)?.eq_ignore_ascii_case(&expected) {
         return Err("更新包校验失败，已取消安装。".into());
     }
@@ -582,12 +680,13 @@ fn get_text(raw: &str, allowed: impl Fn(&Url) -> bool, accept: &str, max: u64) -
 }
 fn save_to(
     url: &Url,
+    allowed: impl Fn(&Url) -> bool,
     path: &Path,
     max: u64,
     progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> Result<(), String> {
     let mut file = std::fs::File::create_new(path).map_err(|_| "无法保存安装包。")?;
-    let result = https::fetch_with_progress(url, allowed_download, "application/octet-stream", max, DOWNLOAD_TIMEOUTS, &mut |chunk| {
+    let result = https::fetch_with_progress(url, allowed, "application/octet-stream", max, DOWNLOAD_TIMEOUTS, &mut |chunk| {
         file.write_all(chunk).map_err(|_| "无法保存安装包。".into())
     }, progress).map_err(fetch_error);
     drop(file);
@@ -623,6 +722,36 @@ fn request_target(url: &Url) -> Result<String, String> {
 mod tests {
     use super::*;
     fn version(tag: &str) -> Version { parse_version(tag).unwrap().0 }
+    #[test]
+    fn gitlab_mirrors_match_the_requested_ref_and_canary_commit() {
+        let sha = "f9399f8428c55ac0f2fb0a7ba3ea0ed06d184276";
+        let pipelines = serde_json::json!([
+            {"id": 1, "ref": "main", "status": "success", "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+            {"id": 2, "ref": "main", "status": "failed", "sha": sha},
+            {"id": 3, "ref": "v0.1.5", "status": "success", "sha": sha},
+            {"id": 4, "ref": "main", "status": "success", "sha": sha},
+        ]);
+        assert_eq!(gitlab_pipeline_ids(&pipelines, "main", Some(sha)), vec![4]);
+        assert_eq!(gitlab_pipeline_ids(&pipelines, "v0.1.5", None), vec![3]);
+        let jobs = serde_json::json!([
+            {"id": 5, "name": "frontend", "status": "success", "ref": "main"},
+            {"id": 6, "name": "windows-installer", "status": "success", "ref": "v0.1.5",
+             "artifacts_file": {"filename": "x64.zip"}},
+            {"id": 7, "name": "windows-installer", "status": "success", "ref": "main",
+             "artifacts_file": {"filename": "x64.zip"}},
+        ]);
+        assert_eq!(gitlab_job_id(&jobs, "main"), Some(7));
+        assert!(!allowed_gitlab_download(&Url::parse("https://hub.haitang000.cn/api/v4/projects/3/jobs/7/artifacts/release/x.zip").unwrap()));
+        assert!(!allowed_gitlab_download(&Url::parse("https://hub.haitang000.cn.bad.example/api/v4/projects/2/jobs/7/artifacts/release/x.zip").unwrap()));
+    }
+    #[test]
+    fn drive_shared_ids_resolve_to_the_allowlisted_download_endpoint() {
+        let url = drive_download_url("https://drive.google.com/open?id=setup_abc").unwrap();
+        assert_eq!(url.as_str(), "https://drive.usercontent.google.com/download?id=setup_abc&export=download&confirm=t");
+        assert!(allowed_drive_download(&url));
+        assert!(drive_download_url("https://drive.google.com/open?id=setup_abc&redirect=bad").is_none());
+        assert!(!allowed_drive_download(&Url::parse("https://drive.usercontent.google.com.bad.example/download").unwrap()));
+    }
     #[test]
     fn a_download_changed_while_waiting_cannot_be_staged() {
         let directory = std::env::temp_dir().join(format!("rove-update-test-{}", Uuid::new_v4()));

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import roveIcon from "../../../native/assets/icon.png";
-import { UPDATE_CHANNELS, updateChannelDetail } from "../../lib/settings";
+import { UPDATE_CHANNELS, UPDATE_SOURCES, isUpdateSource, updateChannelDetail } from "../../lib/settings";
 import { useBrowser } from "../../stores/browser";
 import Icon from "../common/Icon.vue";
 
@@ -19,10 +19,17 @@ const statusIcon = computed(() => {
   }
 });
 const channelId = computed(() => `update-channel-${props.tabId}`);
+const sourceId = computed(() => `update-source-${props.tabId}`);
 
 function changeChannel(event: Event) {
   const channel = (event.target as HTMLSelectElement).value;
   b.send({ type: "settingsUpdate", settings: { ...b.settings, updateChannel: channel } });
+}
+function changeSource(event: Event) {
+  const source = (event.target as HTMLSelectElement).value;
+  if (!isUpdateSource(source)) return;
+  const key = b.settings.updateChannel === "canary" ? "canaryUpdateSource" : "previewUpdateSource";
+  b.send({ type: "settingsUpdate", settings: { ...b.settings, [key]: source } });
 }
 </script>
 
@@ -72,6 +79,22 @@ function changeChannel(event: Event) {
           @change="changeChannel"
         >
           <option v-for="[id, title] in UPDATE_CHANNELS" :key="id" :value="id">{{ title }}</option>
+        </select>
+      </div>
+      <div v-if="!b.linux" class="setting-row about-channel">
+        <div class="setting-description">
+          <label :for="sourceId">{{ b.t('更新来源') }}</label>
+          <p :id="`${sourceId}-detail`">{{ b.t('选择当前通道下载更新包的位置。下载后仍需确认才会重启。') }}</p>
+        </div>
+        <select
+          :id="sourceId"
+          class="setting-select"
+          :aria-describedby="`${sourceId}-detail`"
+          :disabled="b.updating"
+          :value="b.updateSource"
+          @change="changeSource"
+        >
+          <option v-for="[id, title] in UPDATE_SOURCES" :key="id" :value="id">{{ title }}</option>
         </select>
       </div>
     </section>

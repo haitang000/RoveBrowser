@@ -23,6 +23,7 @@ const port = 19786,
 const webFont = await readFile(resolve("node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2"));
 let app, uiBrowser, webBrowser, ui;
 let cacheRequests = 0;
+let webRtcLanguage = "";
 const server = createServer((req, res) => {
   if (req.url.startsWith("/probe-font.woff2")) {
     res.writeHead(200, { "Content-Type": "font/woff2" });
@@ -43,6 +44,7 @@ const server = createServer((req, res) => {
     res.end("Rove settings download");
     return;
   }
+  if (req.url === "/webrtc") webRtcLanguage = req.headers["accept-language"] ?? "";
   res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
   res.end(
     '<!doctype html><title>Settings native fixture</title>' +
@@ -415,10 +417,12 @@ try {
   });
   await send({ type: "theme" });
   await waitFor(async () => (await state()).theme === "dark", "dark theme");
-  await ui.getByRole("button", { name: "通用", exact: true }).click();
+  await ui.getByRole("button", { name: "语言", exact: true }).click();
+  await ui.getByRole("combobox", { name: "网站使用的语言", exact: true }).selectOption("ja-JP");
+  await waitFor(async () => (await state()).settings.websiteLanguage === "ja-JP", "website language saved");
   await ui.getByRole("combobox", { name: "界面语言", exact: true }).selectOption("en");
   await waitFor(async () => (await state()).settings.language === "en", "English preference saved");
-  await ui.getByRole("heading", { name: "General", exact: true }).waitFor();
+  await ui.getByRole("heading", { name: "Languages", exact: true }).waitFor();
   await ui.getByRole("button", { name: "Browser menu", exact: true }).click();
   await popup.getByRole("menuitem", { name: "Settings", exact: true }).click();
   await ui.getByRole("button", { name: "Privacy", exact: true }).click();
@@ -457,6 +461,7 @@ try {
   assert.equal(restored.settings.trackingProtection, "strict");
   assert.equal(restored.settings.reduceMotion, true);
   assert.equal(restored.settings.language, "en");
+  assert.equal(restored.settings.websiteLanguage, "ja-JP");
   assert.equal(restored.settings.sidebarDensity, "compact");
   assert.equal(restored.settings.shortcuts.new.key, 89);
   assert.equal(restored.theme, "dark");
@@ -474,7 +479,10 @@ try {
   assert.equal(await fontToggle().getAttribute("aria-checked"), "true");
   await ui.screenshot({ path: join(output, "native-settings-restored.png") });
   checks.push("设置和浏览器菜单即时切换英语；重启后恢复界面语言、引擎、外观、动态效果、快捷键、下载路径及设置分类");
+  webRtcLanguage = "";
   const protectedPage = await openWebRtcFixture();
+  assert.match(webRtcLanguage, /^ja(?:-JP)?(?:[,;]|$)/i);
+  checks.push("独立的网站语言重启后反映在 HTTP Accept-Language 请求头");
   assert.equal(await hasDirectWebRtcCandidates(protectedPage), false);
   await expectFontProtection(protectedPage, true);
   await protectedPage.frameLocator("iframe").locator("h1").waitFor();
