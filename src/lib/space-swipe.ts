@@ -22,6 +22,13 @@ export const SPACE_SWIPE = {
 
 export interface SwipeGeometry { width: number; hasLeft: boolean; hasRight: boolean }
 export interface SwipeSample { time: number; dx: number }
+export interface SwipeSurface {
+  geometry(): SwipeGeometry;
+  begin(): number;
+  move(offset: number): void;
+  settle(direction: -1 | 0 | 1, velocity: number): void;
+  step?(direction: -1 | 1): void;
+}
 
 /** Positive offsets move the list right, revealing the space to its left. */
 export function swipeOffset(travel: number, g: SwipeGeometry): number {
@@ -112,11 +119,11 @@ export function settlePosition(from: number, velocity: number, time: number): nu
 }
 
 /** Sample once, then let the compositor run the spring without per-frame Vue work. */
-export function settleFrames(from: number, velocity: number) {
+export function settleFrames(from: number, velocity: number, target = 0) {
   const frames: Keyframe[] = [];
   const duration = 400;
   for (let ms = 0; ms < duration; ms += 1000 / 120)
-    frames.push({ offset: ms / duration, transform: `translateX(${settlePosition(from, velocity, ms / 1000)}px)` });
-  frames.push({ offset: 1, transform: "translateX(0px)" });
+    frames.push({ offset: ms / duration, transform: `translateX(${target + settlePosition(from, velocity, ms / 1000)}px)` });
+  frames.push({ offset: 1, transform: `translateX(${target}px)` });
   return { frames, duration };
 }

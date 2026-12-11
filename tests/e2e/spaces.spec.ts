@@ -32,6 +32,69 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
 });
 
+test("the Space editor pushes the tab list left and slides back to the right", async ({ page }) => {
+  const track = page.locator(".sidebar-page-track");
+  const editor = page.getByRole("dialog", { name: "编辑空间", exact: true });
+  await currentName(page).click();
+  const sample = () => track.evaluate((element) => {
+    const animation = element.getAnimations()[0]!;
+    const frames = (animation.effect as KeyframeEffect).getKeyframes();
+    animation.currentTime = 55;
+    const left = new DOMMatrixReadOnly(getComputedStyle(element).transform).m41;
+    animation.finish();
+    return { from: frames[0]!.transform, to: frames[1]!.transform, left, width: element.clientWidth };
+  });
+  const opening = await sample();
+  expect(opening.from).toBe("translateX(0px)");
+  expect(opening.to).toBe(`translateX(${-opening.width}px)`);
+  expect(opening.left).toBeLessThan(0);
+  expect(opening.left).toBeGreaterThan(-opening.width);
+  await expect(editor.getByRole("textbox", { name: "工作区名称" })).toBeFocused();
+  await expect(page.locator(".sidebar-tabs-page")).toHaveAttribute("inert", "");
+
+  await page.keyboard.press("Escape");
+  const closing = await sample();
+  expect(closing.from).toBe(opening.to);
+  expect(closing.to).toBe(opening.from);
+  expect(closing.left).toBeGreaterThan(-closing.width);
+  expect(closing.left).toBeLessThan(0);
+  await expect(editor).toHaveCount(0);
+  await expect(currentName(page)).toBeFocused();
+});
+
+test("a right swipe drags the editor and exits without switching Spaces", async ({ page }) => {
+  await chooseBrowserMenuItem(page, "工作区 Work");
+  await settled(page);
+  await currentName(page).click();
+  const track = page.locator(".sidebar-page-track");
+  const editor = page.getByRole("dialog", { name: "编辑空间", exact: true });
+  const remaining = () => track.evaluate(e => new DOMMatrixReadOnly(getComputedStyle(e).transform).m41 + e.clientWidth);
+  await expect.poll(remaining).toBe(0);
+  const shortSwipe = await editor.locator(".space-form-scroll").evaluate(async (form) => {
+    const event = new WheelEvent("wheel", { deltaX: -28, bubbles: true, cancelable: true });
+    form.dispatchEvent(event);
+    await Promise.resolve();
+    const track = form.closest(".sidebar-page-track")!;
+    return { prevented: event.defaultPrevented, remaining: new DOMMatrixReadOnly(getComputedStyle(track).transform).m41 + track.clientWidth };
+  });
+  expect(shortSwipe).toEqual({ prevented: true, remaining: 28 });
+  await expect.poll(remaining).toBe(0);
+  await expect(editor).toBeVisible();
+  expect(await wheel(page, 0, 80, 0, ".space-form-scroll")).toBe(false);
+  await page.locator(".sidebar").evaluate(async (target) => {
+    // End the vertical wheel sequence before starting a separate swipe.
+    await new Promise((resolve) => setTimeout(resolve, 270));
+    for (const dx of [-18, -40, -52, -32, -17, -11, -7, -3]) {
+      target.dispatchEvent(new WheelEvent("wheel", { deltaX: dx, bubbles: true, cancelable: true }));
+      await new Promise((resolve) => setTimeout(resolve, 18));
+    }
+  });
+  await expect(editor).toHaveCount(0);
+  await expect(page.locator(".sidebar-editor-page")).toHaveCount(0);
+  await expect(currentName(page)).toHaveText("Work");
+  await expect(currentName(page)).toBeFocused();
+});
+
 test("a real horizontal wheel gesture tracks the neighboring list and lands once", async ({ page }) => {
   const bounds = await page.locator(".sidebar-header").boundingBox();
   await page.mouse.move(bounds!.x + 50, bounds!.y + 15);

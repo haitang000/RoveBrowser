@@ -1,13 +1,14 @@
 <script setup lang="ts">
 // Adapted from Zigzag/Sidebar/SpaceEditor.swift (SpaceEditorPanel).
 // Copyright 2026 Zigao Wang, Apache-2.0. Modified for Rove.
-import { nextTick, onBeforeUnmount, ref } from "vue";
+import { onBeforeUnmount, ref } from "vue";
 import { useBrowser } from "../../stores/browser";
 import SpaceForm from "./SpaceForm.vue";
 import SpaceIdentityEditor from "./SpaceIdentityEditor.vue";
 import SpaceLookEditor from "./SpaceLookEditor.vue";
 import { commandLook, lookOf, type LookFields } from "../../lib/space-look";
-defineProps<{ embedded?: boolean }>();
+defineProps<{ embedded?: boolean; inactive?: boolean }>();
+const emit = defineEmits<{ dismiss: [restoreFocus: boolean] }>();
 const b = useBrowser();
 const id = b.space.id;
 const name = ref(b.space.name);
@@ -41,10 +42,6 @@ function setIcon(next?: string) {
   icon.value = next;
   send();
 }
-function finish(restoreFocus = true) {
-  b.closeSpaceEditor();
-  if (restoreFocus) void nextTick(() => document.querySelector<HTMLElement>(".sidebar-header .space-name")?.focus());
-}
 onBeforeUnmount(() => {
   if (b.spacePreview?.id === id) b.spacePreview = undefined;
 });
@@ -63,6 +60,7 @@ onBeforeUnmount(() => {
   <SpaceForm
     v-else
     editing
+    :inactive="inactive"
     :name="name"
     :icon="icon"
     :look="look"
@@ -71,8 +69,8 @@ onBeforeUnmount(() => {
     @preview="preview"
     @commit="send"
     @close-theme="preview(look)"
-    @submit="finish()"
-    @dismiss="finish"
+    @submit="emit('dismiss', true)"
+    @dismiss="emit('dismiss', $event)"
   >
     <button class="primary-button" type="submit">{{ b.t('完成') }}</button>
   </SpaceForm>

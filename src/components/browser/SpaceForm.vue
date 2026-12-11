@@ -6,7 +6,7 @@ import Icon from "../common/Icon.vue";
 import SpaceIdentityEditor from "./SpaceIdentityEditor.vue";
 import SpaceLookEditor from "./SpaceLookEditor.vue";
 
-const props = defineProps<{ look: LookFields; editing?: boolean; saving?: boolean }>();
+const props = defineProps<{ look: LookFields; editing?: boolean; saving?: boolean; inactive?: boolean }>();
 const emit = defineEmits<{
   submit: [];
   dismiss: [restoreFocus: boolean];
@@ -33,6 +33,7 @@ function closeTheme(restoreFocus = false) {
   if (restoreFocus) themeButton.value?.focus();
 }
 watch(picking, (open) => { if (open) closeTheme(); });
+watch(() => props.inactive, (inactive) => { if (inactive) themeOpen.value = false; });
 function toggleTheme() {
   if (themeOpen.value) closeTheme();
   else {
@@ -42,7 +43,7 @@ function toggleTheme() {
   }
 }
 function key(event: KeyboardEvent) {
-  if (event.defaultPrevented || event.key !== "Escape" || event.isComposing || b.browserMenuOpen) return;
+  if (props.inactive || event.defaultPrevented || event.key !== "Escape" || event.isComposing || b.browserMenuOpen) return;
   event.preventDefault();
   event.stopPropagation();
   if (themeOpen.value) closeTheme(true);
@@ -53,12 +54,12 @@ function key(event: KeyboardEvent) {
 }
 function outside(event: PointerEvent) {
   const target = event.target;
-  if (!(target instanceof Element) || themePanel.value?.contains(target)) return;
+  if (props.inactive || !(target instanceof Element) || themePanel.value?.contains(target)) return;
   if (!themeButton.value?.contains(target)) closeTheme();
   if (props.editing && !form.value?.closest(".sidebar")?.contains(target)) emit("dismiss", false);
 }
 onMounted(() => {
-  form.value?.querySelector<HTMLInputElement>(".space-name-input input")?.focus();
+  form.value?.querySelector<HTMLInputElement>(".space-name-input input")?.focus({ preventScroll: true });
   window.addEventListener("keydown", key);
   window.addEventListener("pointerdown", outside, true);
 });
