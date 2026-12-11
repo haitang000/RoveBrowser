@@ -33,11 +33,11 @@ function changeChannel(event: Event) {
         <img :src="roveIcon" alt="" width="52" height="52" draggable="false" />
         <div>
           <h3>Rove</h3>
-          <p>{{ b.t('版本 {version}', { version }) }} <span aria-hidden="true">·</span> Windows / WebView2</p>
+          <p>{{ b.t('版本 {version}', { version }) }} <span aria-hidden="true">·</span> {{ b.linux ? 'Linux / WebKitGTK' : 'Windows / WebView2' }}</p>
         </div>
       </div>
 
-      <div class="about-update" :data-phase="b.updateStatus.phase">
+      <div v-if="!b.linux" class="about-update" :data-phase="b.updateStatus.phase">
         <span class="about-update-icon">
           <Icon :name="statusIcon" :size="19" :class="{ 'reload-spinner': b.updating }" />
         </span>
@@ -58,7 +58,7 @@ function changeChannel(event: Event) {
         </div>
       </div>
 
-      <div class="setting-row about-channel">
+      <div v-if="!b.linux" class="setting-row about-channel">
         <div class="setting-description">
           <label :for="channelId">{{ b.t('更新通道') }}</label>
           <p :id="`${channelId}-detail`">{{ b.t(updateChannelDetail(b.settings.updateChannel)) }}</p>

@@ -1,4 +1,4 @@
-// Use the Agent protocol for hidden tabs and debug CDP only for the user interface.
+// Run Agent actions through the local protocol. Debug CDP drives the user fixture.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -26,6 +26,7 @@ db.close();
 
 const hits = new Map();
 let slowResponse;
+let controlsLoads = 0;
 const server = createServer((req, res) => {
   hits.set(req.url, req.headers.cookie ?? '');
   if (req.url === '/favicon.ico') { res.writeHead(204).end(); return; }
@@ -35,6 +36,53 @@ const server = createServer((req, res) => {
   if (req.url === '/agent') res.setHeader('Set-Cookie', 'agent_session=separate; Path=/');
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   if (req.url === '/slow') { slowResponse = res; return; }
+  if (req.url === '/controls/input') {
+    res.end(`<!doctype html><title>Input fixture</title>
+      <form action="/controls/input/submitted">
+        <input aria-label="Key target" id="keys" name="q"><span id="key-result"></span><span id="typed"></span>
+      </form>
+      <div role="button" aria-label="Pointer pad" id="pad" style="width:280px;height:80px;background:#777"></div>
+      <p id="pointer-log"></p>
+      <iframe title="Same frame" src="/controls/input/same"></iframe>
+      <iframe title="Cross frame" src="http://localhost:${server.address().port}/controls/input/cross"></iframe>
+      <script>
+        const keys = document.querySelector('#keys');
+        keys.onkeyup = event => document.querySelector('#key-result').textContent = 'Key: ' + event.key + ' ' + event.isTrusted;
+        keys.oninput = () => document.querySelector('#typed').textContent = 'Typed: ' + keys.value;
+        const pad = document.querySelector('#pad');
+        const log = document.querySelector('#pointer-log');
+        function record(label, event) {
+          const value = label + ': ' + event.isTrusted;
+          if (!log.textContent.includes(value)) log.textContent += value + ' ';
+        }
+        pad.onpointermove = event => record(event.buttons ? 'Drag' : 'Move', event);
+        pad.onclick = event => record('Click', event);
+        pad.ondblclick = event => record('Double', event);
+        pad.addEventListener('wheel', event => { record('Wheel', event); event.preventDefault(); }, { passive: false });
+      </script>`);
+    return;
+  }
+  if (req.url === '/controls/input/same') {
+    res.end('<!doctype html><title>Same fixture</title><h1>Same origin frame</h1>');
+    return;
+  }
+  if (req.url === '/controls/input/cross') {
+    res.end(`<!doctype html><title>Cross fixture</title>
+      <input aria-label="Frame input" id="target"><p id="result"></p><p id="pressed"></p>
+      <a href="/controls/input/next">Leave the frame</a>
+      <iframe title="Nested frame" srcdoc="<h1>Nested child frame</h1>"></iframe>
+      <iframe title="Nested cross frame" src="http://127.0.0.1:${server.address().port}/controls/input/deep"></iframe>
+      <script>
+        const target = document.querySelector('#target');
+        target.oninput = () => document.querySelector('#result').textContent = 'Frame typed: ' + target.value;
+        target.onpointerdown = event => document.querySelector('#pressed').textContent = 'Frame pointer: ' + event.isTrusted;
+      </script>`);
+    return;
+  }
+  if (req.url === '/controls/input/deep') {
+    res.end('<!doctype html><title>Deep fixture</title><h1>Nested cross origin frame</h1>');
+    return;
+  }
   if (req.url === '/controls/pagination') {
     res.end(`<!doctype html><title>Snapshot pagination</title>
       <span id="primary">Label</span><span id="secondary">  reference </span>
@@ -48,6 +96,37 @@ const server = createServer((req, res) => {
       <script>document.querySelector('#last').onclick = () => {
         document.querySelector('#result').textContent = 'Clicked the last entry';
       };</script>`);
+    return;
+  }
+  if (req.url === '/controls') {
+    res.setHeader('Cache-Control', 'no-store');
+    const revision = ++controlsLoads;
+    res.end(`<!doctype html><title>Controls ${revision}</title>
+      <h1>Fixture load ${revision}</h1>
+      <label for="choice">Choose a value</label>
+      <select id="choice">
+        <option value="first">Duplicate label</option>
+        <option value="second">Duplicate label</option>
+        <optgroup label="Disabled group" disabled><option value="disabled">Disabled option</option></optgroup>
+      </select>
+      <label for="multiple">Multiple choice</label>
+      <select id="multiple" multiple><option>Alpha</option><option>Beta</option><option>Gamma</option>
+        ${Array.from({ length: 100 }, (_, index) => `<option>Extra ${index + 1}</option>`).join('')}
+      </select>
+      <div id="editor" contenteditable aria-label="Write notes"><strong>Original text</strong></div>
+      <button id="replace">Replace option</button>
+      <p id="result"></p><p id="many"></p><p id="typed"></p>
+      <div style="height:2600px"></div><a href="/controls/next">Open next page</a>
+      <script>
+        const choice = document.querySelector('#choice');
+        const multiple = document.querySelector('#multiple');
+        const editor = document.querySelector('#editor');
+        document.querySelector('#replace').onclick = () => choice.options[1].replaceWith(choice.options[1].cloneNode(true));
+        choice.onchange = () => document.querySelector('#result').textContent = 'Value: ' + choice.value;
+        multiple.onchange = () => document.querySelector('#many').textContent =
+          'Multiple: [' + [...multiple.selectedOptions].map(option => option.label).join(',') + ']';
+        editor.oninput = () => document.querySelector('#typed').textContent = 'Edit: [' + editor.textContent + ']';
+      </script>`);
     return;
   }
   res.end(`<!doctype html><title>${req.url}</title><input id="typing">${req.url === '/agent' ? '<script>alert("hidden"); window.open("/popup");</script>' : ''}`);
@@ -159,6 +238,140 @@ try {
   assert.deepEqual(await list(), []);
   assert.equal(await input.inputValue(), 'before while loading');
 
+  const { id: controlTab } = await run({ op: 'browser_open', url: base + '/controls' });
+  const page = (op, fields = {}) => run({ op, id: controlTab, ...fields });
+  const snapshotAt = path => waitFor(async () => {
+    const response = await call({ op: 'page_snapshot', id: controlTab });
+    return response.status === 'ok' && response.result.url === base + path && response.result;
+  }, path);
+  const initial = await snapshotAt('/controls');
+  const element = label => {
+    const entry = initial.elements.find(element => element.label === label);
+    assert.ok(entry, label);
+    return { snapshot: initial.snapshot, element: entry.element };
+  };
+  const single = element('Choose a value');
+  const multiple = element('Multiple choice');
+  assert.equal((await page('page_scroll', { dx: 0, dy: 600 })).scroll.y, 600);
+  assert.equal((await page('page_scroll', { dx: 0, dy: -600 })).scroll.y, 0);
+  await failure({ op: 'page_scroll', id: controlTab, dx: 0, dy: 16001 }, 'invalid_scroll');
+  await failure({ op: 'browser_forward', id: controlTab }, 'history_unavailable');
+  const listed = await page('page_options', single);
+  assert.deepEqual(listed.options.map(option => [option.label, option.selected, option.disabled]), [
+    ['Duplicate label', true, false], ['Duplicate label', false, false], ['Disabled option', false, true],
+  ]);
+  await failure({ op: 'page_select', id: controlTab, ...single, options: [3] }, 'invalid_options');
+  await page('page_click', element('Replace option'));
+  await failure({ op: 'page_select', id: controlTab, ...single, options: [2] }, 'stale_option');
+  await page('page_options', single);
+  assert.deepEqual(await page('page_select', { ...single, options: [2] }), { applied: true, changed: true });
+  const firstOptions = await page('page_options', multiple);
+  assert.equal(firstOptions.multiple, true);
+  assert.equal(firstOptions.nextOffset, 100);
+  const moreOptions = await page('page_options', { ...multiple, offset: firstOptions.nextOffset });
+  assert.equal(moreOptions.nextOffset, null);
+  assert.equal(moreOptions.options.at(-1).label, 'Extra 100');
+  await page('page_select', { ...multiple, options: [1, 103] });
+  await page('page_fill', { ...element('Write notes'), text: 'Editable text' });
+  const filled = await snapshotAt('/controls');
+  assert.match(filled.text, /Value: second/);
+  assert.match(filled.text, /Multiple: \[Alpha,Extra 100\]/);
+  assert.match(filled.text, /Edit: \[Editable text\]/);
+
+  await page('page_options', { ...multiple, snapshot: filled.snapshot });
+  await page('page_select', { ...multiple, snapshot: filled.snapshot, options: [] });
+  await page('page_fill', { ...element('Write notes'), snapshot: filled.snapshot, text: '' });
+  const cleared = await snapshotAt('/controls');
+  assert.match(cleared.text, /Multiple: \[\]/);
+  assert.match(cleared.text, /Edit: \[\]/);
+  await page('page_click', { ...element('Open next page'), snapshot: cleared.snapshot });
+  await snapshotAt('/controls/next');
+  // Give WebView2 a history entry created by browser navigation. A synthetic
+  // link click can leave the previous entry out of native back navigation.
+  await page('browser_navigate', { url: base + '/controls' });
+  await snapshotAt('/controls');
+  await page('browser_navigate', { url: base + '/controls/next' });
+  await snapshotAt('/controls/next');
+  await page('browser_back');
+  const beforeReload = await snapshotAt('/controls');
+  const loaded = controlsLoads;
+  await page('browser_reload');
+  await waitFor(async () => {
+    const { tabs } = await run({ op: 'browser_list' });
+    const tab = tabs.find(tab => tab.id === controlTab);
+    return controlsLoads > loaded && tab?.title === 'Controls ' + controlsLoads && !tab.loading;
+  }, 'controls reload');
+  await failure({ op: 'page_click', id: controlTab, ...element('Open next page'), snapshot: beforeReload.snapshot }, 'stale_snapshot');
+  await page('browser_forward');
+  await snapshotAt('/controls/next');
+  await page('browser_navigate', { url: base + '/controls/input' });
+  const inputPage = await snapshotAt('/controls/input');
+  const keyTarget = inputPage.elements.find(row => row.label === 'Key target');
+  await page('page_key', { snapshot: inputPage.snapshot, element: keyTarget.element, key: 'z', modifiers: ['shift'] });
+  const pad = inputPage.elements.find(row => row.label === 'Pointer pad').bounds;
+  const x = Math.round(pad.x + 10);
+  const y = Math.round(pad.y + 10);
+  const pointer = (action, fields = {}) => page('page_pointer', {
+    snapshot: inputPage.snapshot, event: { action, x, y, ...fields },
+  });
+  await pointer('move');
+  await pointer('click');
+  await pointer('double_click');
+  await pointer('drag', { to_x: x + 120, to_y: y + 40 });
+  await pointer('wheel', { dx: 0, dy: 120 });
+  await failure({
+    op: 'page_pointer', id: controlTab, snapshot: inputPage.snapshot,
+    event: { action: 'move', x: inputPage.scroll.viewportWidth + 1, y },
+  }, 'pointer_outside_viewport');
+  const inputResult = await snapshotAt('/controls/input');
+  assert.match(inputResult.text, /Key: Z true/);
+  assert.match(inputResult.text, /Typed: Z/);
+  for (const event of ['Move', 'Click', 'Double', 'Drag', 'Wheel']) {
+    assert.ok(inputResult.text.includes(event + ': true'), event);
+  }
+
+  const frames = await waitFor(async () => {
+    const { frames } = await page('page_frames');
+    return frames.some(frame => frame.url === 'about:srcdoc')
+      && frames.some(frame => frame.url?.endsWith('/controls/input/deep')) && frames;
+  }, 'iframe catalog');
+  const same = frames.find(frame => frame.url?.endsWith('/controls/input/same'));
+  const cross = frames.find(frame => frame.url?.endsWith('/controls/input/cross'));
+  const nested = frames.find(frame => frame.url === 'about:srcdoc');
+  const deep = frames.find(frame => frame.url?.endsWith('/controls/input/deep'));
+  assert.equal(nested.parent, cross.frame);
+  assert.equal(deep.parent, cross.frame);
+  const framePage = (frame, op, fields) => page(op, { frame, ...fields });
+  assert.match((await framePage(same.frame, 'page_snapshot')).text, /Same origin frame/);
+  assert.match((await framePage(nested.frame, 'page_snapshot')).text, /Nested child frame/);
+  assert.match((await framePage(deep.frame, 'page_snapshot')).text, /Nested cross origin frame/);
+  const frameInitial = await framePage(cross.frame, 'page_snapshot');
+  const frameInput = frameInitial.elements.find(row => row.label === 'Frame input');
+  const frameBounds = inputResult.embeds.find(frame => frame.title === 'Cross frame').bounds;
+  await page('page_pointer', {
+    snapshot: inputResult.snapshot, event: {
+      action: 'click', x: Math.round(frameBounds.x + frameInput.bounds.x + 10),
+      y: Math.round(frameBounds.y + frameInput.bounds.y + 10),
+    },
+  });
+  await framePage(cross.frame, 'page_fill', { snapshot: frameInitial.snapshot, element: frameInput.element, text: 'inside' });
+  await framePage(cross.frame, 'page_key', { snapshot: frameInitial.snapshot, element: frameInput.element, key: 'End' });
+  await framePage(cross.frame, 'page_key', { snapshot: frameInitial.snapshot, element: frameInput.element, key: 'x' });
+  const frameResult = await framePage(cross.frame, 'page_snapshot');
+  assert.match(frameResult.text, /Frame typed: insidex/);
+  assert.match(frameResult.text, /Frame pointer: true/);
+  const frameLink = frameResult.elements.find(row => row.label === 'Leave the frame');
+  await framePage(cross.frame, 'page_click', { snapshot: frameResult.snapshot, element: frameLink.element });
+  await waitFor(async () => {
+    const { frames } = await page('page_frames');
+    return frames.find(frame => frame.url?.endsWith('/controls/input/next'));
+  }, 'iframe navigation');
+  await failure({ op: 'page_snapshot', id: controlTab, frame: cross.frame }, 'stale_frame');
+  const preSubmit = await snapshotAt('/controls/input');
+  await page('page_key', { snapshot: preSubmit.snapshot, element: keyTarget.element, key: 'Enter' });
+  await snapshotAt('/controls/input/submitted?q=Z');
+  await page('browser_close');
+
   const paginationUrl = base + '/controls/pagination';
   const { id: paginationTab } = await run({ op: 'browser_open', url: paginationUrl });
   const pagination = (op, fields = {}) => run({ op, id: paginationTab, ...fields });
@@ -191,8 +404,8 @@ try {
     const session = JSON.parse(saved.prepare('SELECT json FROM session WHERE id=1').get().json);
     assert.equal(session.activeTab, 'start');
     assert.deepEqual(session.tabs.map(tab => tab.url), [base + '/user']);
-    assert.equal(saved.prepare('SELECT count(*) AS count FROM history WHERE url LIKE ? AND url NOT IN (?, ?)')
-      .get(base + '/%', base + '/user', paginationUrl).count, 0);
+    assert.equal(saved.prepare('SELECT count(*) AS count FROM history WHERE url LIKE ? AND url <> ? AND url NOT LIKE ?')
+      .get(base + '/%', base + '/user', base + '/controls%').count, 0);
   } finally { saved.close(); }
   const env = { ...process.env, ERA_DATA_DIR: profile, ERA_DEBUG_PORT: String(debug + 2) };
   delete env.ROVE_AGENT_PORT;
@@ -205,7 +418,7 @@ try {
   await assert.rejects(call({ op: 'list' }), { code: 'ECONNREFUSED' });
   await disabledUi.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'window', action: 'close' }))).catch(() => {});
   await Promise.race([disabledExit, delay(7_000, null, { ref: false }).then(() => { throw new Error('Rove did not exit'); })]);
-  console.log('Agent opt-in, navigation, foreground input, cookies, popup blocking, and session isolation passed.');
+  console.log('Agent tab isolation, controls, keyboard, pointer, and iframe navigation passed.');
 } finally {
   if (child?.exitCode === null) child.kill();
   await pageBrowser?.close().catch(() => {});

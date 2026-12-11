@@ -56,7 +56,7 @@ function advance(skip = false) {
   if (busy.value || b.importBusy) return;
   if (step.value === "bring" && !skip && importer.value?.canImport) { importer.value.run(); return; }
   busy.value = true;
-  if (step.value === "ready") b.finishOnboarding(makeDefault.value);
+  if (step.value === "ready") b.finishOnboarding(!b.linux && makeDefault.value);
   else b.send({ type: "onboardingAdvance", step: step.value, skip, sites: [...picked.value] });
   if (!b.native) busy.value = false;
 }
@@ -113,7 +113,8 @@ onMounted(focusHeading);
           </footer>
         </div>
         <div class="onboarding-visual" :class="`onboarding-visual-${step}`">
-          <DataImportPicker v-if="step === 'bring'" ref="importer" />
+            <p v-if="step === 'bring' && b.linux">{{ b.t('Linux 版暂未支持导入浏览器数据。') }}</p>
+            <DataImportPicker v-else-if="step === 'bring'" ref="importer" />
           <div v-else-if="step === 'spaces'" class="onboarding-space-preview">
             <div class="onboarding-theme" role="group" :aria-label="b.t('外观模式')">
               <button :aria-pressed="b.state.theme === 'light'" :aria-label="b.t('浅色模式')" @click="b.state.theme !== 'light' && b.send({ type: 'theme' })"><Icon name="sun" :size="19" /></button>
@@ -139,11 +140,11 @@ onMounted(focusHeading);
             <div class="onboarding-sites-status" aria-live="polite"><span>{{ b.t('已选 {count} / {max}', { count: picked.length, max: remaining }) }}</span><p :class="{ 'onboarding-limit': limitNotice }">{{ limitNotice || b.t('之后也可以随时在侧栏中调整。') }}</p></div>
           </div>
           <div v-else class="onboarding-ready">
-            <div class="onboarding-choices" role="radiogroup" :aria-label="b.t('默认浏览器偏好')">
+            <div v-if="!b.linux" class="onboarding-choices" role="radiogroup" :aria-label="b.t('默认浏览器偏好')">
               <label class="onboarding-choice" :class="{ selected: makeDefault }"><input v-model="makeDefault" type="radio" name="make-default" :value="true" :aria-label="b.t('设为默认')" /><span><strong>{{ b.t('是的，') }}</strong>{{ b.t('将 Rove 设为默认。') }}</span></label>
               <label class="onboarding-choice" :class="{ selected: !makeDefault }"><input v-model="makeDefault" type="radio" name="make-default" :value="false" :aria-label="b.t('暂时不用')" /><span><strong>{{ b.t('暂时不用，') }}</strong>{{ b.t('我想先探索一下。') }}</span></label>
             </div>
-            <p class="onboarding-ready-note">{{ !b.native ? b.t('当前为界面预览，不会更改系统默认浏览器。') : b.defaultBrowser?.http && b.defaultBrowser?.https ? b.t('Rove 已是默认浏览器。') : makeDefault ? b.t('点击“开始浏览”后，在 Windows 设置中选择 Rove。') : b.t('你可以稍后在设置中更改默认浏览器。') }}</p>
+            <p v-if="!b.linux" class="onboarding-ready-note">{{ !b.native ? b.t('当前为界面预览，不会更改系统默认浏览器。') : b.defaultBrowser?.http && b.defaultBrowser?.https ? b.t('Rove 已是默认浏览器。') : makeDefault ? b.t('点击“开始浏览”后，在 Windows 设置中选择 Rove。') : b.t('你可以稍后在设置中更改默认浏览器。') }}</p>
           </div>
         </div>
       </section>

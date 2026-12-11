@@ -1,19 +1,25 @@
 //! Site permission prompts adapted from Zigzag's `SitePermissions.swift`.
+#[cfg(windows)]
 use crate::storage::Storage;
+#[cfg(windows)]
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
+#[cfg(windows)]
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, VecDeque},
     rc::{Rc, Weak},
 };
+#[cfg(windows)]
 use webview2_com::{
     take_pwstr, ContentLoadingEventHandler, FrameChildFrameCreatedEventHandler,
     FrameContentLoadingEventHandler, FrameCreatedEventHandler, FrameNavigationStartingEventHandler,
     FramePermissionRequestedEventHandler, Microsoft::Web::WebView2::Win32::*,
     PermissionRequestedEventHandler, ScreenCaptureStartingEventHandler,
 };
+#[cfg(windows)]
 use windows::core::{Interface, PWSTR};
+#[cfg(windows)]
 use wry::{WebView, WebViewExtWindows};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
@@ -44,6 +50,7 @@ pub struct Defaults {
     screen: DefaultAction,
 }
 
+#[cfg(windows)]
 impl Defaults {
     fn blocks(&self, kind: Kind) -> bool {
         let action = match kind {
@@ -58,6 +65,7 @@ impl Defaults {
 }
 
 impl Kind {
+    #[cfg(windows)]
     fn from_webview(kind: COREWEBVIEW2_PERMISSION_KIND) -> Option<Self> {
         match kind {
             COREWEBVIEW2_PERMISSION_KIND_CAMERA => Some(Self::Camera),
@@ -68,6 +76,7 @@ impl Kind {
         }
     }
 
+    #[cfg(windows)]
     pub fn remembers_by_default(self) -> bool {
         self != Self::Screen
     }
@@ -81,6 +90,7 @@ pub struct Scope {
 }
 
 impl Scope {
+    #[cfg(windows)]
     fn new(page: &str, requester: &str, kind: Kind) -> Option<Self> {
         Some(Self {
             page: origin(page)?,
@@ -89,12 +99,14 @@ impl Scope {
         })
     }
 
+    #[cfg(windows)]
     pub fn can_remember(&self) -> bool {
         self.kind != Kind::Screen
             || (self.page == self.requester && self.page.starts_with("https://"))
     }
 }
 
+#[cfg(windows)]
 fn origin(value: &str) -> Option<String> {
     use url::Origin;
     let origin = url::Url::parse(value).ok()?.origin();
@@ -106,12 +118,14 @@ fn origin(value: &str) -> Option<String> {
     }
 }
 
+#[cfg(windows)]
 #[derive(Default)]
 pub struct Document {
     generation: Cell<u64>,
     answers: RefCell<HashMap<Scope, bool>>,
 }
 
+#[cfg(windows)]
 impl Document {
     fn reset(&self) {
         self.generation.set(self.generation.get() + 1);
@@ -124,8 +138,10 @@ impl Document {
 }
 
 // Dropping requests on navigation, tab close or shutdown completes the native deferral.
+#[cfg(windows)]
 struct Completion(Option<Box<dyn FnOnce(bool)>>);
 
+#[cfg(windows)]
 impl Completion {
     fn finish(mut self, allowed: bool) {
         if let Some(callback) = self.0.take() {
@@ -134,6 +150,7 @@ impl Completion {
     }
 }
 
+#[cfg(windows)]
 impl Drop for Completion {
     fn drop(&mut self) {
         if let Some(callback) = self.0.take() {
@@ -142,6 +159,7 @@ impl Drop for Completion {
     }
 }
 
+#[cfg(windows)]
 pub struct Request {
     pub id: String,
     pub tab: String,
@@ -151,6 +169,7 @@ pub struct Request {
     completions: Vec<Completion>,
 }
 
+#[cfg(windows)]
 impl Request {
     fn live_document(&self) -> Option<Rc<Document>> {
         self.document
@@ -175,9 +194,11 @@ impl Request {
     }
 }
 
+#[cfg(windows)]
 #[derive(Clone, Default)]
 pub struct Inbox(Rc<RefCell<VecDeque<Request>>>);
 
+#[cfg(windows)]
 impl Inbox {
     fn push(&self, tab: &str, document: &Rc<Document>, scope: Scope, completion: Completion) {
         let mut queue = self.0.borrow_mut();
@@ -206,6 +227,7 @@ impl Inbox {
     }
 }
 
+#[cfg(windows)]
 #[derive(Default)]
 pub struct Requests {
     pub inbox: Inbox,
@@ -213,6 +235,7 @@ pub struct Requests {
     rules: HashMap<Scope, bool>,
 }
 
+#[cfg(windows)]
 impl Requests {
     pub fn load(storage: &Storage) -> rusqlite::Result<Self> {
         let mut query = storage
@@ -301,6 +324,7 @@ impl Requests {
     }
 }
 
+#[cfg(windows)]
 fn web_source(sender: &ICoreWebView2) -> windows::core::Result<String> {
     let mut value = PWSTR::null();
     unsafe {
@@ -309,6 +333,7 @@ fn web_source(sender: &ICoreWebView2) -> windows::core::Result<String> {
     Ok(take_pwstr(value))
 }
 
+#[cfg(windows)]
 fn capture_request(
     args: ICoreWebView2PermissionRequestedEventArgs,
     page: &str,
@@ -358,6 +383,7 @@ fn capture_request(
     Ok(())
 }
 
+#[cfg(windows)]
 fn register_frame(
     frame: ICoreWebView2Frame,
     page_source: Rc<RefCell<String>>,
@@ -436,6 +462,7 @@ fn register_frame(
     Ok(())
 }
 
+#[cfg(windows)]
 pub fn register(
     view: &WebView,
     tab: String,
@@ -533,6 +560,7 @@ pub fn register(
     Ok(())
 }
 
+#[cfg(windows)]
 pub fn deny_preview_requests(view: &WebView) -> windows::core::Result<()> {
     let web = view.webview();
     let denied = PermissionRequestedEventHandler::create(Box::new(|_, args| {

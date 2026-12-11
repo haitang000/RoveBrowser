@@ -1,0 +1,310 @@
+use super::*;
+use std::{
+    io::{BufRead, BufReader, Write},
+    net::{TcpListener, TcpStream},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+use webkit2gtk::{WebView as GtkWebView, WebViewExt};
+use wry::WebViewExtUnix;
+
+#[test]
+#[ignore = "requires a GTK display and an npm run build bundle"]
+fn webkit_desktop_smoke() {
+    gtk::init().unwrap();
+    let fixture = Fixture::start();
+    let profile = std::env::temp_dir().join(format!("rove-linux-{}", model::new_id()));
+    let storage = Storage::open(&profile).unwrap();
+    let mut state = storage.load().unwrap();
+    state.settings.ask_before_quit = false;
+    state.settings.download_folder = profile.to_string_lossy().into_owned();
+    storage.save(&state).unwrap();
+    let app = App::new(&profile, vec![fixture.url("first")]).unwrap();
+    let ui = app.borrow().ui.webview();
+    until("Vue shell loaded through bundled protocol", || {
+        js(&ui, "document.documentElement.dataset.platform === 'linux'") == Some(json!(true))
+    });
+    for step in ["hello", "bring", "spaces", "search", "sites", "ready"] {
+        command(
+            &ui,
+            json!({"type":"onboardingAdvance","step":step,"skip":true,"sites":[]}),
+        );
+    }
+    until("first web tab rendered", || {
+        let app = app.borrow();
+        app.state
+            .active()
+            .is_some_and(|tab| tab.title == "first" && !tab.loading)
+            && app
+                .pages
+                .view(&app.state.active_tab)
+                .is_some_and(|view| view.is_mapped())
+    });
+    let id = app.borrow().state.active_tab.clone();
+    let first = app.borrow().pages.view(&id).unwrap();
+    assert_eq!(
+        js(
+            &first,
+            "[typeof window.ipc, typeof window.__ERA_INITIAL_STATE__, typeof window.webkit?.messageHandlers?.ipc]"
+        ),
+        Some(json!(["undefined", "undefined", "undefined"]))
+    );
+    assert_eq!(
+        js(&first, "document.querySelector('main').textContent"),
+        Some(json!("rove rove"))
+    );
+
+    js(&first, "document.querySelector('#next').click(), true");
+    until("link navigation updates sidebar title", || {
+        js(
+            &ui,
+            "document.querySelector('.sidebar').textContent.includes('second')",
+        ) == Some(json!(true))
+    });
+    command(&ui, json!({"type":"back"}));
+    until("back uses WebKit navigation history", || {
+        first.title().as_deref() == Some("first")
+    });
+    command(&ui, json!({"type":"forward"}));
+    until("forward uses WebKit navigation history", || {
+        first.title().as_deref() == Some("second")
+    });
+
+    command(&ui, json!({"type":"findOpen"}));
+    until("find input opens", || {
+        js(&ui, "Boolean(document.querySelector('.find-bar input'))") == Some(json!(true))
+    });
+    js(&ui, "document.querySelector('.find-bar input').value = 'rove', document.querySelector('.find-bar input').dispatchEvent(new Event('input')), true");
+    until("native find count reaches the Vue shell", || {
+        js(
+            &ui,
+            "document.querySelector('.find-count')?.textContent.includes('2') ?? false",
+        ) == Some(json!(true))
+    });
+    command(&ui, json!({"type":"findClose"}));
+
+    command(&ui, json!({"type":"new","url":fixture.url("third")}));
+    until("second tab loads independently", || {
+        app.borrow()
+            .state
+            .active()
+            .is_some_and(|tab| tab.title == "third")
+    });
+    let other_id = app.borrow().state.active_tab.clone();
+    let other = app.borrow().pages.view(&other_id).unwrap();
+    assert!(!first.is_mapped());
+    assert_eq!(
+        js(&other, "localStorage.setItem('rove-test', 'kept'), true"),
+        Some(json!(true))
+    );
+    command(&ui, json!({"type":"split","id":other_id,"other":id}));
+    until("split maps both web views side by side", || {
+        first.is_mapped()
+            && other.is_mapped()
+            && js(&first, "innerWidth")
+                .and_then(|width| width.as_u64())
+                .is_some_and(|width| (200..650).contains(&width))
+            && js(&other, "innerWidth")
+                .and_then(|width| width.as_u64())
+                .is_some_and(|width| (200..650).contains(&width))
+    });
+
+    js(
+        &ui,
+        "document.querySelector('.address-field').click(), true",
+    );
+    until("shell overlay hides native page surfaces", || {
+        !first.is_mapped() && !other.is_mapped()
+    });
+    js(&ui, "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})), true");
+    until("dismissing overlay restores split", || {
+        first.is_mapped() && other.is_mapped()
+    });
+
+    js(&other, "document.querySelector('#download').click(), true");
+    until("WebKit download writes the fixture payload", || {
+        std::fs::read(profile.join("fixture.txt")).is_ok_and(|bytes| bytes == b"rove download")
+            && storage.load_downloads().is_ok_and(|items| {
+                items
+                    .iter()
+                    .any(|item| item.state == crate::downloads::DownloadState::Finished)
+            })
+    });
+
+    command(&ui, json!({"type":"settingsOpen","pane":"about"}));
+    until(
+        "bundled settings chunk loads through the custom protocol",
+        || {
+            js(&ui, "document.querySelector('.about-brand')?.textContent.includes('Linux / WebKitGTK') ?? false")
+            == Some(json!(true))
+        },
+    );
+    command(&ui, json!({"type":"activate","id":other_id}));
+
+    command(&ui, json!({"type":"window","action":"close"}));
+    until("trusted UI can close the window", || {
+        !app.borrow().window.is_visible()
+    });
+    let saved = storage.load().unwrap();
+    assert!(saved.onboarding.completed);
+    assert_eq!(saved.active_tab, other_id);
+    assert_eq!(
+        saved.active().unwrap().split_with.as_deref(),
+        Some(id.as_str())
+    );
+    assert!(storage
+        .search("second")
+        .is_ok_and(|entries| !entries.is_empty()));
+    drop((ui, first, other, app));
+    let restored = App::new(&profile, vec![]).unwrap();
+    until(
+        "a new host restores both views and persistent site data",
+        || {
+            let app = restored.borrow();
+            let Some(other) = app.pages.view(&other_id) else {
+                return false;
+            };
+            if app.state.active_tab != other_id
+                || !other.is_mapped()
+                || !app.pages.view(&id).is_some_and(|view| view.is_mapped())
+                || other.is_loading()
+            {
+                return false;
+            }
+            drop(app);
+            js(&other, "localStorage.getItem('rove-test')") == Some(json!("kept"))
+        },
+    );
+    restored.borrow().quit().unwrap();
+    until("restored window closes", || {
+        !restored.borrow().window.is_visible()
+    });
+    drop(restored);
+    drop(storage);
+    std::fs::remove_dir_all(profile).unwrap();
+}
+
+fn command(ui: &GtkWebView, command: Value) {
+    let body = serde_json::to_string(&command.to_string()).unwrap();
+    assert_eq!(
+        js(ui, &format!("window.ipc.postMessage({body}), true")),
+        Some(json!(true))
+    );
+}
+
+fn js(view: &GtkWebView, script: &str) -> Option<Value> {
+    let result = Rc::new(RefCell::new(None));
+    let reply = result.clone();
+    view.evaluate_javascript(
+        &format!("JSON.stringify(({script}))"),
+        None,
+        None,
+        None::<&gtk::gio::Cancellable>,
+        move |value| {
+            *reply.borrow_mut() = Some(
+                value
+                    .ok()
+                    .and_then(|value| serde_json::from_str(&value.to_string()).ok()),
+            );
+        },
+    );
+    until("JavaScript callback", || result.borrow().is_some());
+    let value = result.borrow_mut().take().flatten();
+    value
+}
+
+fn until(description: &str, mut predicate: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let context = glib::MainContext::default();
+    loop {
+        while context.pending() {
+            context.iteration(false);
+        }
+        if predicate() {
+            return;
+        }
+        assert!(Instant::now() < deadline, "timed out: {description}");
+        thread::sleep(Duration::from_millis(15));
+    }
+}
+
+struct Fixture {
+    listener: String,
+    done: Arc<AtomicBool>,
+    worker: Option<thread::JoinHandle<()>>,
+}
+
+impl Fixture {
+    fn start() -> Self {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let done = Arc::new(AtomicBool::new(false));
+        let stopping = done.clone();
+        let worker = thread::spawn(move || {
+            for socket in listener.incoming().flatten() {
+                if stopping.load(Ordering::Relaxed) {
+                    break;
+                }
+                thread::spawn(|| {
+                    let _ = respond(socket);
+                });
+            }
+        });
+        Self {
+            listener: address,
+            done,
+            worker: Some(worker),
+        }
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("http://{}/{path}", self.listener)
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        self.done.store(true, Ordering::Relaxed);
+        let _ = TcpStream::connect(&self.listener);
+        let _ = self.worker.take().unwrap().join();
+    }
+}
+
+fn respond(mut stream: TcpStream) -> std::io::Result<()> {
+    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+    let mut request = String::new();
+    let mut reader = BufReader::new(&mut stream);
+    reader.read_line(&mut request)?;
+    let mut header = String::new();
+    while reader.read_line(&mut header)? != 0 && header != "\r\n" {
+        header.clear();
+    }
+    let route = request.split_whitespace().nth(1).unwrap_or("/");
+    let (headers, body) = if route == "/download" {
+        ("Content-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=fixture.txt", "rove download".into())
+    } else {
+        let title = match route {
+            "/first" => "first",
+            "/second" => "second",
+            "/third" => "third",
+            _ => "fixture",
+        };
+        (
+            "Content-Type: text/html; charset=utf-8",
+            format!(
+                r#"<!doctype html><title>{title}</title><main>rove rove</main>
+            <a id="next" href="/second">next</a><a id="download" href="/download">download</a>"#,
+            ),
+        )
+    };
+    write!(
+        stream,
+        "HTTP/1.1 200 OK\r\n{headers}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )?;
+    Ok(())
+}

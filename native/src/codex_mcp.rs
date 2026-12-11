@@ -131,10 +131,10 @@ fn authorize(command: &Command) -> Result<(), &'static str> {
     match command {
         Command::Codex(_)
         | Command::Page(
-            PageCommand::Snapshot { .. }
-            | PageCommand::Click { .. }
-            | PageCommand::Fill { .. }
-            | PageCommand::Scroll { .. },
+            PageCommand::Snapshot { frame: None, .. }
+            | PageCommand::Click { frame: None, .. }
+            | PageCommand::Fill { frame: None, .. }
+            | PageCommand::Scroll { frame: None, .. },
         ) => Ok(()),
         _ => Err("invalid_request"),
     }

@@ -96,5 +96,5 @@ watch(() => b.settings.favoritesPerRow, async (_, __, onCleanup) => {
       <Icon name="plus" />
     </button>
   </div>
-  <FavoriteMenu v-if="!b.native" />
+  <FavoriteMenu v-if="!b.nativePopup" />
 </template>

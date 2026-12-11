@@ -102,16 +102,21 @@ const navigationIds = [
   ["extensions"],
   ["experimental"],
 ] as const satisfies readonly (readonly SettingsPane[])[];
+const windowsPanes = new Set<SettingsPane>(["ai-agent", "passwords", "extensions", "translation", "accessibility"]);
 const navigationGroups = navigationIds.map((ids) =>
-  ids.map((id) => SETTINGS_PANES.find((item) => item.id === id)!),
-);
+  ids.filter((id) => !b.linux || !windowsPanes.has(id))
+    .map((id) => SETTINGS_PANES.find((item) => item.id === id)!),
+).filter((items) => items.length);
 const navigationOrder = navigationGroups.flat().map((item) => item.id);
 const engineIcons: Partial<Record<Settings["searchEngine"], string>> = {
   google: googleIcon,
   bing: bingIcon,
   duckDuckGo: duckDuckGoIcon,
 };
-const pane = computed(() => settingsPane(props.url));
+const pane = computed(() => {
+  const id = settingsPane(props.url);
+  return b.linux && windowsPanes.has(id) ? "general" : id;
+});
 const paneMeta = computed(() => SETTINGS_PANES.find((item) => item.id === pane.value)!);
 const paneDir = ref<0 | 1 | -1>(0);
 let focusSuggestions = false;
@@ -133,11 +138,12 @@ const words = computed(() => settingsSearchWords(query.value));
 function matches(...text: string[]) {
   return matchesSettingsSearch(words.value, ...text);
 }
-const permissionDetail = computed(() => settingsPermission(props.url));
+const permissionDetail = computed(() => b.linux ? undefined : settingsPermission(props.url));
 const morePermissions = ref(false);
 const permissionSiteFilter = ref("");
 let permissionBack = false;
 const visiblePermissions = computed(() => {
+  if (b.linux) return [];
   if (!searching.value) return pane.value === "privacy" ? sitePermissionOrder : [];
   if (matches(b.t("隐私"), b.t("网站权限"), b.t("网站权限默认行为"), "privacy site permissions default")) {
     return sitePermissionOrder;
@@ -182,7 +188,7 @@ type Row = {
 type Group = { pane: SettingsPane; title: string; rows: Row[] };
 const devtoolsMcpFromEnv = window.__ERA_DEVTOOLS_MCP_FROM_ENV__ === true;
 const startupSettings = settingsFor(window.__ERA_INITIAL_STATE__?.settings);
-const restartRequired = computed(() => b.native && (
+const restartRequired = computed(() => b.nativePopup && (
   b.settings.secureDns !== startupSettings.secureDns ||
   b.settings.webRtcAddressProtection !== startupSettings.webRtcAddressProtection ||
   (!devtoolsMcpFromEnv && b.settings.devtoolsMcp !== startupSettings.devtoolsMcp)
@@ -576,15 +582,22 @@ const groups = computed<Group[]>(() => [
     ],
   },
 ]);
+const windowsRows = new Set([
+  "default", "sleep", "tracking-protection", "font-fingerprint-protection",
+  "secure-dns", "webRtcAddressProtection", "devtoolsMcp", "suggestions", "search-privacy",
+]);
 const visibleGroups = computed(() =>
   groups.value.flatMap((group) => {
+    if (b.linux && windowsPanes.has(group.pane)) return [];
     if (!searching.value && group.pane !== pane.value) return [];
     const meta = SETTINGS_PANES.find((p) => p.id === group.pane)!;
     const rows = group.rows.filter(
       (row) =>
-        !searching.value ||
-        matches(b.t(meta.title), meta.keywords, group.title) ||
-        matches(row.title, row.detail, row.keywords || "", row.action || ""),
+        (!b.linux || !windowsRows.has(row.id)) && (
+          !searching.value ||
+          matches(b.t(meta.title), meta.keywords, group.title) ||
+          matches(row.title, row.detail, row.keywords || "", row.action || "")
+        ),
     );
     return rows.length ? [{ ...group, rows, key: group.rows[0]!.id }] : [];
   }),
@@ -595,7 +608,7 @@ const visibleSpaces = computed(() =>
   ),
 );
 const visibleShortcuts = computed(() =>
-  SHORTCUTS.map((item) => ({
+  SHORTCUTS.filter(({ id }) => !b.linux || !["reader", "readAloud", "copyScreenshot"].includes(id)).map((item) => ({
     id: item.id,
     title: b.t(item.title),
     group: b.t(item.group),
@@ -628,12 +641,12 @@ const showAboutResult = computed(() =>
 );
 const extensionSummary = computed(() => b.t("加载本地 Chrome 扩展或从 Chrome 网上应用店安装。"));
 const showExtensionsResult = computed(() =>
-  searching.value && matches(b.t("扩展"), extensionSummary.value, "extension plugin 插件 Manifest V3"),
+  !b.linux && searching.value && matches(b.t("扩展"), extensionSummary.value, "extension plugin 插件 Manifest V3"),
 );
 const aiAgentPane = SETTINGS_PANES.find((item) => item.id === "ai-agent")!;
 const codexSummary = computed(() => [CODEX_ALLOW_ALL, ...CODEX_SITE_LISTS.map(([, title]) => title)]
   .map((label) => b.t(label)).join(b.settings.language === "en" ? ", " : "、"));
-const showAiAgentResult = computed(() => searching.value && matches(
+const showAiAgentResult = computed(() => !b.linux && searching.value && matches(
   b.t(aiAgentPane.title), b.t("网站访问"), aiAgentPane.keywords, codexSummary.value,
 ));
 const noResults = computed(

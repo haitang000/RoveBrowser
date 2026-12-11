@@ -79,7 +79,7 @@ function save(create = false) {
           b.state.theme === "light" ? b.t('切换深色模式') : b.t('切换浅色模式')
         }}
       </button>
-      <p class="settings-note">Rove · Windows / WebView2</p>
+      <p class="settings-note">Rove · {{ b.linux ? 'Linux / WebKitGTK' : 'Windows / WebView2' }}</p>
     </section>
   </div>
 </template>

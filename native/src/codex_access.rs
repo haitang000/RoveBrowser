@@ -30,6 +30,7 @@ pub enum SiteList {
     Blocklist,
 }
 
+#[cfg(any(windows, test))]
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub enum SiteAccess {
     Blocked,
@@ -72,10 +73,12 @@ impl CodexAccess {
         Ok(())
     }
 
+    #[cfg(windows)]
     pub fn has_automatic_access(&self) -> bool {
         self.allow_all || !self.allowlist.is_empty()
     }
 
+    #[cfg(any(windows, test))]
     pub fn for_url(&self, url: &str) -> SiteAccess {
         let Some(url) = Url::parse(url).ok().filter(is_web) else {
             return SiteAccess::Manual;

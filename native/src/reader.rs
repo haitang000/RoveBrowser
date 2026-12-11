@@ -1,8 +1,13 @@
 //! Behavioral port of Zigzag Web/Reader.swift (79437afc), Zigao Wang, Apache-2.0.
 //! Extract in a named isolated world; render only sanitized markup, with scripts off.
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
-use std::{collections::HashSet, rc::Rc};
+use serde_json::json;
+#[cfg(windows)]
+use serde_json::Value;
+use std::collections::HashSet;
+#[cfg(windows)]
+use std::rc::Rc;
+#[cfg(windows)]
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -68,10 +73,12 @@ pub struct Article {
     pub url: String,
 }
 
+#[cfg(windows)]
 fn evaluate(core: &ICoreWebView2, expression: String, reply: crate::web_script::Reply) {
     crate::web_script::evaluate(core, "Rove Reader", expression, || true, reply);
 }
 
+#[cfg(windows)]
 pub fn probe(core: &ICoreWebView2, url: &str, report: impl Fn(bool) + 'static) {
     let script = format!("(()=>{{if(location.href!=={})return false;{};const available=isProbablyReaderable(document,{{minScore:10,minContentLength:100}});if(available){{if(typeof window.__roveReader?.take!=='function'){{{}\n{}\n}}window.__roveReader.prepare();}}return available;}})()", json!(url), include_str!("reader/Readability-readerable.js"), include_str!("reader/Readability.js"), include_str!("reader/extract.js"));
     evaluate(
@@ -81,6 +88,7 @@ pub fn probe(core: &ICoreWebView2, url: &str, report: impl Fn(bool) + 'static) {
     );
 }
 
+#[cfg(windows)]
 pub fn extract(core: &ICoreWebView2, url: &str, report: impl Fn(Option<Article>) + 'static) {
     let script = format!("(()=>{{if(location.href!=={})return null;if(typeof window.__roveReader?.take!=='function'){{{}\n{}\n}}return window.__roveReader.take();}})()", json!(url), include_str!("reader/Readability.js"), include_str!("reader/extract.js"));
     evaluate(

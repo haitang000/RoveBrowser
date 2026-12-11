@@ -29,7 +29,6 @@ const b = useBrowser(),
   completion = ref<CompletionMatch>(),
   composing = ref(false);
 let previous: HTMLElement | null = null,
-  historyTimer: ReturnType<typeof setTimeout>,
   suggestTimer: ReturnType<typeof setTimeout>,
   typedBeforeScope = "",
   pointer: { x: number; y: number } | undefined;
@@ -44,9 +43,9 @@ const suffix = computed(() => {
 });
 const kept = () => [...b.state.tabs.map((tab) => tab.url), ...b.state.favorites.map((item) => item.url), ...(b.state.pins || []).map((item) => item.url)];
 const results = computed(() => {
-  if (scope.value) return scopedResults(scope.value, typed.value, b.suggestions, b.history);
+  if (scope.value) return scopedResults(scope.value, typed.value, b.suggestions, b.commandHistory);
   const editing = b.commandMode === "edit" && typed.value === currentUrl.value;
-  const ranked = rankCommands(typed.value, { state: b.state, recent: b.recent, history: b.history, suggestions: b.suggestions, editingCurrent: editing });
+  const ranked = rankCommands(typed.value, { state: b.state, recent: b.recent, history: b.commandHistory, suggestions: b.suggestions, editingCurrent: editing });
   const match = completion.value;
   if (!match || !typed.value.trim()) return ranked;
   const top: CommandRow = { kind: { type: "open", url: match.url }, title: displayUrl(match.url), detail: "", icon: "globe", action: "Open", key: `completion:${match.url}` };
@@ -57,10 +56,9 @@ const results = computed(() => {
 });
 function domain(site: SiteSearch) { return site.home.replace(/^https?:\/\//, "").split(".").slice(-2).join("."); }
 function refreshRemote() {
-  clearTimeout(historyTimer);
   clearTimeout(suggestTimer);
   const query = scope.value && !typed.value.trim() ? domain(scope.value) : typed.value;
-  historyTimer = setTimeout(() => b.send({ type: "history", query }), 100);
+  b.searchCommandHistory(query);
   const suggest = suggestionQuery(typed.value);
   if (suggest && b.settings.searchSuggestions && b.settings.searchEngine === "google") suggestTimer = setTimeout(() => b.suggest(suggest), 90);
   else b.suggestions = [];
@@ -73,7 +71,7 @@ function onInput(event: Event) {
   const caretAtEnd = input.selectionStart === text.length && input.selectionEnd === text.length;
   const allowed = !scope.value && completionAllowed(text, typed.value + suffix.value, typed.value, deleting, caretAtEnd, composing.value);
   typed.value = text;
-  completion.value = allowed ? nextCompletion(previousMatch, completionFor(text, b.history, kept()), text) : undefined;
+  completion.value = allowed ? nextCompletion(previousMatch, completionFor(text, b.commandHistory, kept()), text) : undefined;
   selected.value = 0;
   refreshRemote();
 }
@@ -195,9 +193,9 @@ function key(event: KeyboardEvent) {
   if (event.key === "ArrowRight" && suffix.value && field.value?.selectionStart === typed.value.length) acceptCompletion();
   if (event.key === "Backspace" && scope.value && !typed.value) { event.preventDefault(); leaveScope(); }
 }
-watch([typed, scope, () => b.history], () => {
+watch([typed, scope, () => b.commandHistory], () => {
   if (scope.value || !completion.value) return;
-  completion.value = nextCompletion(completion.value, completionFor(typed.value, b.history, kept()), typed.value);
+  completion.value = nextCompletion(completion.value, completionFor(typed.value, b.commandHistory, kept()), typed.value);
 });
 watch(() => b.historyVersion, () => { if (b.commandOpen) refreshRemote(); });
 watch(selected, async () => {
@@ -217,7 +215,7 @@ watch(() => b.commandOpen, async (open) => {
     field.value?.focus();
     field.value?.select();
   } else {
-    clearTimeout(historyTimer);
+    b.resetCommandHistory();
     clearTimeout(suggestTimer);
     previous?.focus();
   }
@@ -230,7 +228,7 @@ function dismissOutside(event: PointerEvent) {
 }
 onMounted(() => document.addEventListener("pointerdown", dismissOutside, true));
 onBeforeUnmount(() => {
-  clearTimeout(historyTimer);
+  b.resetCommandHistory();
   clearTimeout(suggestTimer);
   document.removeEventListener("pointerdown", dismissOutside, true);
 });

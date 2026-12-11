@@ -1,4 +1,5 @@
 export const english: Readonly<Record<string, string>> = {
+  "Linux 版暂未支持导入浏览器数据。": "Importing browser data is not available on Linux yet.",
   "新标签位置": "New tab position",
   "选择新标签出现在列表底部，还是当前标签下方。当前标签已固定时，新标签会放在普通标签区顶部。": "Choose whether new tabs appear at the bottom of the list or below the current tab. When the current tab is pinned, new tabs go at the top of the regular tabs.",
   "列表底部": "Bottom of list",

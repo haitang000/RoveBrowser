@@ -1,9 +1,9 @@
 use crate::downloads::DownloadItem;
 use crate::model::State;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OpenFlags};
 use serde::Serialize;
 use std::path::Path;
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub struct Entry {
     title: String,
     url: String,
@@ -20,6 +20,10 @@ impl Storage {
         crate::history::migrate(&mut conn)?;
         conn.execute("CREATE INDEX IF NOT EXISTS history_recent ON history(visited DESC, url DESC)", [])?;
         conn.execute("CREATE INDEX IF NOT EXISTS history_popular ON history(visit_count DESC, visited DESC, url DESC)", [])?;
+        Ok(Self { conn })
+    }
+    pub fn open_read_only(path: &Path) -> rusqlite::Result<Self> {
+        let conn = Connection::open_with_flags(path.join("era.sqlite"), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         Ok(Self { conn })
     }
     pub fn load(&self) -> Result<State, Box<dyn std::error::Error>> {
@@ -69,7 +73,7 @@ impl Storage {
         tx.commit()
     }
     pub fn search(&self, text: &str) -> rusqlite::Result<Vec<Entry>> {
-        let mut q=self.conn.prepare("SELECT title,url FROM history WHERE instr(lower(title),lower(?1))>0 OR instr(lower(url),lower(?1))>0 ORDER BY visited DESC LIMIT 30")?;
+        let mut q=self.conn.prepare_cached("SELECT title,url FROM history WHERE instr(lower(title),lower(?1))>0 OR instr(lower(url),lower(?1))>0 ORDER BY visited DESC LIMIT 30")?;
         let entries = q
             .query_map([text], |r| {
                 Ok(Entry {

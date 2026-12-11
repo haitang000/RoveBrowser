@@ -13,7 +13,7 @@ const tab = computed(() => props.pane ?? b.active);
 const id = computed(() => tab.value?.id);
 const reading = computed(() => Boolean(id.value && b.reader.id === id.value));
 const waiting = computed(() => Boolean(id.value && b.reader.waiting === id.value));
-const codexAutomatic = computed(() => b.native && id.value === b.active?.id
+const codexAutomatic = computed(() => b.nativePopup && id.value === b.active?.id
   && codexSiteAccess(b.settings.codexAccess, tab.value?.url ?? "") === "automatic");
 const canRead = computed(() => id.value && (reading.value || waiting.value || b.reader.available.includes(id.value)));
 const address = computed(() => isSettingsUrl(tab.value?.url) ? b.t("设置")
@@ -63,7 +63,7 @@ function act(type: "back" | "forward" | "reload" | "reader") {
       <button v-else-if="b.codexSharedTab && b.codexSharedTab === id" class="icon-button codex-sharing" type="button"
         :aria-label="b.t('停止与 Codex 共享')" :title="b.t('停止与 Codex 共享')"
         @click="b.send({ type: 'codexStopSharing' })">Codex</button>
-      <button v-if="b.native && !b.onboardingOpen" ref="extensionTrigger" type="button" class="icon-button extension-menu-trigger"
+      <button v-if="b.nativePopup && !b.onboardingOpen" ref="extensionTrigger" type="button" class="icon-button extension-menu-trigger"
         :class="{ chosen: extensionsOpen }" :aria-label="b.t('扩展')" :title="b.t('扩展')"
         aria-haspopup="dialog" :aria-expanded="extensionsOpen"
         @click="b.toggleExtensionMenu($event.currentTarget as HTMLElement, id)">

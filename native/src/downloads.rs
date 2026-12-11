@@ -4,6 +4,7 @@
 //! half-finished file. The WebView2 operation lives in the host; this module is
 //! pure data so it can be unit tested without a browser.
 use serde::{Deserialize, Serialize};
+#[cfg(windows)]
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 
 /// Zigzag keeps the newest 50 finished/paused downloads between launches.
@@ -165,6 +166,7 @@ impl Downloads {
     }
 }
 
+#[cfg(windows)]
 pub fn is_security_interrupt(reason: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON) -> bool {
     matches!(
         reason,
@@ -177,6 +179,7 @@ pub fn is_security_interrupt(reason: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON) -> 
 
 /// Zigzag shows the reason in a few plain words; WebView2's enum is much wider,
 /// so keep the common causes specific and fall back to a calm generic line.
+#[cfg(windows)]
 pub fn interrupt_reason_text(reason: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON) -> String {
     let text = if reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED {
         "已取消"
@@ -325,6 +328,7 @@ mod tests {
         assert!(done.exists);
     }
     #[test]
+#[cfg(windows)]
     fn interrupt_reasons_are_plain_words() {
         assert_eq!(
             interrupt_reason_text(COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED),

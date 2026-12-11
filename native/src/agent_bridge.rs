@@ -53,31 +53,102 @@ pub enum BrowserCommand {
     Activate { id: String },
     #[serde(rename = "browser_close")]
     Close { id: String },
+    #[serde(rename = "browser_back")]
+    Back { id: String },
+    #[serde(rename = "browser_forward")]
+    Forward { id: String },
+    #[serde(rename = "browser_reload")]
+    Reload { id: String },
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "op", deny_unknown_fields)]
 pub enum PageCommand {
+    #[serde(rename = "page_frames")]
+    Frames { id: String },
     #[serde(rename = "page_snapshot")]
     Snapshot {
         id: String,
+        frame: Option<String>,
         #[serde(default)]
         offset: u32,
     },
     #[serde(rename = "page_click")]
-    Click { id: String, snapshot: String, element: u32 },
+    Click { id: String, frame: Option<String>, snapshot: String, element: u32 },
     #[serde(rename = "page_fill")]
-    Fill { id: String, snapshot: String, element: u32, text: String },
+    Fill { id: String, frame: Option<String>, snapshot: String, element: u32, text: String },
     #[serde(rename = "page_scroll")]
-    Scroll { id: String, dx: i32, dy: i32 },
+    Scroll { id: String, frame: Option<String>, dx: i32, dy: i32 },
+    #[serde(rename = "page_options")]
+    Options {
+        id: String,
+        frame: Option<String>,
+        snapshot: String,
+        element: u32,
+        #[serde(default)]
+        offset: u32,
+    },
+    #[serde(rename = "page_select")]
+    Select { id: String, frame: Option<String>, snapshot: String, element: u32, options: Vec<u32> },
+    #[serde(rename = "page_key")]
+    Key {
+        id: String,
+        frame: Option<String>,
+        snapshot: String,
+        element: Option<u32>,
+        key: String,
+        #[serde(default)]
+        modifiers: Vec<KeyModifier>,
+    },
+    #[serde(rename = "page_pointer")]
+    Pointer { id: String, snapshot: String, event: PointerEvent },
 }
 
 impl PageCommand {
     pub fn tab_id(&self) -> &str {
         match self {
-            Self::Snapshot { id, .. } | Self::Click { id, .. } | Self::Fill { id, .. } | Self::Scroll { id, .. } => id,
+            Self::Frames { id }
+            | Self::Snapshot { id, .. }
+            | Self::Click { id, .. }
+            | Self::Fill { id, .. }
+            | Self::Scroll { id, .. }
+            | Self::Options { id, .. }
+            | Self::Select { id, .. }
+            | Self::Key { id, .. }
+            | Self::Pointer { id, .. } => id,
         }
     }
+
+    pub fn frame(&self) -> Option<&str> {
+        match self {
+            Self::Snapshot { frame, .. }
+            | Self::Click { frame, .. }
+            | Self::Fill { frame, .. }
+            | Self::Scroll { frame, .. }
+            | Self::Options { frame, .. }
+            | Self::Select { frame, .. }
+            | Self::Key { frame, .. } => frame.as_deref(),
+            Self::Frames { .. } | Self::Pointer { .. } => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum KeyModifier { Alt, Ctrl, Meta, Shift }
+
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PointerButton { #[default] Left, Middle, Right }
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PointerEvent {
+    Move { x: u32, y: u32 },
+    Click { x: u32, y: u32, #[serde(default)] button: PointerButton },
+    DoubleClick { x: u32, y: u32 },
+    Drag { x: u32, y: u32, to_x: u32, to_y: u32 },
+    Wheel { x: u32, y: u32, dx: i32, dy: i32 },
 }
 
 #[derive(Deserialize)]

@@ -219,6 +219,7 @@ watch(
     () => b.active?.id,
     () => b.active?.splitWith,
     () => b.sidebarResizing,
+    () => b.linux && b.findOpen,
     preferredRatio,
     resizing,
   ],
@@ -302,7 +303,7 @@ function resize(e: PointerEvent) {
     class="page-area"
     :inert="b.spaceFormOpen"
     :aria-hidden="b.spaceFormOpen ? true : undefined"
-    :class="{ split: other, resizing: resizing || b.sidebarResizing, 'sidebar-motion-preview': sidebarMotion && !b.native }"
+    :class="{ split: other, resizing: resizing || b.sidebarResizing, 'sidebar-motion-preview': sidebarMotion && !b.native, 'linux-find': b.linux && b.findOpen }"
     :style="{ '--split-ratio': ratio }"
   >
     <div ref="leftPane" class="page-pane" :role="other ? 'region' : undefined" :aria-label="other ? b.t('左侧窗格') : undefined">
@@ -380,7 +381,7 @@ function resize(e: PointerEvent) {
         </div>
       </div></template
     >
-    <SplitControls v-if="!b.native" />
+    <SplitControls v-if="!b.nativePopup" />
     <div v-if="b.tabSplitGuide" class="split-drop-target">
       <Icon name="split" :size="24" /><span>{{ b.t('拖到这里，打开左右分屏') }}</span>
     </div>

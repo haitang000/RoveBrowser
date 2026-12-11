@@ -48,12 +48,7 @@ const MAX_LINKS: usize = 16;
 const RETRY_AFTER: Duration = Duration::from_secs(10 * 60);
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-pub fn same_origin(a: &str, b: &str) -> bool {
-    match (url::Url::parse(a), url::Url::parse(b)) {
-        (Ok(a), Ok(b)) => matches!(a.scheme(), "http" | "https") && a.origin() == b.origin(),
-        _ => false,
-    }
-}
+pub use crate::model::same_origin;
 
 /// The site key icons are cached by: scheme, host and port, never a path.
 pub fn origin_of(url: &str) -> Option<String> {

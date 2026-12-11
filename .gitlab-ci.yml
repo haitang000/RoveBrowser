@@ -1,5 +1,4 @@
-# GitLab CI: verify the web client, then build the same Windows installer and
-# portable zip that `npm run installer` produces locally.
+# Verify the web client and reuse its build in the Linux and Windows packages.
 workflow:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
@@ -38,6 +37,36 @@ frontend:
     paths:
       - dist/
     expire_in: 1 week
+
+linux-package:
+  stage: package
+  image: rust:1.99.1-bookworm
+  needs:
+    - job: frontend
+      artifacts: true
+  timeout: 40 minutes
+  variables:
+    CARGO_HOME: "$CI_PROJECT_DIR/.cache/cargo"
+    CARGO_TERM_COLOR: always
+  cache:
+    key:
+      prefix: linux-x64-bookworm-rust-1.99.1
+      files:
+        - native/Cargo.lock
+    paths:
+      - .cache/cargo/registry/index/
+      - .cache/cargo/registry/cache/
+  before_script:
+    - apt-get update
+    - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev nodejs
+  script:
+    - bash scripts/package-linux.sh
+  artifacts:
+    name: "$CI_PROJECT_NAME-$CI_COMMIT_SHORT_SHA-linux-x64"
+    paths:
+      - release/Rove-*-linux-x64.tar.gz
+      - release/Rove-*-linux-x64.tar.gz.sha256
+    expire_in: 1 month
 
 # Mirrors .github/workflows/release.yml: build the x64 MSVC release with the
 # static CRT, then compile the Inno Setup installer and the portable zip.

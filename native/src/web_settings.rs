@@ -1,6 +1,6 @@
 //! WebView2 equivalents of Zigzag's WebKit preferences and browsing-data actions.
 use crate::settings::{Settings, TrackingProtection};
-use serde::{Deserialize, Serialize};
+pub use crate::settings::BrowsingDataKind;
 use serde_json::{Map, Value};
 use std::{
     fs,
@@ -35,15 +35,6 @@ pub fn browsing_builder(
         );
     }
     builder.with_additional_browser_args(args)
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum BrowsingDataKind {
-    History,
-    Cache,
-    SiteData,
-    Downloads,
 }
 
 pub fn set_tracking_protection(

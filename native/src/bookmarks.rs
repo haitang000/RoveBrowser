@@ -3,6 +3,7 @@
 use crate::model::{favorite_url, new_id, Command, Favorite, State, Tab, MAX_FAVORITES};
 
 // Tab.site(of:) and isSignIn, preserving sign-in/redirects in their existing controller.
+#[cfg(any(windows, test))]
 pub fn leaves_site(here: &str, there: &str) -> bool {
     fn site(url: &url::Url) -> String {
         let host = url.host_str().unwrap_or("").to_lowercase();
@@ -590,7 +591,7 @@ impl State {
                     .find(|f| &f.id == id)
                 {
                     f.title = title.trim().into();
-                    if !crate::favicon::same_origin(&f.url, &url) {
+                    if !crate::model::same_origin(&f.url, &url) {
                         f.favicon = None;
                     }
                     f.url = url;

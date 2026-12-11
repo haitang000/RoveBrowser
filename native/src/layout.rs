@@ -1,6 +1,29 @@
 //! Resize live pages before the shell renderer has produced its next layout.
+#[cfg(any(windows, test))]
 use crate::model::Rect;
 use serde::Deserialize;
+
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub struct Appearance {
+    pub start: [u8; 3],
+    pub end: [u8; 3],
+    pub angle: f64,
+    pub dark: bool,
+    pub reduce_motion: bool,
+}
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            start: [66, 80, 107],
+            end: [27, 35, 53],
+            angle: 135.,
+            dark: false,
+            reduce_motion: false,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Deserialize)]
 pub struct Viewport {
@@ -14,6 +37,7 @@ impl Viewport {
             .all(|n| n.is_finite() && n > 0. && n < 32000.)
     }
 
+    #[cfg(any(windows, test))]
     pub fn matches(self, current: Self) -> bool {
         // Chromium reports integer CSS pixels; winit retains fractional DPI units.
         self.valid()
@@ -22,23 +46,27 @@ impl Viewport {
     }
 }
 
+#[cfg(any(windows, test))]
 fn sidebar(viewport: Viewport, preferred: Option<f64>) -> f64 {
     let width = preferred.unwrap_or(if viewport.width <= 740. { 216. } else { 240. });
     width.min((viewport.width - 248.).clamp(192., 480.))
 }
 
 const MIN_SPLIT_RATIO: f64 = 0.2;
+#[cfg(any(windows, test))]
 const MIN_PANE_WIDTH: f64 = 260.;
 
 pub(crate) fn normalize_split_ratio(ratio: f64) -> f64 {
     ratio.clamp(MIN_SPLIT_RATIO, 1. - MIN_SPLIT_RATIO)
 }
 
+#[cfg(any(windows, test))]
 pub(crate) fn clamp_split_ratio(ratio: f64, width: f64) -> f64 {
     let minimum = MIN_SPLIT_RATIO.max(MIN_PANE_WIDTH / width.max(1.)).min(0.5);
     ratio.clamp(minimum, 1. - minimum)
 }
 
+#[cfg(any(windows, test))]
 pub(crate) fn split_left_width(ratio: f64, width: f64) -> f64 {
     (width * clamp_split_ratio(ratio, width)).floor()
 }
@@ -46,6 +74,7 @@ pub(crate) fn split_left_width(ratio: f64, width: f64) -> f64 {
 /// Preserve the DOM's borders, caption/header heights, split share and gap.
 /// Only the flex dimensions change. The next current-viewport DOM report remains
 /// authoritative for transitions and changes to the shell's appearance.
+#[cfg(any(windows, test))]
 pub fn resized(
     primary: Rect,
     secondary: Option<Rect>,

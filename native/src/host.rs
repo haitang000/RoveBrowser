@@ -79,6 +79,30 @@ struct BrowsingDataClear {
     view: Option<WebView>,
 }
 
+enum HistoryAction {
+    Back,
+    Forward,
+    Reload,
+}
+
+impl HistoryAction {
+    fn available(&self, page: &WebView) -> wry::Result<bool> {
+        match self {
+            Self::Back => page.can_go_back(),
+            Self::Forward => page.can_go_forward(),
+            Self::Reload => Ok(true),
+        }
+    }
+
+    fn navigate(self, page: &WebView) -> wry::Result<()> {
+        match self {
+            Self::Back => page.go_back(),
+            Self::Forward => page.go_forward(),
+            Self::Reload => page.reload(),
+        }
+    }
+}
+
 // Match theme.css --surface, including the empty frame before a document paints.
 fn app_icon() -> Result<Icon, Box<dyn std::error::Error>> {
     let image = image::load_from_memory(include_bytes!("../assets/icon.png"))?.into_rgba8();
@@ -166,6 +190,10 @@ enum Event {
     SplitExited(u64),
     DataCleared(BrowsingDataKind, bool),
     HistoryCleared(bool),
+    HistorySearch(
+        crate::history_search::Request,
+        rusqlite::Result<Vec<crate::storage::Entry>>,
+    ),
     HistoryPage(String, rusqlite::Result<crate::history::Page>),
     HistoryEdited(String, rusqlite::Result<(bool, bool)>),
     Command(Command),
@@ -234,6 +262,7 @@ enum Event {
 }
 struct Page {
     permission_document: Rc<permissions::Document>,
+    agent_frames: Rc<crate::agent_frames::Frames>,
     media: Rc<crate::site::MediaPlayback>,
     view: WebView,
     save_path: crate::page_output::SavePath,
@@ -542,6 +571,7 @@ struct App {
     state: State,
     storage: Storage,
     session_writer: crate::session_writer::SessionWriter,
+    history_search: crate::history_search::Search,
     next_session_save: Option<Instant>,
     pending_publish: Cell<bool>,
     state_publisher: crate::state_snapshot::Publisher,
@@ -646,6 +676,10 @@ pub fn run(update_message: Option<String>) -> Result<(), Box<dyn std::error::Err
     let save_proxy = proxy.clone();
     let session_writer = crate::session_writer::SessionWriter::new(&data, move |error| {
         let _ = save_proxy.send_event(Event::StorageWriteError(error));
+    })?;
+    let history_proxy = proxy.clone();
+    let history_search = crate::history_search::Search::new(data.clone(), move |request, result| {
+        let _ = history_proxy.send_event(Event::HistorySearch(request, result));
     })?;
     let external_proxy = proxy.clone();
     instance.listen(move |urls| { let _ = external_proxy.send_event(Event::ExternalUrls(urls)); });
@@ -754,6 +788,7 @@ pub fn run(update_message: Option<String>) -> Result<(), Box<dyn std::error::Err
         state,
         storage,
         session_writer,
+        history_search,
         next_session_save: None,
         pending_publish: Cell::new(false),
         state_publisher: crate::state_snapshot::Publisher::default(),
@@ -1637,6 +1672,7 @@ impl App {
         let error_page = crate::error_page::install(&view, self.state.theme == "dark", &self.state.settings.language)?;
         let page = Page {
             permission_document: Default::default(),
+            agent_frames: Rc::default(),
             media: Rc::default(),
             resize_surface: Rc::new(crate::resize_surface::Surface::new(view.hwnd(), Some(view.webview()), self.resize_appearance)),
             view, url: url.clone(), clip: Rc::new(WindowClip::default()), save_path: Default::default(),
@@ -2497,6 +2533,7 @@ impl App {
         media.install(&view)?;
         let page = Page {
             permission_document,
+            agent_frames: Rc::default(),
             media,
             resize_surface: Rc::new(crate::resize_surface::Surface::new(view.hwnd(), Some(view.webview()), self.resize_appearance)),
             view,
@@ -3170,13 +3207,27 @@ impl App {
         self.close_page_menu();
         self.reconcile_page_fullscreen()?;
         if !self.state.onboarding.completed { return self.sync_layout(); }
-        if self.reader.as_ref().is_some_and(|r| !self.state.visible_tab(&r.id) || !self.state.tabs.iter().any(|t| t.id == r.id && t.url == r.url)) {
+        // The controller helpers need mutable access to App. Own just the IDs
+        // so the index can be reused without cloning tabs or their favicons.
+        let mut tab_positions = HashMap::with_capacity(self.state.tabs.len());
+        for (index, tab) in self.state.tabs.iter().enumerate() {
+            tab_positions.entry(tab.id.clone()).or_insert(index);
+        }
+        if self.reader.as_ref().is_some_and(|reader| {
+            !self.state.visible_tab(&reader.id)
+                || tab_positions.get(&reader.id).is_none_or(|&index| self.state.tabs[index].url != reader.url)
+        }) {
             self.close_reader();
         }
-        if self.reader_request.as_ref().is_some_and(|(id, url, _)| !self.state.visible_tab(id) || !self.state.tabs.iter().any(|t| t.id == *id && t.url == *url)) {
-            self.reader_request = None; self.reader_epoch += 1; self.publish_reader();
+        if self.reader_request.as_ref().is_some_and(|(id, url, _)| {
+            !self.state.visible_tab(id)
+                || tab_positions.get(id).is_none_or(|&index| self.state.tabs[index].url != *url)
+        }) {
+            self.reader_request = None;
+            self.reader_epoch += 1;
+            self.publish_reader();
         }
-        self.reader_available.retain(|id, _| self.state.tabs.iter().any(|t| &t.id == id));
+        self.reader_available.retain(|id, _| tab_positions.contains_key(id));
         // State is already saved/published, but both controllers must outlive
         // the departing snapshot. Its completion event performs the cleanup.
         if self.split_exit.is_some() { return self.sync_layout(); }
@@ -3196,21 +3247,24 @@ impl App {
             self.dismiss_tab_preview();
         }
         self.pages.retain(|id, _| {
-            self.state
-                .tabs
-                .iter()
-            .any(|t| &t.id == id && model::is_tab_page(&t.url))
+            tab_positions.get(id).is_some_and(|&index| model::is_tab_page(&self.state.tabs[index].url))
         });
         self.discard_closed_tab_captures();
-        let sources: HashMap<_, _> = self.state.tabs.iter().map(|t| (t.id.as_str(), t.url.as_str()))
-            .chain(self.state.pins.iter().chain(&self.state.favorites).map(|f| (f.id.as_str(), f.url.as_str()))).collect();
-        self.thumbnails.retain_sources(|id, url| sources.get(id).copied() == Some(url));
-        let active = self.state.active().cloned();
+        let saved_sources: HashMap<_, _> = self.state.pins.iter().chain(&self.state.favorites)
+            .map(|saved| (saved.id.as_str(), saved.url.as_str()))
+            .collect();
+        self.thumbnails.retain_sources(|id, url| {
+            saved_sources.get(id).copied()
+                .or_else(|| tab_positions.get(id).map(|&index| self.state.tabs[index].url.as_str()))
+                == Some(url)
+        });
+        let active = tab_positions.get(&self.state.active_tab)
+            .map(|&index| self.state.tabs[index].clone());
         let second = active
             .as_ref()
             .and_then(|t| t.split_with.as_ref())
-            .and_then(|id| self.state.tabs.iter().find(|t| &t.id == id))
-            .cloned();
+            .and_then(|id| tab_positions.get(id))
+            .map(|&index| self.state.tabs[index].clone());
         let visible: Vec<_> = active
             .into_iter()
             .chain(second)
@@ -3226,11 +3280,8 @@ impl App {
         let changed: Vec<_> = self
             .pages
             .iter()
-            .filter(|(id, p)| {
-                self.state
-                    .tabs
-                    .iter()
-                    .any(|t| &t.id == *id && t.url != p.url)
+            .filter(|(id, page)| {
+                tab_positions.get(*id).is_some_and(|&index| self.state.tabs[index].url != page.url)
             })
             .map(|(id, _)| id.clone())
             .collect();
@@ -3238,7 +3289,8 @@ impl App {
             self.invalidate_thumbnail(&id);
         }
         for (id, page) in &mut self.pages {
-            if let Some(tab) = self.state.tabs.iter().find(|t| &t.id == id) {
+            if let Some(&index) = tab_positions.get(id) {
+                let tab = &self.state.tabs[index];
                 page.navigation.bookmarked.set(tab.bookmark_id.is_some());
                 if page.url != tab.url {
                     page.navigation.host_navigation.set(true);
@@ -4408,16 +4460,52 @@ impl App {
                 self.command(Command::Close { id: Some(id.clone()) }, Some(event_loop));
                 Ok(json!({"id": id, "activeTab": self.state.active_tab}))
             }
+            BrowserCommand::Back { id } => self.agent_history(&id, HistoryAction::Back),
+            BrowserCommand::Forward { id } => self.agent_history(&id, HistoryAction::Forward),
+            BrowserCommand::Reload { id } => self.agent_history(&id, HistoryAction::Reload),
         }
     }
 
-    fn agent_page_target(&self, id: &str) -> Result<(&Page, String), &'static str> {
+    fn agent_visible_tab(&self, id: &str) -> Result<&Tab, &'static str> {
         let tab = self.state.tabs.iter().find(|tab| tab.id == id).ok_or("tab_not_found")?;
         if !self.state.visible_tab(id) || self.overlay || self.peek.is_some()
             || self.fullscreen_page.as_ref().is_some_and(|(active, _)| active != id)
         {
             return Err("tab_not_visible");
         }
+        Ok(tab)
+    }
+
+    fn history_page(&mut self, id: Option<&str>) -> Option<&WebView> {
+        if id.is_some_and(|id| !self.state.visible_tab(id)) {
+            return None;
+        }
+        let peek = id.is_none() && self.peek.is_some();
+        let on_target = |tab: &str| id.is_none_or(|id| id == tab);
+        if !peek && (self.reader.as_ref().is_some_and(|r| on_target(&r.id))
+            || self.reader_request.as_ref().is_some_and(|r| on_target(&r.0)))
+        {
+            self.close_reader();
+            if let Err(error) = self.sync() { self.error(error); }
+        }
+        match id {
+            Some(id) => self.pages.get(id).map(|page| &page.view),
+            None => self.page(),
+        }
+    }
+
+    fn agent_history(&mut self, id: &str, action: HistoryAction) -> Result<serde_json::Value, &'static str> {
+        self.agent_visible_tab(id)?;
+        let page = self.history_page(Some(id)).ok_or("page_unavailable")?;
+        if !action.available(page).map_err(|_| "navigation_rejected")? {
+            return Err("history_unavailable");
+        }
+        action.navigate(page).map_err(|_| "navigation_rejected")?;
+        Ok(json!({"id": id}))
+    }
+
+    fn agent_page_target(&self, id: &str) -> Result<(&Page, String), &'static str> {
+        let tab = self.agent_visible_tab(id)?;
         let (page, url) = self.agent_page_document(tab)?;
         if !page.visible.get() {
             return Err("tab_not_visible");
@@ -5315,14 +5403,8 @@ impl App {
                 });
                 return;
             }
-            Command::History { query } => {
-                match self
-                    .storage
-                    .search(&query.chars().take(500).collect::<String>())
-                {
-                    Ok(entries) => self.emit(json!({"type":"history","entries":entries})),
-                    Err(e) => self.error(e),
-                }
+            Command::History { query, ticket } => {
+                self.history_search.submit(query.chars().take(500).collect(), ticket);
                 return;
             }
             Command::HistoryPage { ticket, mut query } => {
@@ -5557,27 +5639,14 @@ impl App {
                 return;
             }
             Command::Back { ref id } | Command::Forward { ref id } | Command::Reload { ref id } => {
-                if id.as_deref().is_some_and(|id| !self.state.visible_tab(id)) { return; }
-                let peek = id.is_none() && self.peek.is_some();
-                let on_target = |tab: &str| id.as_deref().is_none_or(|id| id == tab);
-                if !peek && (self.reader.as_ref().is_some_and(|r| on_target(&r.id))
-                    || self.reader_request.as_ref().is_some_and(|r| on_target(&r.0))) {
-                    self.close_reader();
-                    if let Err(e) = self.sync() { self.error(e); }
-                }
-                let page = if let Some(id) = id {
-                    self.pages.get(id).map(|page| &page.view)
-                } else {
-                    self.page()
-                };
-                if let Some(p) = page {
-                    let r = match c {
-                        Command::Back { .. } => p.go_back(),
-                        Command::Forward { .. } => p.go_forward(),
-                        _ => p.reload(),
+                if let Some(page) = self.history_page(id.as_deref()) {
+                    let action = match c {
+                        Command::Back { .. } => HistoryAction::Back,
+                        Command::Forward { .. } => HistoryAction::Forward,
+                        _ => HistoryAction::Reload,
                     };
-                    if let Err(e) = r {
-                        self.error(e)
+                    if let Err(error) = action.navigate(page) {
+                        self.error(error);
                     }
                 }
                 return;
@@ -5880,7 +5949,7 @@ impl ApplicationHandler<Event> for App {
                         AgentCommand::Page(command) => {
                             match self.agent_page_target(command.tab_id()) {
                                 Ok((page, url)) => crate::agent_page::run(
-                                    &page.view, &url, command, request.deadline, request.reply, None,
+                                    &page.view, &page.agent_frames, &url, command, request.deadline, request.reply, None,
                                 ),
                                 Err(code) => { let _ = request.reply.try_send(Response::error(code)); }
                             }
@@ -5908,7 +5977,7 @@ impl ApplicationHandler<Event> for App {
                         }
                         AgentCommand::Page(command) => match self.codex_target(command.tab_id()) {
                             Ok((page, url, grant)) => {
-                                crate::agent_page::run(&page.view, &url, command,
+                                crate::agent_page::run(&page.view, &page.agent_frames, &url, command,
                                     request.deadline, request.reply, Some(grant.access()));
                                 return;
                             }
@@ -6012,6 +6081,7 @@ impl ApplicationHandler<Event> for App {
                 self.publish();
                 self.emit(json!({"type":"importState","importBusy":false}));
                 if has_history {
+                    self.history_search.invalidate();
                     self.emit(json!({"type":"historyChanged"}));
                 }
             }
@@ -6106,10 +6176,21 @@ impl ApplicationHandler<Event> for App {
             }
             Event::HistoryCleared(ok) => {
                 if ok {
+                    self.history_search.invalidate();
                     self.emit(json!({"type":"historyChanged","canUndo":false}));
                 }
                 self.report_data_clear(BrowsingDataKind::History, ok);
                 self.clear_next_browsing_data();
+            }
+            Event::HistorySearch(request, result) => {
+                let ticket = request.ticket();
+                if self.history_search.complete(request) {
+                    match (ticket, result) {
+                        (None, Ok(entries)) => self.emit(json!({"type":"history","entries":entries})),
+                        (Some(ticket), Ok(entries)) => self.emit(json!({"type":"history","ticket":ticket,"entries":entries})),
+                        (_, Err(error)) => self.error(error),
+                    }
+                }
             }
             Event::HistoryPage(ticket, result) => match result {
                 Ok(page) => self.emit(json!({"type":"historyPage","requestId":ticket,"historyPage":page})),
@@ -6122,6 +6203,7 @@ impl ApplicationHandler<Event> for App {
                 Ok((changed, can_undo)) => {
                     self.emit(json!({"type":"historyEdit","requestId":ticket,"ok":true}));
                     if changed {
+                        self.history_search.invalidate();
                         self.emit(json!({"type":"historyChanged","canUndo":can_undo}));
                     }
                 }

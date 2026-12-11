@@ -167,7 +167,7 @@ function showMenu(e: MouseEvent, tab: Tab) {
         </div>
       </div>
     </div>
-    <WorkspaceSwitcher /><TabMenu v-if="!b.native" /><PinFolderMenu v-if="!b.native" />
+    <WorkspaceSwitcher /><TabMenu v-if="!b.nativePopup" /><PinFolderMenu v-if="!b.nativePopup" />
   </aside>
 </template>
 

@@ -1,0 +1,725 @@
+//! GTK owns the desktop window and WebKitGTK renders the shell and each web tab.
+mod downloads;
+mod pages;
+#[cfg(test)]
+mod smoke;
+
+use crate::{
+    history, history_search,
+    model::{self, Command, Rect, State},
+    session_writer::SessionWriter,
+    settings::{BrowsingDataKind, Shortcut},
+    state_snapshot::Publisher,
+    storage::{Entry, Storage},
+};
+use futures_channel::mpsc::{unbounded, UnboundedSender};
+use futures_util::StreamExt;
+use gtk::{gdk, glib, prelude::*};
+use include_dir::{include_dir, Dir};
+use serde_json::{json, Value};
+use std::{
+    borrow::Cow,
+    cell::{Cell, RefCell},
+    fs::{DirBuilder, File, OpenOptions},
+    io::Cursor,
+    os::unix::fs::DirBuilderExt,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
+use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtUnix};
+
+const UI_URL: &str = "era://ui/index.html";
+static ASSETS: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../dist");
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+type Sender = UnboundedSender<Event>;
+
+enum Event {
+    Command(Command),
+    Page(pages::Event),
+    Download(downloads::Event),
+    HistorySearch(history_search::Request, rusqlite::Result<Vec<Entry>>),
+    HistoryPage(String, rusqlite::Result<history::Page>),
+    HistoryEdit(String, rusqlite::Result<(bool, bool)>),
+    DataCleared(Option<String>, BrowsingDataKind, bool),
+    Error(String),
+}
+
+struct App {
+    window: gtk::Window,
+    ui: WebView,
+    pages: pages::Pages,
+    downloads: downloads::Downloads,
+    state: State,
+    writer: SessionWriter,
+    search: history_search::Search,
+    publisher: Publisher,
+    sender: Sender,
+    external_urls: Vec<String>,
+    overlay: bool,
+    quit_pending: bool,
+    closing: Rc<Cell<bool>>,
+    layout: Option<(Rect, Option<Rect>)>,
+    _ui_context: WebContext,
+    _profile_lock: File,
+}
+
+pub fn run() -> Result<()> {
+    let profile = std::env::var_os("ERA_DATA_DIR")
+        .map(PathBuf::from)
+        .or_else(|| {
+            directories::ProjectDirs::from("", "Era", "EraBrowser")
+                .map(|project| project.data_local_dir().to_owned())
+        })
+        .ok_or("无法定位用户数据目录")?;
+    gtk::init()?;
+    let external_urls = std::env::args_os()
+        .skip(1)
+        .filter_map(|arg| arg.into_string().ok())
+        .filter(|url| model::is_web(url))
+        .collect();
+    let app = App::new(&std::path::absolute(profile)?, external_urls)?;
+    gtk::main();
+    app.borrow().writer.flush()?;
+    Ok(())
+}
+
+impl App {
+    fn new(profile: &Path, external_urls: Vec<String>) -> Result<Rc<RefCell<Self>>> {
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(profile)?;
+        let profile_lock = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(profile.join("webkit.lock"))?;
+        profile_lock.try_lock()?;
+        let storage = Storage::open(profile)?;
+        let state = storage.load()?;
+        let (sender, mut receiver) = unbounded();
+        let writer = SessionWriter::new(profile, {
+            let sender = sender.clone();
+            move |error| send(&sender, Event::Error(error))
+        })?;
+        let search = history_search::Search::new(profile.to_owned(), {
+            let sender = sender.clone();
+            move |request, result| send(&sender, Event::HistorySearch(request, result))
+        })?;
+        let window = gtk::Window::new(gtk::WindowType::Toplevel);
+        window.set_title("Rove");
+        if let Ok(icon) =
+            gtk::gdk_pixbuf::Pixbuf::from_read(Cursor::new(include_bytes!("../../assets/icon.png")))
+        {
+            window.set_icon(Some(&icon));
+        }
+        window.set_default_size(1280, 820);
+        window.set_size_request(480, 400);
+        let layers = gtk::Overlay::new();
+        let shell = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        layers.add(&shell);
+        window.add(&layers);
+
+        let mut ui_context = WebContext::new(Some(profile.join("webkit-ui")));
+        let initialization = format!(
+            "window.__ERA_NATIVE__=true;window.__ERA_PLATFORM__='linux';window.__ERA_INITIAL_STATE__={};",
+            serde_json::to_string(&state)?
+        );
+        let ui = WebViewBuilder::new_with_web_context(&mut ui_context)
+            .with_custom_protocol("era".into(), |_, req| asset(req.uri()))
+            .with_url(UI_URL)
+            .with_initialization_script(initialization)
+            .with_navigation_handler(|url| url == UI_URL)
+            .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
+            .with_ipc_handler({
+                let sender = sender.clone();
+                move |req| {
+                    if req.uri() == UI_URL && req.body().len() <= 16_384 {
+                        if let Ok(command) = serde_json::from_str(req.body()) {
+                            send(&sender, Event::Command(command));
+                        }
+                    }
+                }
+            })
+            .build_gtk(&shell)?;
+        shell.show();
+        layers.show();
+        let downloads = downloads::Downloads::new(storage)?;
+        let pages = pages::Pages::new(layers, profile, sender.clone(), &downloads)?;
+
+        let mut app = Self {
+            window: window.clone(),
+            ui,
+            pages,
+            downloads,
+            state,
+            writer,
+            search,
+            publisher: Publisher::default(),
+            sender,
+            external_urls,
+            overlay: false,
+            quit_pending: false,
+            closing: Rc::default(),
+            layout: None,
+            _ui_context: ui_context,
+            _profile_lock: profile_lock,
+        };
+        app.open_external_urls();
+        let app = Rc::new(RefCell::new(app));
+        let weak = Rc::downgrade(&app);
+        glib::MainContext::default().spawn_local(async move {
+            while let Some(event) = receiver.next().await {
+                let Some(app) = weak.upgrade() else { break };
+                let mut app = app.borrow_mut();
+                if let Err(error) = app.handle(event) {
+                    app.emit(json!({"type":"error","message":error.to_string()}));
+                }
+            }
+        });
+        window.connect_delete_event({
+            let sender = app.borrow().sender.clone();
+            let closing = app.borrow().closing.clone();
+            move |_, _| {
+                if closing.get() {
+                    return glib::Propagation::Proceed;
+                }
+                send(
+                    &sender,
+                    Event::Command(Command::Window {
+                        action: "close".into(),
+                    }),
+                );
+                glib::Propagation::Stop
+            }
+        });
+        window.connect_destroy(|_| {
+            if gtk::main_level() > 0 {
+                gtk::main_quit();
+            }
+        });
+        let weak = Rc::downgrade(&app);
+        window.connect_key_press_event(move |window, event| {
+            weak.upgrade().map_or(glib::Propagation::Proceed, |app| {
+                app.borrow().page_shortcut(window, event)
+            })
+        });
+        window.show();
+        Ok(app)
+    }
+
+    fn emit(&self, event: Value) {
+        // The script is evaluated only in the isolated, bundled UI WebView.
+        let script = format!("window.dispatchEvent(new MessageEvent('message',{{data:{event}}}));");
+        if let Err(error) = self.ui.evaluate_script(&script) {
+            eprintln!("Rove UI: {error}");
+        }
+    }
+
+    fn publish(&mut self) {
+        let message = self.publisher.message(&self.state);
+        self.emit(message);
+    }
+
+    fn save(&self) {
+        self.writer.save(self.state.clone());
+    }
+
+    fn handle(&mut self, event: Event) -> Result<()> {
+        match event {
+            Event::Command(command) => self.command(command)?,
+            Event::Page(event) => match self.pages.handle(event, &mut self.state, &self.writer) {
+                Some(pages::Update::State) => {
+                    self.save();
+                    self.publish();
+                }
+                Some(pages::Update::Message(message)) => self.emit(message),
+                None => {}
+            },
+            Event::Download(event) => {
+                if let Some(items) = self.downloads.handle(event)? {
+                    self.emit(json!({"type":"downloads","items":items}));
+                }
+            }
+            Event::HistorySearch(request, result) => {
+                let ticket = request.ticket();
+                if self.search.complete(request) {
+                    let entries = result?;
+                    self.emit(match ticket {
+                        Some(ticket) => json!({"type":"history","entries":entries,"ticket":ticket}),
+                        None => json!({"type":"history","entries":entries}),
+                    });
+                }
+            }
+            Event::HistoryPage(ticket, result) => {
+                self.emit(match result {
+                    Ok(page) => json!({"type":"historyPage","requestId":ticket,"historyPage":page}),
+                    Err(_) => json!({"type":"historyPage","requestId":ticket}),
+                });
+            }
+            Event::HistoryEdit(ticket, result) => {
+                self.emit(json!({"type":"historyEdit","requestId":ticket,"ok":result.is_ok()}));
+                if let Ok((true, can_undo)) = result {
+                    self.search.invalidate();
+                    self.emit(json!({"type":"historyChanged","canUndo":can_undo}));
+                }
+            }
+            Event::DataCleared(request_id, kind, ok) => {
+                if ok && kind == BrowsingDataKind::History {
+                    self.search.invalidate();
+                    self.emit(json!({"type":"historyChanged","canUndo":false}));
+                }
+                self.emit(
+                    json!({"type":"dataCleared","requestId":request_id,"action":kind,"ok":ok}),
+                );
+            }
+            Event::Error(message) => self.emit(json!({"type":"error","message":message})),
+        }
+        Ok(())
+    }
+
+    fn command(&mut self, command: Command) -> Result<()> {
+        if self.quit_pending
+            && !matches!(
+                command,
+                Command::QuitResponse { .. } | Command::Overlay { .. }
+            )
+        {
+            return Ok(());
+        }
+        if !self.state.onboarding.completed
+            && !matches!(
+                command,
+                Command::Ready
+                    | Command::Presented
+                    | Command::Window { .. }
+                    | Command::QuitResponse { .. }
+                    | Command::Overlay { .. }
+                    | Command::Layout { .. }
+                    | Command::OnboardingBack { .. }
+                    | Command::OnboardingAdvance { .. }
+                    | Command::UpdateSettings { .. }
+                    | Command::Theme
+                    | Command::UpdateSpace { .. }
+            )
+        {
+            return Ok(());
+        }
+        match command {
+            Command::Ready => {
+                self.publish();
+                let items = self.downloads.items();
+                self.emit(json!({"type":"downloads","items":items}));
+                self.search.submit(String::new(), None);
+                self.sync_pages();
+            }
+            Command::Layout {
+                primary,
+                secondary,
+                viewport,
+                ..
+            } if primary.valid()
+                && secondary.is_none_or(|rect| rect.valid())
+                && viewport.is_none_or(|viewport| viewport.valid()) =>
+            {
+                self.layout = Some((primary, secondary));
+                self.place_pages();
+            }
+            Command::Overlay { visible, .. } => {
+                self.overlay = visible;
+                self.place_pages();
+            }
+            Command::Window { action } if action == "close" => self.request_quit()?,
+            Command::QuitResponse { confirm, always } => {
+                self.quit_pending = false;
+                if confirm {
+                    if always {
+                        self.state.settings.ask_before_quit = false;
+                        self.save();
+                    }
+                    self.quit()?;
+                } else {
+                    self.emit(json!({"type":"quitConfirmation","visible":false}));
+                }
+            }
+            Command::Back { id } => {
+                self.pages
+                    .history(&self.state, id.as_deref(), pages::Navigation::Back)
+            }
+            Command::Forward { id } => {
+                self.pages
+                    .history(&self.state, id.as_deref(), pages::Navigation::Forward)
+            }
+            Command::Reload { id } => {
+                self.pages
+                    .history(&self.state, id.as_deref(), pages::Navigation::Reload)
+            }
+            Command::FindOpen => {
+                if self.pages.start_find(&self.state) {
+                    let _ = self.ui.focus();
+                    self.emit(json!({"type":"findOpen"}));
+                }
+            }
+            Command::FindClose => self.close_find(),
+            Command::FindStart { query } => {
+                if let Some(message) = self.pages.find(&query) {
+                    self.emit(message);
+                }
+            }
+            Command::FindNext { backwards } => {
+                if let Some(message) = self.pages.find_next(backwards) {
+                    self.emit(message);
+                }
+            }
+            Command::Zoom { action } => {
+                if let Some(factor) = self.pages.zoom(&mut self.state, &action) {
+                    self.save();
+                    self.publish();
+                    self.emit(json!({"type":"zoomNotice","factor":factor}));
+                    self.emit(json!({"type":"zoom","factor":factor}));
+                }
+            }
+            Command::Mute { id, muted } => {
+                let id = id.unwrap_or_else(|| self.state.active_tab.clone());
+                if let Some(tab) = self
+                    .state
+                    .tabs
+                    .iter_mut()
+                    .find(|tab| tab.id == id || tab.bookmark_id.as_deref() == Some(&id))
+                {
+                    tab.muted = muted.unwrap_or(!tab.muted);
+                    self.pages.set_muted(tab);
+                    self.save();
+                    self.publish();
+                }
+            }
+            Command::History { query, ticket } => self.search.submit(query, ticket),
+            Command::HistoryPage { ticket, query } => {
+                let sender = self.sender.clone();
+                self.writer.history_page(query, move |page| {
+                    send(&sender, Event::HistoryPage(ticket, page))
+                });
+            }
+            Command::HistoryEdit { ticket, change } => {
+                let sender = self.sender.clone();
+                self.writer.edit_history(change, move |result| {
+                    send(&sender, Event::HistoryEdit(ticket, result))
+                });
+            }
+            Command::ClearBrowsingData {
+                kind,
+                kinds,
+                request_id,
+            } => {
+                for kind in kind
+                    .into_iter()
+                    .chain(kinds)
+                    .collect::<std::collections::HashSet<_>>()
+                {
+                    let sender = self.sender.clone();
+                    let request_id = request_id.clone();
+                    let done = move |ok| send(&sender, Event::DataCleared(request_id, kind, ok));
+                    match kind {
+                        BrowsingDataKind::History => self.writer.clear_history(done),
+                        BrowsingDataKind::Downloads => {
+                            let result = self.downloads.clear();
+                            done(result.is_ok());
+                            self.emit(json!({"type":"downloads","items":result?}));
+                        }
+                        BrowsingDataKind::Cache | BrowsingDataKind::SiteData => {
+                            self.pages.clear_data(kind, done)
+                        }
+                    }
+                }
+            }
+            Command::DownloadAction { id, action } => {
+                if let Some(items) = self.downloads.action(id.as_deref(), &action)? {
+                    self.emit(json!({"type":"downloads","items":items}));
+                }
+            }
+            Command::CopyText { text } => {
+                gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_text(&text);
+            }
+            Command::TabSwitcher { input } => {
+                if let model::TabSwitcherInput::Step { reverse } = input {
+                    self.cycle(reverse)?;
+                }
+            }
+            command if library_command(&command) => {
+                let active = self.state.active_tab.clone();
+                let active_url = self.state.active().map(|tab| tab.url.clone());
+                if let Command::SplitRatio { id, other, ratio } = &command {
+                    self.state.set_split_ratio(id, other, *ratio);
+                } else if let Command::ClearStep = command {
+                    let targets = self
+                        .state
+                        .clear_targets(&self.pages.playing(), model::now_secs());
+                    for id in targets.ids {
+                        self.state.close(&id);
+                    }
+                } else if let Command::SwapSplit { id, other } = &command {
+                    if self.state.active_tab == *id
+                        && self.state.active().and_then(|tab| tab.split_with.as_ref())
+                            == Some(other)
+                    {
+                        self.state.activate(other);
+                    }
+                } else {
+                    self.state.apply(&command)?;
+                }
+                if self.state.active_tab != active
+                    || self.state.active().map(|t| &t.url) != active_url.as_ref()
+                {
+                    self.close_find();
+                }
+                self.open_external_urls();
+                self.save();
+                self.publish();
+                self.sync_pages();
+                if matches!(command, Command::OpenHistory) {
+                    self.emit(json!({"type":"historyRefresh"}));
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn open_external_urls(&mut self) {
+        if !self.state.onboarding.completed || self.external_urls.is_empty() {
+            return;
+        }
+        for url in self.external_urls.drain(..) {
+            if let Err(error) = self.state.new_tab(&url) {
+                eprintln!("Rove: {error}");
+            }
+        }
+        self.save();
+    }
+
+    fn cycle(&mut self, backwards: bool) -> Result<()> {
+        let ids = self.state.navigable_ids();
+        let Some(index) = ids.iter().position(|id| id == &self.state.active_tab) else {
+            return Ok(());
+        };
+        let step = if backwards { ids.len() - 1 } else { 1 };
+        self.command(Command::Activate {
+            id: ids[(index + step) % ids.len()].clone(),
+        })
+    }
+
+    fn sync_pages(&mut self) {
+        if let Some(gtk) = self.window.settings() {
+            let dark = self.state.theme == "dark";
+            if gtk.is_gtk_application_prefer_dark_theme() != dark {
+                gtk.set_gtk_application_prefer_dark_theme(dark);
+            }
+        }
+        self.downloads.apply(&self.state.settings);
+        self.pages.sync(&self.state);
+        self.place_pages();
+        let factor = self.pages.zoom_factor(&self.state);
+        self.emit(json!({"type":"zoom","factor":factor}));
+    }
+
+    fn place_pages(&self) {
+        self.pages
+            .place(&self.state, self.layout.filter(|_| !self.overlay));
+    }
+
+    fn close_find(&mut self) {
+        if self.pages.close_find() {
+            self.emit(json!({"type":"findClosed"}));
+        }
+    }
+
+    fn request_quit(&mut self) -> Result<()> {
+        if self.state.onboarding.completed && self.state.settings.ask_before_quit {
+            self.quit_pending = true;
+            let _ = self.ui.focus();
+            self.emit(json!({"type":"quitConfirmation","visible":true}));
+        } else {
+            self.quit()?;
+        }
+        Ok(())
+    }
+
+    fn quit(&self) -> Result<()> {
+        self.writer.flush()?;
+        self.closing.set(true);
+        self.window.close();
+        Ok(())
+    }
+
+    fn page_shortcut(&self, window: &gtk::Window, event: &gdk::EventKey) -> glib::Propagation {
+        if !self.pages.has_focus(window) || self.quit_pending {
+            return glib::Propagation::Proceed;
+        }
+        let Some(action) = shortcut(&self.state, event) else {
+            return glib::Propagation::Proceed;
+        };
+        match action.as_str() {
+            "address" | "new" | "desk" | "settings" | "historyOpen" | "downloads" => {
+                let _ = self.ui.focus();
+                self.emit(json!({"type":"shortcut","action":action}));
+            }
+            "zoomIn" | "zoomOut" | "zoomReset" => {
+                let action = match action.as_str() {
+                    "zoomIn" => "in",
+                    "zoomOut" => "out",
+                    _ => "reset",
+                };
+                send(
+                    &self.sender,
+                    Event::Command(Command::Zoom {
+                        action: action.into(),
+                    }),
+                );
+            }
+            "find" => send(&self.sender, Event::Command(Command::FindOpen)),
+            "cycle" | "cyclePrevious" => send(
+                &self.sender,
+                Event::Command(Command::TabSwitcher {
+                    input: model::TabSwitcherInput::Step {
+                        reverse: action == "cyclePrevious",
+                    },
+                }),
+            ),
+            action => {
+                if let Ok(command) = serde_json::from_value(json!({"type":action})) {
+                    send(&self.sender, Event::Command(command));
+                } else {
+                    return glib::Propagation::Proceed;
+                }
+            }
+        }
+        glib::Propagation::Stop
+    }
+}
+
+fn library_command(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::New { .. }
+            | Command::Navigate { .. }
+            | Command::OpenAfter { .. }
+            | Command::Activate { .. }
+            | Command::Close { .. }
+            | Command::CloseOthers { .. }
+            | Command::CloseBelow { .. }
+            | Command::Duplicate { .. }
+            | Command::Restore { .. }
+            | Command::RenameTab { .. }
+            | Command::Reorder { .. }
+            | Command::Move { .. }
+            | Command::Pin { .. }
+            | Command::OpenBookmark { .. }
+            | Command::UnloadBookmark { .. }
+            | Command::ResetBookmark { .. }
+            | Command::SeparateBookmark { .. }
+            | Command::UpdateBookmark { .. }
+            | Command::PinBookmark { .. }
+            | Command::UnpinBookmark { .. }
+            | Command::FavoriteTab { .. }
+            | Command::SaveFavorite { .. }
+            | Command::RemoveFavorite { .. }
+            | Command::MoveFavorite { .. }
+            | Command::CreatePinFolder { .. }
+            | Command::RenamePinFolder { .. }
+            | Command::CollapsePinFolder { .. }
+            | Command::RemovePinFolder { .. }
+            | Command::PlacePin { .. }
+            | Command::SwitchSpace { .. }
+            | Command::CreateSpace { .. }
+            | Command::UpdateSpace { .. }
+            | Command::DeleteSpace { .. }
+            | Command::ReorderSpace { .. }
+            | Command::Sidebar
+            | Command::SidebarFocus
+            | Command::SidebarWidth { .. }
+            | Command::Theme
+            | Command::Borderless
+            | Command::ClearStep
+            | Command::Split { .. }
+            | Command::Unsplit
+            | Command::SplitRatio { .. }
+            | Command::SwapSplit { .. }
+            | Command::OpenHistory
+            | Command::OpenSettings { .. }
+            | Command::SettingsPane { .. }
+            | Command::UpdateSettings { .. }
+            | Command::UpdateNewTab { .. }
+            | Command::OnboardingOpen
+            | Command::OnboardingAdvance { .. }
+            | Command::OnboardingBack { .. }
+    )
+}
+
+fn shortcut(state: &State, event: &gdk::EventKey) -> Option<String> {
+    use gdk::{keys::constants as key, ModifierType as Mod};
+    let mods = event.state();
+    if mods.intersects(Mod::SUPER_MASK | Mod::META_MASK) {
+        return None;
+    }
+    let (ctrl, alt, shift) = (
+        mods.contains(Mod::CONTROL_MASK),
+        mods.contains(Mod::MOD1_MASK),
+        mods.contains(Mod::SHIFT_MASK),
+    );
+    let keyval = event.keyval();
+    if ctrl && !alt {
+        match keyval {
+            key::equal | key::plus | key::KP_Add => return Some("zoomIn".into()),
+            key::minus | key::KP_Subtract => return Some("zoomOut".into()),
+            key::_0 | key::KP_0 => return Some("zoomReset".into()),
+            key::j if !shift => return Some("downloads".into()),
+            key::h if !shift => return Some("historyOpen".into()),
+            _ => {}
+        }
+    }
+    if keyval == key::F5 && !ctrl && !alt && !shift {
+        return Some("reload".into());
+    }
+    let key = match keyval {
+        key::Tab | key::ISO_Left_Tab => 9,
+        key::Left => 37,
+        key::Right => 39,
+        key::comma | key::less => 188,
+        key::backslash | key::bar => 220,
+        _ => keyval.to_unicode()?.to_ascii_uppercase() as u32,
+    };
+    state.settings.action(&Shortcut {
+        key,
+        ctrl,
+        alt,
+        shift,
+    })
+}
+
+fn send(sender: &Sender, event: Event) {
+    let _ = sender.unbounded_send(event);
+}
+
+fn asset(uri: &wry::http::Uri) -> wry::http::Response<Cow<'static, [u8]>> {
+    let path = uri.path().trim_start_matches('/');
+    let file = (uri.host() == Some("ui"))
+        .then(|| ASSETS.get_file(path))
+        .flatten();
+    let mime = match path.rsplit_once('.').map(|(_, ext)| ext) {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js") => "text/javascript",
+        Some("css") => "text/css",
+        Some("woff2") => "font/woff2",
+        Some("woff") => "font/woff",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("webp") => "image/webp",
+        _ => "application/octet-stream",
+    };
+    wry::http::Response::builder()
+        .status(if file.is_some() { 200 } else { 404 })
+        .header("Content-Type", mime)
+        .header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src https://github-contributions-api.jogruber.de; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
+        .body(Cow::Borrowed(file.map(|f| f.contents()).unwrap_or(b"Not found")))
+        .expect("static asset headers are valid")
+}

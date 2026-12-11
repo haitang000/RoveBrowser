@@ -37,6 +37,8 @@ const WORKSPACE_HINTS_STORAGE_KEY = "rove.workspaceNumberHints";
 
 export const useBrowser = defineStore("browser", () => {
   const native = Boolean(window.__ERA_NATIVE__ && window.ipc);
+  const linux = native && window.__ERA_PLATFORM__ === "linux";
+  const nativePopup = native && !linux;
   const popupWindow = Boolean(window.__ERA_POPUP__);
   const windowDeactivations = ref(0);
   const workspaceHints = ref(false);
@@ -63,6 +65,23 @@ export const useBrowser = defineStore("browser", () => {
     suggestions = ref<string[]>([]),
     recent = ref<string[]>([]),
     error = ref("");
+  const commandHistoryEntries = shallowRef<HistoryEntry[]>();
+  const commandHistory = computed(() => commandHistoryEntries.value ?? history.value);
+  let commandHistoryTimer: ReturnType<typeof setTimeout> | undefined;
+  let commandHistoryTicket = 0;
+
+  function searchCommandHistory(query: string) {
+    clearTimeout(commandHistoryTimer);
+    const ticket = ++commandHistoryTicket;
+    commandHistoryTimer = setTimeout(() => send({ type: "history", query, ticket }), 100);
+  }
+
+  function resetCommandHistory() {
+    clearTimeout(commandHistoryTimer);
+    commandHistoryTicket++;
+    commandHistoryEntries.value = undefined;
+  }
+
   const historyReply = shallowRef<HistoryReply>();
   const historyVersion = ref(0);
   const canUndoHistory = ref(false);
@@ -72,6 +91,7 @@ export const useBrowser = defineStore("browser", () => {
   function historyChanged(canUndo?: boolean) {
     if (canUndo !== undefined) canUndoHistory.value = canUndo;
     history.value = [];
+    commandHistoryEntries.value = undefined;
     historyVersion.value++;
   }
 
@@ -207,7 +227,7 @@ export const useBrowser = defineStore("browser", () => {
     const tab = action === "printPage" && peekPhase.value !== "closing"
       ? peek.value ?? active.value
       : active.value;
-    return native && !!tab && /^https?:\/\//i.test(tab.url);
+    return nativePopup && !!tab && /^https?:\/\//i.test(tab.url);
   }
   function browserShortcutLabel(key: number) {
     const value = { key, ctrl: true, alt: false, shift: false };
@@ -241,7 +261,7 @@ export const useBrowser = defineStore("browser", () => {
       : phase === "paused" ? "继续朗读" : "朗读网页");
   }
   function toggleReadAloud() {
-    if (!native || !settings.value.readAloudEnabled || commandOpen.value || deskOpen.value || settingsOpen.value || spaceFormOpen.value) return;
+    if (!nativePopup || !settings.value.readAloudEnabled || commandOpen.value || deskOpen.value || settingsOpen.value || spaceFormOpen.value) return;
     browserMenuOpen.value = false;
     send({ type: "readAloud" });
   }
@@ -1006,7 +1026,10 @@ export const useBrowser = defineStore("browser", () => {
         Object.entries(asleep.value).filter(([id, sleeping]) => sleeping && live.has(id)),
       );
     }
-    if (e.type === "history" && e.entries) history.value = e.entries;
+    if (e.type === "history" && e.entries) {
+      if (e.ticket === undefined) history.value = e.entries;
+      else if (commandOpen.value && e.ticket === commandHistoryTicket) commandHistoryEntries.value = e.entries;
+    }
     if ((e.type === "historyPage" || e.type === "historyEdit") && e.requestId)
       historyReply.value = { requestId: e.requestId, page: e.historyPage, ok: e.ok };
     if (e.type === "historyChanged") historyChanged(e.canUndo);
@@ -1078,7 +1101,7 @@ export const useBrowser = defineStore("browser", () => {
   function suggest(query: string) {
     suggestions.value = [];
     const ticket = ++suggestTicket;
-    if (settings.value.searchSuggestions && settings.value.searchEngine === "google") send({ type: "suggest", query, ticket });
+    if (!linux && settings.value.searchSuggestions && settings.value.searchEngine === "google") send({ type: "suggest", query, ticket });
     return ticket;
   }
   // Only transient UI state crosses the trusted popup bridge. Each renderer keeps
@@ -1105,7 +1128,7 @@ export const useBrowser = defineStore("browser", () => {
   }
   for (const [key, value] of Object.entries(popupFields)) {
     watch(value, (next) => {
-      if (!native || receivingPopup) return;
+      if (!nativePopup || receivingPopup) return;
       // Cached favicons are already in native browser state and can exceed the
       // IPC message limit. Menus only need the saved item/controller identity.
       const patch = key === "contextMenu" && next
@@ -1128,8 +1151,13 @@ export const useBrowser = defineStore("browser", () => {
       // The sidebar's direct input listener owns its synchronous width feedback.
       if (event.data.type !== "sidebarResize") window.__ERA_RECEIVE__?.(event.data as Parameters<NonNullable<Window["__ERA_RECEIVE__"]>>[0]);
     };
-    window.chrome?.webview?.addEventListener("message", message);
-    onScopeDispose(() => window.chrome?.webview?.removeEventListener("message", message));
+    if (linux) {
+      window.addEventListener("message", message);
+      onScopeDispose(() => window.removeEventListener("message", message));
+    } else {
+      window.chrome?.webview?.addEventListener("message", message);
+      onScopeDispose(() => window.chrome?.webview?.removeEventListener("message", message));
+    }
   }
   send({ type: popupWindow ? "popupReady" : "ready" });
   return {
@@ -1141,6 +1169,8 @@ export const useBrowser = defineStore("browser", () => {
     extensionMenuAnchor, extensionView, pinnedExtensions, placeExtensionMenu, toggleExtensionMenu,
     onboardingOpen, onboardingGreeting, openOnboarding, finishOnboarding, dismissOnboardingGreeting,
     native,
+    linux,
+    nativePopup,
     popupWindow,
     windowDeactivations,
     workspaceHints,
@@ -1195,6 +1225,9 @@ export const useBrowser = defineStore("browser", () => {
     openHistory,
     browserShortcutLabel,
     history,
+    commandHistory,
+    searchCommandHistory,
+    resetCommandHistory,
     historyReply,
     historyVersion,
     canUndoHistory,

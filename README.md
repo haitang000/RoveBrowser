@@ -1,6 +1,6 @@
 # Rove
 
-Rove 是一款面向 Windows 10/11 的浏览器，使用 WebView2 加载网页，以工作区、侧栏标签和分屏组织浏览。界面与部分交互参考并移植自 Zigzag，当前正式版本为 **0.1.5**。
+Rove 是一款以工作区、侧栏标签和分屏组织浏览的桌面浏览器。Windows 10/11 版使用 WebView2，Linux 版使用 WebKitGTK。界面与部分交互参考并移植自 Zigzag，当前正式版本为 **0.1.5**。
 
 [下载发行版](https://github.com/haitang000/RoveBrowser/releases/latest) · [0.1.5 更新说明](docs/releases/0.1.5.md) · [反馈问题](https://github.com/haitang000/RoveBrowser/issues) · [验证记录](docs/VALIDATION.md)
 
@@ -25,6 +25,10 @@ Rove 是一款面向 Windows 10/11 的浏览器，使用 WebView2 加载网页�
 默认快捷键包括 `Ctrl+L`、`Ctrl+T`、`Ctrl+W`、`Ctrl+Shift+T`、`Ctrl+Tab`、`Ctrl+B`、`Ctrl+R`、`Alt+←/→` 和 `Ctrl+,`；`Ctrl+1` 至 `Ctrl+9` 切换工作区，`Ctrl+Shift+F` 切换侧栏完整展开。快捷键可在设置中修改。可在「设置 → 实验性」开启「工作区数字提示」；启用后按住 `Ctrl` 显示工作区编号，默认关闭。
 
 ## 安装与使用
+
+Linux x64 便携包可从 GitHub Actions 的 `rove-linux-x64` 产物或 GitLab CI 的 `linux-package` 作业下载。两边都提供 `Rove-<版本>-linux-x64.tar.gz` 与配套 SHA-256 校验文件。也可[从源码构建](#linux-构建与运行)。
+
+Linux 便携包以 Debian 12（glibc 2.36）为构建基线，运行需要 GTK 3 和 WebKitGTK 4.1（引擎版本 2.40 或更新）。安装系统运行库后，在下载目录用 `sha256sum -c Rove-<版本>-linux-x64.tar.gz.sha256` 校验压缩包，再解压并运行目录内的 `./rove`。WebKitGTK 运行库在 Debian / Ubuntu 上为 `libwebkit2gtk-4.1-0`，在 Fedora 上为 `webkit2gtk4.1`，在 Arch Linux 上为 `webkit2gtk-4.1`。
 
 从 [GitHub Releases](https://github.com/haitang000/RoveBrowser/releases) 下载 Windows x64 安装程序（`*-setup.exe`）或便携 ZIP。需要 Windows 10/11 x64，或能够运行 x64 应用的 Windows ARM64，以及 Microsoft Edge WebView2 Evergreen Runtime。
 
@@ -71,7 +75,33 @@ npm run native:dev
 
 仅预览界面时可运行 `npm run dev`，并打开终端显示的地址。该模式不是真正的浏览器宿主，不能用于验证外部网页和 Windows 原生功能。
 
-原生宿主提供默认关闭的 [Agent 标签接口](docs/AGENT_TABS.md)，支持隔离的后台标签页、普通标签页管理，以及网页正文读取、元素点击和文本框填写。
+### Linux 构建与运行
+
+需要 Node.js 22.12 或更新版本、Rust stable、GTK 3 和 WebKitGTK 4.1（引擎版本 2.40 或更新），可在 X11 或 Wayland 桌面运行。先安装发行版的构建依赖。
+
+| 发行版 | 命令 |
+| --- | --- |
+| Debian / Ubuntu | `sudo apt install build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev` |
+| Fedora | `sudo dnf install gcc gcc-c++ make pkgconf-pkg-config gtk3-devel webkit2gtk4.1-devel` |
+| Arch Linux | `sudo pacman -S --needed base-devel pkgconf gtk3 webkit2gtk-4.1` |
+
+依赖包可在发行版仓库查看。[Debian](https://packages.debian.org/bookworm/libwebkit2gtk-4.1-dev) · [Fedora](https://packages.fedoraproject.org/pkgs/webkitgtk/webkit2gtk4.1-devel/) · [Arch Linux](https://archlinux.org/packages/extra/x86_64/webkit2gtk-4.1/)
+
+在仓库根目录运行：
+
+```sh
+npm ci
+npm run native:dev
+# 或构建 Release 并直接运行二进制
+npm run native:build
+./native/target/release/rove
+```
+
+Linux 支持 HTTP/HTTPS 浏览、标签和工作区、分屏、网页查找、缩放、下载、历史和会话恢复。默认资料位于 `${XDG_DATA_HOME:-$HOME/.local/share}/erabrowser`，可通过 `ERA_DATA_DIR` 指定独立目录。网站登录状态由同一资料目录下的 WebKitGTK 管理。
+
+扩展、阅读模式与朗读、浏览器数据导入、系统默认浏览器注册、自动更新和 Agent/Codex 集成暂限 Windows。Linux 上网站的摄像头、麦克风、定位和通知请求会被拒绝。
+
+原生宿主提供默认关闭的 [Agent 标签接口](docs/AGENT_TABS.md)，支持隔离的后台标签页、普通标签页管理、网页读取、表单填写、页面键盘和指针，以及 iframe 操作。
 
 Chrome DevTools MCP 默认关闭，可在「设置 → 实验性」启用并重启 Rove。启用后，MCP 客户端可以读取网页标签的页面快照、截图、控制台和网络记录。 [接口配置](docs/CHROME_DEVTOOLS_MCP.md)
 
@@ -86,6 +116,8 @@ npm run installer     # 构建 x64 Release 和安装程序，输出到 release
 ```
 
 安装器脚本会下载并校验微软 WebView2 引导程序。若 Inno Setup 编译器不在默认位置，可设置 `$env:INNO_SETUP_COMPILER` 为 `ISCC.exe` 的路径。已有同一源码的安装器构建产物时，可用 `npm run installer -- -SkipBuild` 重新打包。发行工作流同时生成安装 EXE 和便携 ZIP。
+
+在 Linux x64 上，先运行 `npm ci` 和 `npm run build`，再运行 `bash scripts/package-linux.sh`，即可在 `release/` 下生成与 CI 格式相同的便携包和校验文件。
 
 ### 测试
 
@@ -113,7 +145,7 @@ npm run test:native:chrome-store        # 使用真实 Chrome 网上应用店验
 ## 架构
 
 - `src/`：Vue 3、TypeScript、Pinia 界面；独立预览使用 `src/lib/preview.ts`。
-- `native/`：Rust、winit 和 wry/WebView2 宿主；`model.rs` 管理标签与工作区状态，`host.rs` 管理窗口和 WebView，`storage.rs` 保存会话及历史。
+- `native/`：Windows 宿主使用 winit 和 WebView2（`host.rs`），Linux 宿主使用 GTK 和 WebKitGTK（`linux/`）。两者共用 `model.rs` 的标签与工作区状态，以及 `storage.rs` 的会话和历史存储。
 - `installer/`、`scripts/`：安装器、打包及测试脚本。
 - `docs/`：源码分析、功能移植说明与验证记录。
 

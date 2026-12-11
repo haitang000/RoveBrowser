@@ -27,7 +27,7 @@ const cards = computed(() => b.nowPlayingCards.map((tab) => {
   };
 }));
 
-const sampledCards = computed(() => b.native && !b.state.sidebarCollapsed ? b.nowPlayingCards : []);
+const sampledCards = computed(() => b.nativePopup && !b.state.sidebarCollapsed ? b.nowPlayingCards : []);
 let refreshTimer: number | undefined;
 function refreshDetails() {
   if (!document.hidden) sampledCards.value.forEach(b.requestNowPlayingDetails);

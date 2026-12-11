@@ -72,26 +72,7 @@ thread_local! {
     // initializing D3D/D2D synchronously for each pane on every mouse press.
     static DEVICE: RefCell<Option<IDCompositionDevice>> = const { RefCell::new(None) };
 }
-#[derive(Clone, Copy, Debug, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Appearance {
-    pub start: [u8; 3],
-    pub end: [u8; 3],
-    pub angle: f64,
-    pub dark: bool,
-    pub reduce_motion: bool,
-}
-impl Default for Appearance {
-    fn default() -> Self {
-        Self {
-            start: [66, 80, 107],
-            end: [27, 35, 53],
-            angle: 135.,
-            dark: false,
-            reduce_motion: false,
-        }
-    }
-}
+pub use crate::layout::Appearance;
 fn trace_enabled() -> bool {
     #[cfg(debug_assertions)]
     {

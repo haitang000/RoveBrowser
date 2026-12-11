@@ -19,7 +19,6 @@ use windows::{
     },
 };
 
-pub const RATES: [i32; 5] = [-3, -1, 0, 1, 3];
 pub const TEXT_LIMIT: usize = 100_000;
 pub const PLAYBACK_ERROR: &str = "无法播放朗读音频。请检查 Windows 语音和音频设置。";
 const SPEAK_FLAGS: u32 = (SPF_ASYNC.0 | SPF_PURGEBEFORESPEAK.0 | SPF_IS_NOT_XML.0) as u32;

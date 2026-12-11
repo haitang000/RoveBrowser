@@ -113,12 +113,12 @@ watch(() => b.downloadsOpen, async (open) => {
                 <span :style="{ transform: `scaleX(${item.total > 0 ? downloadFraction(item) : 0.3})` }" />
               </div>
               <span class="download-meta" :class="{ caution: item.state === 'failed' || item.state === 'blocked' }" :title="downloadStatus(item, b.language)">{{ downloadStatus(item, b.language) }}</span>
-              <button v-if="b.native && isFinalizingDownload(item)" class="download-open" @click="act('review', item.id)">{{ b.t('查看下载提示') }}</button>
+              <button v-if="b.nativePopup && isFinalizingDownload(item)" class="download-open" @click="act('review', item.id)">{{ b.t('查看下载提示') }}</button>
               <button v-if="item.state === 'finished' && item.exists" class="download-open" @click="act('open', item.id)">{{ b.t('打开文件') }}</button>
             </div>
             <div class="download-actions">
               <template v-if="isActiveDownload(item)">
-                <button class="download-action" :title="item.state === 'paused' ? b.t('继续下载') : b.t('暂停下载')" :aria-label="item.state === 'paused' ? b.t('继续下载') : b.t('暂停下载')" @click="act(item.state === 'paused' ? 'resume' : 'pause', item.id)"><Icon :name="item.state === 'paused' ? 'play' : 'pause'" :size="17" /></button>
+                <button v-if="!b.linux" class="download-action" :title="item.state === 'paused' ? b.t('继续下载') : b.t('暂停下载')" :aria-label="item.state === 'paused' ? b.t('继续下载') : b.t('暂停下载')" @click="act(item.state === 'paused' ? 'resume' : 'pause', item.id)"><Icon :name="item.state === 'paused' ? 'play' : 'pause'" :size="17" /></button>
                 <button class="download-action" :title="b.t('取消下载')" :aria-label="b.t('取消下载')" @click="act('cancel', item.id)"><Icon name="close" :size="17" /></button>
               </template>
               <template v-else>

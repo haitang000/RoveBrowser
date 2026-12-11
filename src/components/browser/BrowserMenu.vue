@@ -119,8 +119,8 @@ onBeforeUnmount(() => {
                 <Icon name="split" :size="16" /><span>{{ b.t('新建分屏') }}</span>
               </button>
             </div>
-            <hr role="separator" />
-            <div role="group" :aria-label="b.t('网页')">
+            <hr v-if="!b.linux" role="separator" />
+            <div v-if="!b.linux" role="group" :aria-label="b.t('网页')">
               <button v-if="b.native && b.settings.readAloudEnabled" role="menuitem" tabindex="-1" :disabled="!b.readAloud && !b.canReadAloud()" @click="readAloud()">
                 <Icon :name="b.readAloud?.phase === 'speaking' ? 'pause' : b.readAloud?.phase === 'paused' ? 'play' : 'speaker'" :size="16" />
                 <span>{{ b.readAloudLabel() }}</span><kbd v-if="b.shortcutLabel('readAloud')" aria-hidden="true">{{ b.shortcutLabel('readAloud') }}</kbd>
@@ -148,15 +148,15 @@ onBeforeUnmount(() => {
             </div>
             <hr role="separator" />
             <div role="group" :aria-label="b.t('工具')">
-              <button v-if="b.native && codexAccess !== 'blocked' && (shareableTab || b.codexSharedTab)" role="menuitem" tabindex="-1"
+              <button v-if="b.nativePopup && codexAccess !== 'blocked' && (shareableTab || b.codexSharedTab)" role="menuitem" tabindex="-1"
                 :title="codexAccess === 'manual' && !b.codexSharedTab ? b.t('Codex 可读取此网页并点击或填写页面元素') : undefined" @click="shareWithCodex">
                 <Icon :name="codexAccess === 'automatic' ? 'agent' : b.codexSharedTab ? 'stop' : 'extension'" :size="16" />
                 <span>{{ b.t(codexAccess === 'automatic' ? '管理 Codex 网站访问' : b.codexSharedTab ? '停止与 Codex 共享' : '允许 Codex 使用此标签页') }}</span>
               </button>
-              <button v-if="b.native" role="menuitem" tabindex="-1" @click="copyCodexConfig">
+              <button v-if="b.nativePopup" role="menuitem" tabindex="-1" @click="copyCodexConfig">
                 <Icon name="copy" :size="16" /><span>{{ b.t('复制 Codex MCP 配置') }}</span>
               </button>
-              <button v-if="b.native && chromeStoreDetailId(b.active?.url)" role="menuitem" tabindex="-1" @click="installStoreExtension">
+              <button v-if="b.nativePopup && chromeStoreDetailId(b.active?.url)" role="menuitem" tabindex="-1" @click="installStoreExtension">
                 <Icon name="extension" :size="16" /><span>{{ b.t('安装此商店扩展…') }}</span>
               </button>
               <button role="menuitem" tabindex="-1" :aria-keyshortcuts="b.browserShortcutLabel(72) ? 'Control+H' : undefined" @click="b.openHistory()">

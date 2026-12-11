@@ -22,7 +22,7 @@ function dragSurfaces() {
     : header.value ? [header.value] : [];
 }
 function report() {
-  if (!b.native || !maximize.value) return;
+  if (!b.nativePopup || !maximize.value) return;
   const shell = maximize.value.closest('.browser-shell')!;
   const r = maximize.value.getBoundingClientRect(), style = getComputedStyle(shell);
   const frame = style.backgroundImage === "none"
@@ -90,7 +90,7 @@ watch(
   },
 );
 onMounted(() => {
-  if (!b.native) return;
+  if (!b.nativePopup) return;
   observer = new ResizeObserver(report);
   const shell = maximize.value?.closest('.browser-shell');
   shell?.addEventListener("frame-background-change", report);
@@ -123,7 +123,7 @@ onBeforeUnmount(() => {
           <ExtensionIcon :src="item.icon" :size="16" />
         </button>
       </div>
-      <div class="window-controls">
+      <div v-if="!b.linux" class="window-controls">
         <button :aria-label="b.t('最小化')" :title="b.t('最小化')"
           @click="b.send({ type: 'window', action: 'minimize' })">
           <Icon name="minimize" :size="12" />

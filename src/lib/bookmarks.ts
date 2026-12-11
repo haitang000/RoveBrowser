@@ -59,8 +59,12 @@ export function upgradeLibrary(s: BrowserState) {
   for (const f of s.favorites) if (overflow.has(f.id) && f.splitWith) overflow.add(f.splitWith);
   s.pins.push(...s.favorites.filter((f) => overflow.has(f.id)).map((f) => ({ ...f, spaceId: s.activeSpace })));
   s.favorites = s.favorites.filter((f) => !overflow.has(f.id));
+  const pinsById = new Map<string, Favorite>();
+  for (const pin of s.pins) {
+    if (!pinsById.has(pin.id)) pinsById.set(pin.id, pin);
+  }
   for (const t of s.tabs) {
-    const pin = s.pins.find((f) => f.id === t.bookmarkId);
+    const pin = t.bookmarkId === undefined ? undefined : pinsById.get(t.bookmarkId);
     if (pin) { t.pinned = true; t.spaceId = pin.spaceId!; }
     // Older sessions have no tab age; treat them as fresh, as the native repair does.
     if (!t.lastActivated) t.lastActivated = nowSeconds();

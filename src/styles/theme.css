@@ -1153,6 +1153,9 @@ html[data-popup], html[data-popup] body, html[data-popup] #app { background: tra
   width: min(320px, calc(100% - 24px));
   height: 40px;
 }
+.linux-find .webview-slot {
+  margin-block-start: 58px;
+}
 .find-bar-surface {
   position: absolute;
   inset: 0;

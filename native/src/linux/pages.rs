@@ -1,0 +1,568 @@
+use super::{downloads, send, Result, Sender};
+use crate::{
+    model::{self, Command, Rect, State, Tab},
+    session_writer::SessionWriter,
+    settings::BrowsingDataKind,
+};
+use gtk::{gio, glib, prelude::*};
+use serde_json::{json, Value};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
+use webkit2gtk::{
+    CookieManagerExt, CookiePersistentStorage, FindControllerExt, FindOptions, LoadEvent,
+    NavigationPolicyDecision, NavigationPolicyDecisionExt, PermissionRequestExt, PolicyDecisionExt,
+    PolicyDecisionType, ResponsePolicyDecision, ResponsePolicyDecisionExt, SettingsExt,
+    URIRequestExt, WebContext, WebContextExt, WebView, WebViewExt, WebsiteDataManager,
+    WebsiteDataManagerExtManual, WebsiteDataTypes,
+};
+
+pub enum Event {
+    Changed(String, u64, Change),
+    Matches(String, u64, String, u32),
+    Audio(String, u64, bool),
+}
+
+pub enum Change {
+    Started,
+    Committed,
+    Finished,
+    Location,
+    Title,
+}
+
+pub enum Navigation {
+    Back,
+    Forward,
+    Reload,
+}
+
+pub enum Update {
+    State,
+    Message(Value),
+}
+
+struct Page {
+    view: WebView,
+    container: gtk::Box,
+    instance: u64,
+    url: String,
+}
+
+impl Page {
+    fn place(&self, rect: Option<Rect>) {
+        if let Some(rect) = rect.filter(|r| r.width >= 1. && r.height >= 1.) {
+            let x = rect.x.max(0.).round() as i32;
+            let y = rect.y.max(0.).round() as i32;
+            let width = ((rect.x + rect.width).round() as i32 - x).max(1);
+            let height = ((rect.y + rect.height).round() as i32 - y).max(1);
+            self.container.set_margin_start(x);
+            self.container.set_margin_top(y);
+            self.container.set_size_request(width, height);
+            self.container.show();
+        } else {
+            self.container.hide();
+        }
+    }
+}
+
+struct Find {
+    id: String,
+    query: String,
+    total: u32,
+    active: u32,
+}
+
+pub struct Pages {
+    layers: gtk::Overlay,
+    context: WebContext,
+    data: WebsiteDataManager,
+    sender: Sender,
+    pages: HashMap<String, Page>,
+    instance: u64,
+    find: Option<Find>,
+}
+
+impl Pages {
+    pub fn new(
+        layers: gtk::Overlay,
+        profile: &Path,
+        sender: Sender,
+        downloads: &downloads::Downloads,
+    ) -> Result<Self> {
+        let profile = profile.join("webkit-pages");
+        std::fs::create_dir_all(&profile)?;
+        let profile = profile
+            .to_str()
+            .ok_or("WebKitGTK 资料目录需要 UTF-8 路径")?;
+        let data = WebsiteDataManager::builder()
+            .base_data_directory(profile)
+            .base_cache_directory(format!("{profile}/cache"))
+            .build();
+        let context = WebContext::builder().website_data_manager(&data).build();
+        if let Some(cookies) = context.cookie_manager() {
+            cookies.set_persistent_storage(
+                &format!("{profile}/cookies.sqlite"),
+                CookiePersistentStorage::Sqlite,
+            );
+        }
+        downloads.connect(&context, sender.clone());
+        Ok(Self {
+            layers,
+            context,
+            data,
+            sender,
+            pages: HashMap::new(),
+            instance: 0,
+            find: None,
+        })
+    }
+
+    pub fn sync(&mut self, state: &State) {
+        let tabs: HashMap<_, _> = state
+            .tabs
+            .iter()
+            .filter(|tab| model::is_web(&tab.url))
+            .map(|tab| (tab.id.as_str(), tab))
+            .collect();
+        self.pages.retain(|id, page| {
+            if !tabs.contains_key(id.as_str()) {
+                self.layers.remove(&page.container);
+                return false;
+            }
+            true
+        });
+        if !state.onboarding.completed {
+            return;
+        }
+        for id in visible_ids(state).into_iter().flatten() {
+            if let Some(tab) = tabs.get(id) {
+                if !self.pages.contains_key(id) {
+                    let page = self.build(tab);
+                    self.pages.insert(tab.id.clone(), page);
+                }
+            }
+        }
+        for (id, page) in &mut self.pages {
+            let tab = tabs[id.as_str()];
+            if page.url != tab.url {
+                page.url.clone_from(&tab.url);
+                page.view.load_uri(&page.url);
+            }
+            page.view.set_is_muted(tab.muted);
+            page.view.set_zoom_level(zoom_for(state, tab));
+        }
+    }
+
+    pub fn place(&self, state: &State, layout: Option<(Rect, Option<Rect>)>) {
+        let [primary, secondary] = visible_ids(state);
+        for (id, page) in &self.pages {
+            let rect = layout.and_then(|(left, right)| {
+                if primary == Some(id) {
+                    Some(left)
+                } else if secondary == Some(id) {
+                    right
+                } else {
+                    None
+                }
+            });
+            page.place(rect);
+        }
+    }
+
+    fn build(&mut self, tab: &Tab) -> Page {
+        self.instance += 1;
+        let instance = self.instance;
+        let view = WebView::builder().web_context(&self.context).build();
+        if let Some(settings) = WebViewExt::settings(&view) {
+            settings.set_javascript_can_open_windows_automatically(false);
+            settings.set_enable_back_forward_navigation_gestures(true);
+        }
+        view.connect_decide_policy(|_, decision, kind| {
+            if kind == PolicyDecisionType::NavigationAction {
+                let allowed = decision
+                    .downcast_ref::<NavigationPolicyDecision>()
+                    .and_then(|decision| decision.navigation_action())
+                    .and_then(|action| action.request())
+                    .and_then(|request| request.uri())
+                    .is_some_and(|url| allowed_navigation(&url));
+                if !allowed {
+                    decision.ignore();
+                    return true;
+                }
+            }
+            if kind == PolicyDecisionType::Response
+                && decision
+                    .downcast_ref::<ResponsePolicyDecision>()
+                    .is_some_and(|response| {
+                        response.is_main_frame_main_resource() && !response.is_mime_type_supported()
+                    })
+            {
+                decision.download();
+                return true;
+            }
+            false
+        });
+        view.connect_permission_request(|_, request| {
+            request.deny();
+            true
+        });
+        view.connect_create({
+            let sender = self.sender.clone();
+            let id = tab.id.clone();
+            move |_, action| {
+                if action.is_user_gesture() {
+                    if let Some(url) = action
+                        .request()
+                        .and_then(|req| req.uri())
+                        .filter(|url| model::is_web(url))
+                    {
+                        send(
+                            &sender,
+                            super::Event::Command(Command::OpenAfter {
+                                id: id.clone(),
+                                url: url.into(),
+                            }),
+                        );
+                    }
+                }
+                None
+            }
+        });
+        let changed = {
+            let id = tab.id.clone();
+            let sender = self.sender.clone();
+            move |change| {
+                send(
+                    &sender,
+                    super::Event::Page(Event::Changed(id.clone(), instance, change)),
+                )
+            }
+        };
+        view.connect_load_changed({
+            let changed = changed.clone();
+            move |_, event| match event {
+                LoadEvent::Started => changed(Change::Started),
+                LoadEvent::Committed => changed(Change::Committed),
+                LoadEvent::Finished => changed(Change::Finished),
+                _ => {}
+            }
+        });
+        view.connect_uri_notify({
+            let changed = changed.clone();
+            move |view| {
+                if !view.is_loading() {
+                    changed(Change::Location)
+                }
+            }
+        });
+        view.connect_title_notify(move |_| changed(Change::Title));
+        view.connect_is_playing_audio_notify({
+            let sender = self.sender.clone();
+            let id = tab.id.clone();
+            move |view| {
+                send(
+                    &sender,
+                    super::Event::Page(Event::Audio(id.clone(), instance, view.is_playing_audio())),
+                )
+            }
+        });
+        if let Some(controller) = view.find_controller() {
+            let found = {
+                let sender = self.sender.clone();
+                let id = tab.id.clone();
+                move |controller: &webkit2gtk::FindController, count| {
+                    if let Some(query) = controller.search_text() {
+                        send(
+                            &sender,
+                            super::Event::Page(Event::Matches(
+                                id.clone(),
+                                instance,
+                                query.into(),
+                                count,
+                            )),
+                        );
+                    }
+                }
+            };
+            controller.connect_counted_matches(found.clone());
+            controller.connect_failed_to_find_text(move |controller| found(controller, 0));
+        }
+
+        let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        container.set_halign(gtk::Align::Start);
+        container.set_valign(gtk::Align::Start);
+        container.set_direction(gtk::TextDirection::Ltr);
+        container.pack_start(&view, true, true, 0);
+        self.layers.add_overlay(&container);
+        view.show();
+        view.load_uri(&tab.url);
+        Page {
+            view,
+            container,
+            instance,
+            url: tab.url.clone(),
+        }
+    }
+
+    pub fn handle(
+        &mut self,
+        event: Event,
+        state: &mut State,
+        writer: &SessionWriter,
+    ) -> Option<Update> {
+        match event {
+            Event::Changed(id, instance, change) => {
+                let page = self
+                    .pages
+                    .get_mut(&id)
+                    .filter(|page| page.instance == instance)?;
+                let tab = state.tabs.iter_mut().find(|tab| tab.id == id)?;
+                let mut changed = false;
+                if matches!(change, Change::Started | Change::Finished) {
+                    let loading = page.view.is_loading();
+                    changed = tab.loading != loading;
+                    tab.loading = loading;
+                }
+                let uri = page.view.uri().filter(|uri| model::is_web(uri));
+                let title = page.view.title().filter(|title| !title.trim().is_empty());
+                if let Some(uri) = uri {
+                    let url_changed = uri.as_str() != tab.url;
+                    if matches!(change, Change::Committed | Change::Location) {
+                        if url_changed {
+                            if !model::same_origin(&tab.url, &uri) {
+                                tab.favicon = None;
+                            }
+                            tab.url = uri.to_string();
+                            page.url.clone_from(&tab.url);
+                            changed = true;
+                        }
+                        if state.settings.remember_history
+                            && (url_changed || matches!(change, Change::Committed))
+                        {
+                            writer.visit(title.as_deref().unwrap_or(""), &uri);
+                        }
+                    }
+                    if uri.as_str() == tab.url && !matches!(change, Change::Started) {
+                        if let Some(title) = title.filter(|title| title.as_str() != tab.title) {
+                            tab.title = title.chars().take(512).collect();
+                            changed = true;
+                            if state.settings.remember_history {
+                                writer.update_history_title(&tab.title, &tab.url);
+                            }
+                        }
+                    }
+                }
+                page.view
+                    .set_zoom_level(zoom_for(state, state.tabs.iter().find(|tab| tab.id == id)?));
+                changed.then_some(Update::State)
+            }
+            Event::Matches(id, instance, query, count) => {
+                self.pages
+                    .get(&id)
+                    .filter(|page| page.instance == instance)?;
+                let find = self
+                    .find
+                    .as_mut()
+                    .filter(|find| find.id == id && find.query == query)?;
+                find.total = count.min(10_000);
+                find.active = u32::from(find.total > 0);
+                Some(Update::Message(match_message(find)))
+            }
+            Event::Audio(id, instance, playing) => {
+                self.pages
+                    .get(&id)
+                    .filter(|page| page.instance == instance)?;
+                Some(Update::Message(
+                    json!({"type":"audio","id":id,"playing":playing}),
+                ))
+            }
+        }
+    }
+
+    pub fn has_focus(&self, window: &gtk::Window) -> bool {
+        window.focused_widget().is_some_and(|focus| {
+            self.pages
+                .values()
+                .any(|page| focus.is_ancestor(&page.container))
+        })
+    }
+
+    #[cfg(test)]
+    pub(super) fn view(&self, id: &str) -> Option<WebView> {
+        self.pages.get(id).map(|page| page.view.clone())
+    }
+
+    pub fn playing(&self) -> HashSet<String> {
+        self.pages
+            .iter()
+            .filter(|(_, page)| page.view.is_playing_audio())
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    pub fn history(&self, state: &State, id: Option<&str>, action: Navigation) {
+        let id = id.unwrap_or(&state.active_tab);
+        if let Some(page) = self.pages.get(id).filter(|_| state.visible_tab(id)) {
+            match action {
+                Navigation::Back if page.view.can_go_back() => page.view.go_back(),
+                Navigation::Forward if page.view.can_go_forward() => page.view.go_forward(),
+                Navigation::Reload => page.view.reload(),
+                _ => {}
+            }
+        }
+    }
+
+    pub fn zoom_factor(&self, state: &State) -> f64 {
+        state
+            .active()
+            .map_or(state.settings.default_page_zoom, |tab| zoom_for(state, tab))
+    }
+
+    pub fn set_muted(&self, tab: &Tab) {
+        if let Some(page) = self.pages.get(&tab.id) {
+            page.view.set_is_muted(tab.muted);
+        }
+    }
+
+    pub fn zoom(&self, state: &mut State, action: &str) -> Option<f64> {
+        let tab = state.active()?;
+        let page = self.pages.get(&tab.id)?;
+        let site = model::site_key(&tab.url)?;
+        let id = tab.id.clone();
+        let per_tab = tab.zoom.is_some();
+        let current = page.view.zoom_level();
+        let default = state.settings.default_page_zoom;
+        let factor = match action {
+            "reset" => default,
+            "in" => model::next_zoom(current, 1),
+            "out" => model::next_zoom(current, -1),
+            _ => return None,
+        };
+        if per_tab {
+            state.tabs.iter_mut().find(|tab| tab.id == id)?.zoom = Some(factor);
+        } else if factor == default {
+            state.site_zoom.remove(&site);
+        } else {
+            state.site_zoom.insert(site.clone(), factor);
+        }
+        for tab in state
+            .tabs
+            .iter()
+            .filter(|tab| model::site_key(&tab.url).as_ref() == Some(&site))
+        {
+            if let Some(page) = self.pages.get(&tab.id) {
+                page.view.set_zoom_level(zoom_for(state, tab));
+            }
+        }
+        Some(factor)
+    }
+
+    pub fn clear_data(&self, kind: BrowsingDataKind, done: impl FnOnce(bool) + Send + 'static) {
+        let cache = WebsiteDataTypes::MEMORY_CACHE | WebsiteDataTypes::DISK_CACHE;
+        let types = if kind == BrowsingDataKind::Cache {
+            cache
+        } else {
+            WebsiteDataTypes::ALL - cache
+        };
+        self.data.clear(
+            types,
+            glib::TimeSpan::from_microseconds(0),
+            None::<&gio::Cancellable>,
+            move |result| done(result.is_ok()),
+        );
+    }
+
+    pub fn start_find(&mut self, state: &State) -> bool {
+        let id = &state.active_tab;
+        if self.pages.contains_key(id) {
+            self.close_find();
+            self.find = Some(Find {
+                id: id.clone(),
+                query: String::new(),
+                total: 0,
+                active: 0,
+            });
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn close_find(&mut self) -> bool {
+        let Some(find) = self.find.take() else {
+            return false;
+        };
+        if let Some(controller) = self
+            .pages
+            .get(&find.id)
+            .and_then(|page| page.view.find_controller())
+        {
+            controller.search_finish();
+        }
+        true
+    }
+
+    pub fn find(&mut self, query: &str) -> Option<Value> {
+        let find = self.find.as_mut()?;
+        let controller = self.pages.get(&find.id)?.view.find_controller()?;
+        let query = query.trim().chars().take(512).collect::<String>();
+        if query == find.query {
+            return None;
+        }
+        find.query = query;
+        find.total = 0;
+        find.active = 0;
+        controller.search_finish();
+        if !find.query.is_empty() {
+            let options = (FindOptions::CASE_INSENSITIVE | FindOptions::WRAP_AROUND).bits();
+            controller.count_matches(&find.query, options, 10_000);
+            controller.search(&find.query, options, 10_000);
+        }
+        Some(match_message(find))
+    }
+
+    pub fn find_next(&mut self, backwards: bool) -> Option<Value> {
+        let find = self.find.as_mut().filter(|find| find.total > 0)?;
+        let controller = self.pages.get(&find.id)?.view.find_controller()?;
+        if backwards {
+            controller.search_previous();
+            find.active = if find.active <= 1 {
+                find.total
+            } else {
+                find.active - 1
+            };
+        } else {
+            controller.search_next();
+            find.active = find.active % find.total + 1;
+        }
+        Some(match_message(find))
+    }
+}
+
+fn match_message(find: &Find) -> Value {
+    json!({"type":"findMatches","count":find.total,"active":find.active})
+}
+
+fn visible_ids(state: &State) -> [Option<&str>; 2] {
+    state
+        .active()
+        .filter(|_| state.onboarding.completed)
+        .map_or([None, None], |tab| {
+            [Some(tab.id.as_str()), tab.split_with.as_deref()]
+        })
+}
+
+fn zoom_for(state: &State, tab: &Tab) -> f64 {
+    tab.zoom
+        .or_else(|| model::site_key(&tab.url).and_then(|site| state.site_zoom.get(&site).copied()))
+        .unwrap_or(state.settings.default_page_zoom)
+}
+
+fn allowed_navigation(url: &str) -> bool {
+    model::is_web(url)
+        || matches!(url, "about:blank" | "about:srcdoc")
+        || url.starts_with("blob:")
+        || url.starts_with("data:")
+}

@@ -3,6 +3,17 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BrowsingDataKind {
+    History,
+    Cache,
+    SiteData,
+    Downloads,
+}
+
+pub const READ_ALOUD_RATES: [i32; 5] = [-3, -1, 0, 1, 3];
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Shortcut {
@@ -12,6 +23,14 @@ pub struct Shortcut {
     pub shift: bool,
 }
 pub const COPY_SCREENSHOT_SHORTCUT: &str = "copyScreenshot";
+
+fn default_update_channel() -> &'static str {
+    #[cfg(windows)]
+    if crate::updates::running_commit().is_some() {
+        return "canary";
+    }
+    "preview"
+}
 
 fn shortcut_defaults() -> impl Iterator<Item = (&'static str, Option<Shortcut>)> {
     [
@@ -129,7 +148,7 @@ impl Default for Settings {
             download_folder: String::new(),
             organize_downloads: false,
             workspace_number_hints: false,
-            update_channel: if crate::updates::running_commit().is_some() { "canary" } else { "preview" }.into(),
+            update_channel: default_update_channel().into(),
             shortcuts: HashMap::new(),
         }
     }
@@ -205,7 +224,7 @@ impl Settings {
         if !crate::model::ZOOM_STEPS.contains(&self.default_page_zoom) {
             self.default_page_zoom = 1.0;
         }
-        if !crate::read_aloud::RATES.contains(&self.read_aloud_rate) {
+        if !READ_ALOUD_RATES.contains(&self.read_aloud_rate) {
             self.read_aloud_rate = 0;
         }
         if self.validate().is_err() {
@@ -257,7 +276,7 @@ impl Settings {
         if !crate::model::ZOOM_STEPS.contains(&self.default_page_zoom) {
             return Err("默认页面缩放比例无效".into());
         }
-        if !crate::read_aloud::RATES.contains(&self.read_aloud_rate) {
+        if !READ_ALOUD_RATES.contains(&self.read_aloud_rate) {
             return Err("朗读语速无效".into());
         }
         self.download_folder = self.download_folder.trim().to_string();

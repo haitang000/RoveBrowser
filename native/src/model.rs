@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 pub const MAX_FAVORITES: usize = 8;
+pub const MAX_PINNED_EXTENSIONS: usize = 4;
 pub const MAX_TABS: usize = 256;
 /// Same ladder as Zigzag's `BrowserActions.zoomSteps`.
 pub const ZOOM_STEPS: [f64; 13] = [
@@ -196,6 +197,7 @@ fn default_borderless() -> bool {
 pub struct ClearPlan {
     pub ids: Vec<String>,
     /// At least one target is stale, so the UI says "Clear old".
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub faded: bool,
 }
 #[derive(Clone, Copy, Deserialize, Debug, Default)]
@@ -213,6 +215,7 @@ pub struct Point {
     pub y: f64,
 }
 impl Point {
+    #[cfg(windows)]
     pub fn valid(self) -> bool {
         self.x.is_finite()
             && self.y.is_finite()
@@ -220,6 +223,7 @@ impl Point {
             && (0.0..32000.0).contains(&self.y)
     }
 }
+#[cfg(windows)]
 #[derive(Clone, Copy, Serialize, Debug, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum PeekPhase {
@@ -251,6 +255,7 @@ impl Rect {
 }
 #[derive(Deserialize, Debug)]
 #[serde(tag = "action", rename_all = "camelCase")]
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub enum TabSwitcherInput {
     Step { reverse: bool },
     Commit { id: Option<String> },
@@ -259,6 +264,8 @@ pub enum TabSwitcherInput {
 
 #[derive(Deserialize, Debug)]
 #[serde(tag = "type")]
+// Keep the same command schema across the hosts, including platform-specific variants.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub enum Command {
     #[serde(rename = "importScan")]
     ImportScan,
@@ -352,9 +359,9 @@ pub enum Command {
     ReorderSpace { id: String, before: String },
     #[serde(rename = "clearBrowsingData")]
     ClearBrowsingData {
-        kind: Option<crate::web_settings::BrowsingDataKind>,
+        kind: Option<crate::settings::BrowsingDataKind>,
         #[serde(default)]
-        kinds: Vec<crate::web_settings::BrowsingDataKind>,
+        kinds: Vec<crate::settings::BrowsingDataKind>,
         #[serde(rename = "requestId")]
         request_id: Option<String>,
     },
@@ -384,7 +391,7 @@ pub enum Command {
     #[serde(rename = "resizeAppearance")]
     ResizeAppearance {
         #[serde(flatten)]
-        appearance: crate::resize_surface::Appearance,
+        appearance: crate::layout::Appearance,
     },
     #[serde(rename = "windowChrome")]
     WindowChrome {
@@ -596,7 +603,7 @@ pub enum Command {
     #[serde(rename = "quitResponse")]
     QuitResponse { confirm: bool, #[serde(default)] always: bool },
     #[serde(rename = "history")]
-    History { query: String },
+    History { query: String, ticket: Option<u64> },
     #[serde(rename = "historyPage")]
     HistoryPage { ticket: String, #[serde(flatten)] query: crate::history::Query },
     #[serde(rename = "historyEdit")]
@@ -700,6 +707,7 @@ pub enum Command {
     #[serde(rename = "peekBackdropFailed")]
     PeekBackdropFailed { id: String, ticket: u64 },
 }
+#[cfg(any(windows, test))]
 pub fn normalize(input: &str) -> Result<String, String> {
     normalize_with(input, &crate::settings::Settings::default())
 }
@@ -733,6 +741,13 @@ pub fn normalize_with(input: &str, settings: &crate::settings::Settings) -> Resu
     }
     Ok(u.to_string())
 }
+pub fn same_origin(a: &str, b: &str) -> bool {
+    match (url::Url::parse(a), url::Url::parse(b)) {
+        (Ok(a), Ok(b)) => matches!(a.scheme(), "http" | "https") && a.origin() == b.origin(),
+        _ => false,
+    }
+}
+
 pub fn is_web(url: &str) -> bool {
     url::Url::parse(url)
         .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
@@ -942,6 +957,7 @@ impl Default for State {
     }
 }
 impl State {
+    #[cfg(any(windows, test))]
     pub fn keeps_site_awake(&self, url: &str) -> bool {
         !self.awake_sites.is_empty()
             && awake_site_key(url).is_some_and(|host| self.awake_sites.contains(&host))
@@ -955,6 +971,7 @@ impl State {
             .find_map(|item| item.ratio_for(left, right))
             .unwrap_or(0.5)
     }
+    #[cfg(any(windows, test))]
     pub fn active_split_ratio(&self) -> f64 {
         self.active()
             .and_then(|tab| tab.split_with.as_deref())
@@ -1297,7 +1314,7 @@ impl State {
     pub fn repair(&mut self) {
         let mut seen = std::collections::HashSet::new();
         self.extension_pins.retain(|id| valid_extension_id(id) && seen.insert(id.clone()));
-        self.extension_pins.truncate(crate::extensions::MAX_PINNED);
+        self.extension_pins.truncate(MAX_PINNED_EXTENSIONS);
         // A missing removable download folder must not reset unrelated preferences.
         self.settings.repair();
         if self.new_tab.validate().is_err() { self.new_tab = crate::new_tab::NewTab::default(); }
@@ -1576,7 +1593,7 @@ impl State {
                         .unwrap_or_else(new_id),
                     title,
                     favicon: index.and_then(|i| {
-                        crate::favicon::same_origin(&self.favorites[i].url, &url)
+                        same_origin(&self.favorites[i].url, &url)
                             .then(|| self.favorites[i].favicon.clone())
                             .flatten()
                     }),

@@ -55,6 +55,8 @@ Versions are fixed in package-lock.json and native/Cargo.lock. This list disting
 | Inter Variable via @fontsource-variable/inter | SIL Open Font License 1.1 |
 | Microsoft Edge WebView2 Runtime | Microsoft proprietary runtime; installed separately; the installer includes Microsoft's signed Evergreen bootstrapper |
 
+The Linux package uses the system GTK 3 and WebKitGTK 4.1 libraries. Its locked Rust dependencies are listed in `licenses/RUST-DEPENDENCIES.json`, with license texts under `licenses/dependencies/rust`.
+
 Inter: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter). Unmodified Latin and Latin Extended variable WOFF2 files are bundled locally. The font copyright and full OFL are preserved in `licenses/dependencies/npm/@fontsource-variable_inter-*/LICENSE`.
 
 Transitive dependencies retain their own licenses. Locked Windows Rust dependencies and npm production dependencies are recorded in `licenses/DEPENDENCIES.json`; available license/notice texts are preserved under `licenses/dependencies`. Regenerate with `node scripts/collect-licenses.mjs`. No upstream Zigzag Sparkle, ad-block rules, font files, logo assets or extensions have been imported.

@@ -42,7 +42,7 @@ const MAX_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_FILES: usize = 20_000;
 const MAX_MANIFEST: u64 = 1024 * 1024;
 const MAX_ICON: u64 = 512 * 1024;
-pub const MAX_PINNED: usize = 4;
+pub use crate::model::MAX_PINNED_EXTENSIONS as MAX_PINNED;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

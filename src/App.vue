@@ -32,7 +32,7 @@ const shell = ref<HTMLElement>();
 const pageArea = ref<InstanceType<typeof PageArea>>();
 const reducedTransparency = matchMedia("(prefers-reduced-transparency: reduce)");
 const transparencyReduced = ref(reducedTransparency.matches);
-const glassAllowed = computed(() => !transparencyReduced.value);
+const glassAllowed = computed(() => !b.linux && !transparencyReduced.value);
 const shownSpace = computed(() => {
   if (b.spaceCreation) return b.spaceCreation;
   const preview = b.spacePreview;
@@ -171,7 +171,7 @@ watch(
   { immediate: true },
 );
 watch(
-  [() => b.overlay, () => b.commandOpen],
+  [() => b.overlay || (b.linux && Boolean(b.downloadsOpen || b.splitControls)), () => b.commandOpen],
   ([visible, command]) => b.send({ type: "overlay", visible, command }),
 );
 function syncTransparency() { transparencyReduced.value = reducedTransparency.matches; }
@@ -186,12 +186,12 @@ function previewBlur() {
   refreshGrainTexture();
   if (b.tabSwitcher) b.switchTab({ action: "cancel" });
 }
-function dismissCommand() { if (b.native) b.commandOpen = false; }
+function dismissCommand() { if (b.nativePopup) b.commandOpen = false; }
 
 onMounted(async () => {
   window.addEventListener("keydown", key);
   window.addEventListener("keyup", keyUp);
-  if (!b.native) {
+  if (!b.nativePopup) {
     window.addEventListener("keydown", previewModifiers, true);
     window.addEventListener("keyup", previewModifiers, true);
     window.addEventListener("blur", previewBlur);
@@ -200,6 +200,7 @@ onMounted(async () => {
   reducedMotion.addEventListener("change", finishFrameAnimation);
   reducedTransparency.addEventListener("change", syncTransparency);
   if (b.native) document.documentElement.dataset.native = "true";
+  if (b.linux) document.documentElement.dataset.platform = "linux";
   if (b.native) {
     // Load the visible texture along with the fonts before revealing the window.
     if (painted.value.grain > 0) {
@@ -265,13 +266,13 @@ onBeforeUnmount(() => {
         @click="b.send({ type: 'sidebar' })"
       >
         <Icon name="sidebar" /></button
-      ><PageArea ref="pageArea"><CommandBar v-if="!b.native" /><FindBar v-if="!b.native" /><StatusToast v-if="!b.native" /><ActionToast v-if="!b.native" /></PageArea>
+      ><PageArea ref="pageArea"><CommandBar v-if="!b.nativePopup" /><FindBar v-if="!b.nativePopup" /><StatusToast v-if="!b.nativePopup" /><ActionToast v-if="!b.nativePopup" /></PageArea>
     </div>
-    <Desk v-if="!b.native" /><SettingsPanel v-if="!b.native" /><BrowserMenu v-if="!b.native" /><TabPreview />
-    <TabSwitcher v-if="!b.native" />
-    <ErrorToast v-if="!b.native" /><DownloadsPanel v-if="!b.native" />
+    <Desk v-if="!b.nativePopup" /><SettingsPanel v-if="!b.nativePopup" /><BrowserMenu v-if="!b.nativePopup" /><TabPreview v-if="!b.linux" />
+    <TabSwitcher v-if="!b.nativePopup" />
+    <ErrorToast v-if="!b.nativePopup" /><DownloadsPanel v-if="!b.nativePopup" />
     </template>
-    <QuitDialog v-if="!b.native && b.quitOpen" />
+    <QuitDialog v-if="!b.nativePopup && b.quitOpen" />
   </div>
 </template>
 
