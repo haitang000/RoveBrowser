@@ -13,7 +13,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { checkSplitResize } from './native-split-checks.mjs';
 
 const profile = await mkdtemp(join(tmpdir(), 'rove-split-'));
-createLegacyNativeProfile(profile);
+createLegacyNativeProfile(profile, { devtoolsMcp: false, shortcuts: {
+  swapSplit: { key: 89, ctrl: true, shift: true, alt: false },
+} });
 const port = Number(process.env.ERA_SMOKE_PORT || 19876);
 const output = resolve(process.env.ERA_SMOKE_OUTPUT || 'test-results/native-split');
 await mkdir(output, { recursive: true });
@@ -131,6 +133,18 @@ try {
     const viewports = await Promise.all([left, right].map(page => page.evaluate(() => innerWidth)));
     return viewports.every((width, index) => Math.abs(width - widths[index]) <= 1);
   }, 'split entry commits both viewports');
+  if (process.env.ERA_SMOKE_REAL_SWAP_KEY === '1') {
+    // CDP keys bypass AcceleratorKeyPressed. Test a physical chord before
+    // opening menus or measuring animations, then restore the fixture order.
+    await input('powershell.exe', [
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', resolve('scripts/real-keys.ps1'),
+      '-ProcessId', String(child.pid), '-Action', 'ctrl-shift-y', '-xFrac', '0.75',
+    ], { windowsHide: true, timeout: 15000 });
+    await waitFor(async () => (await ui.getByRole('tab', { selected: true }).getAttribute('data-tab-id')) === rightId, 'split swapped by WebView2 accelerator');
+    await ui.locator('.split-divider').waitFor();
+    await send({ type: 'swapSplit', id: rightId, other: leftId });
+    await splitTab.waitFor();
+  }
   if (process.env.ERA_SMOKE_REVIEW === '1') {
     await ui.evaluate(() => {
       window.__nativeSplitEvents = [];

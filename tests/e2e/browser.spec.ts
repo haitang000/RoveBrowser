@@ -108,6 +108,41 @@ test("spaces, dark mode, pinning and split container", async ({ page }) => {
   await expect(page.locator(".sidebar-track")).toHaveCSS("width", "240px");
 });
 
+test("split swap shortcut is unbound until recorded and swaps an active split once", async ({ page }) => {
+  await page.getByRole("tab", { name: "GitHub" }).click();
+  await page.getByRole("tab", { name: "Wikipedia" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "在当前网页旁分屏" }).click();
+  const left = page.getByRole("region", { name: "左侧窗格" }).locator(".address-field");
+  const right = page.getByRole("region", { name: "右侧窗格" }).locator(".address-field");
+  await page.keyboard.press("Control+Shift+y");
+  await expect(left).toHaveText("github.com");
+  await page.keyboard.press("Control+Comma");
+  await page.getByRole("button", { name: "快捷键", exact: true }).click();
+  const binding = page.getByRole("button", { name: "修改快捷键：对调左右分屏", exact: true });
+  await expect(binding).toContainText("未设置");
+  await binding.click();
+  await page.keyboard.press("Control+Shift+y");
+  await expect(binding).toContainText("Ctrl + Shift + Y");
+
+  await page.keyboard.press("Control+w");
+  await page.getByRole("tab", { name: /GitHub \/ Wikipedia/ }).click();
+  await expect(left).toHaveText("github.com");
+  await page.keyboard.down("Control");
+  await page.keyboard.down("Shift");
+  await page.keyboard.down("y");
+  await expect(left).toHaveText("en.wikipedia.org");
+  await page.keyboard.down("y"); // A repeat must not immediately undo the swap.
+  await expect(left).toHaveText("en.wikipedia.org");
+  await expect(right).toHaveText("github.com");
+  await page.keyboard.up("y");
+  await page.keyboard.up("Shift");
+  await page.keyboard.up("Control");
+
+  await page.getByRole("button", { name: "关闭分屏" }).click();
+  await page.keyboard.press("Control+Shift+y");
+  await expect(page.locator(".page-pane")).toHaveCount(1);
+});
+
 test("split controls swap the panes and toggle the sidebar focus mode", async ({ page }) => {
   await page.getByRole("tab", { name: "GitHub" }).click();
   await page.getByRole("tab", { name: "Wikipedia" }).click({ button: "right" });

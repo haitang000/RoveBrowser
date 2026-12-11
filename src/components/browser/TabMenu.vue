@@ -10,16 +10,19 @@ import { awakeSiteKey } from "../../lib/tab-sleep";
 import Icon from "../common/Icon.vue";
 import SpaceGlyph from "../common/SpaceGlyph.vue";
 import ContextMenuSurface from "./ContextMenuSurface.vue";
+import TabQrDialog from "./TabQrDialog.vue";
 const b = useBrowser();
 const menu = computed(() => b.contextMenu?.tab ? { ...b.contextMenu, tab: b.contextMenu.tab } : undefined);
 const edit = ref(false), editTitle = ref(""), editUrl = ref("");
 const rename = ref(false), renameTitle = ref("");
 const movingToFolder = ref(false);
+const qrUrl = ref<string>();
 const panel = ref<InstanceType<typeof ContextMenuSurface>>();
 watch(menu, async (value) => {
   edit.value = false;
   rename.value = false;
   movingToFolder.value = false;
+  qrUrl.value = undefined;
   if (value) { await nextTick(); panel.value?.panel?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true }); }
 });
 function bookmark() { return menu.value?.tab.bookmarkId ? savedPage(b.state, menu.value.tab.bookmarkId) : undefined; }
@@ -32,6 +35,8 @@ const liveTab = computed(() => {
     (current.bookmarkId && tab.bookmarkId === current.bookmarkId),
   );
 });
+const currentUrl = computed(() => liveTab.value?.url ?? menu.value?.tab.url ?? "");
+const canShowQr = computed(() => /^https?:\/\//i.test(currentUrl.value));
 const isWeb = computed(() => /^https?:/i.test(menu.value?.tab.url || ""));
 const sleepUrl = computed(() => liveTab.value?.url ?? menu.value?.tab.url ?? "");
 const sleepSite = computed(() => awakeSiteKey(sleepUrl.value));
@@ -99,6 +104,9 @@ function copyLink() {
   }
   closeMenu();
 }
+function showQr() {
+  if (canShowQr.value) qrUrl.value = currentUrl.value;
+}
 function duplicate() {
   if (liveTab.value) b.send({ type: "duplicate", id: liveTab.value.id });
   closeMenu();
@@ -121,7 +129,9 @@ function act(type: string, extra = {}) {
         @pointerdown.self="closeMenu"
         @keydown.esc="closeMenu"
       >
+        <TabQrDialog v-if="qrUrl" :url="qrUrl" @close="closeMenu" />
         <ContextMenuSurface
+          v-else
           ref="panel"
           role="menu"
           :anchor="menu"
@@ -191,6 +201,9 @@ function act(type: string, extra = {}) {
           </button>
           <button role="menuitem" :disabled="!isWeb" @click="copyLink">
             <Icon name="copy" />{{ b.t('复制链接') }}
+          </button>
+          <button v-if="canShowQr" role="menuitem" @click="showQr">
+            <Icon name="qrCode" />{{ b.t('生成网页二维码') }}
           </button>
           <template v-if="isWeb && !menu.tab.unloaded">
             <button role="menuitem" @click="mute">

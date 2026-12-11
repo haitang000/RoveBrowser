@@ -8,7 +8,7 @@ use crate::{
     history, history_search,
     model::{self, Command, Rect, State},
     session_writer::SessionWriter,
-    settings::{BrowsingDataKind, Shortcut},
+    settings::{BrowsingDataKind, Shortcut, SWAP_SPLIT_SHORTCUT},
     state_snapshot::Publisher,
     storage::{Entry, Storage},
 };
@@ -57,6 +57,7 @@ struct App {
     external_urls: Vec<String>,
     overlay: bool,
     quit_pending: bool,
+    swap_key_held: Cell<Option<u16>>,
     closing: Rc<Cell<bool>>,
     layout: Option<(Rect, Option<Rect>)>,
     _ui_context: WebContext,
@@ -160,6 +161,7 @@ impl App {
             external_urls,
             overlay: false,
             quit_pending: false,
+            swap_key_held: Cell::new(None),
             closing: Rc::default(),
             layout: None,
             _ui_context: ui_context,
@@ -203,6 +205,23 @@ impl App {
             weak.upgrade().map_or(glib::Propagation::Proceed, |app| {
                 app.borrow().page_shortcut(window, event)
             })
+        });
+        let weak = Rc::downgrade(&app);
+        window.connect_key_release_event(move |_, event| {
+            if let Some(app) = weak.upgrade() {
+                let app = app.borrow();
+                if app.swap_key_held.get() == Some(event.hardware_keycode()) {
+                    app.swap_key_held.set(None);
+                }
+            }
+            glib::Propagation::Proceed
+        });
+        let weak = Rc::downgrade(&app);
+        window.connect_focus_out_event(move |_, _| {
+            if let Some(app) = weak.upgrade() {
+                app.borrow().swap_key_held.set(None);
+            }
+            glib::Propagation::Proceed
         });
         window.show();
         Ok(app)
@@ -457,13 +476,6 @@ impl App {
                     for id in targets.ids {
                         self.state.close(&id);
                     }
-                } else if let Command::SwapSplit { id, other } = &command {
-                    if self.state.active_tab == *id
-                        && self.state.active().and_then(|tab| tab.split_with.as_ref())
-                            == Some(other)
-                    {
-                        self.state.activate(other);
-                    }
                 } else {
                     self.state.apply(&command)?;
                 }
@@ -577,6 +589,15 @@ impl App {
                 );
             }
             "find" => send(&self.sender, Event::Command(Command::FindOpen)),
+            SWAP_SPLIT_SHORTCUT => {
+                if !self.overlay && self.swap_key_held.replace(Some(event.hardware_keycode())) != Some(event.hardware_keycode()) {
+                    if let Some((id, other)) = self.state.active().and_then(|tab| {
+                        tab.split_with.as_ref().map(|other| (tab.id.clone(), other.clone()))
+                    }) {
+                        send(&self.sender, Event::Command(Command::SwapSplit { id, other }));
+                    }
+                }
+            }
             "cycle" | "cyclePrevious" => send(
                 &self.sender,
                 Event::Command(Command::TabSwitcher {
@@ -682,10 +703,26 @@ fn shortcut(state: &State, event: &gdk::EventKey) -> Option<String> {
     }
     let key = match keyval {
         key::Tab | key::ISO_Left_Tab => 9,
+        key::Page_Up => 33,
+        key::Page_Down => 34,
+        key::End => 35,
+        key::Home => 36,
         key::Left => 37,
+        key::Up => 38,
         key::Right => 39,
+        key::Down => 40,
+        key::semicolon | key::colon => 186,
+        key::equal | key::plus => 187,
         key::comma | key::less => 188,
+        key::minus | key::underscore => 189,
+        key::period | key::greater => 190,
+        key::slash | key::question => 191,
+        key::grave | key::asciitilde => 192,
+        key::bracketleft | key::braceleft => 219,
         key::backslash | key::bar => 220,
+        key::bracketright | key::braceright => 221,
+        key::apostrophe | key::quotedbl => 222,
+        value if (key::F1..=key::F12).contains(&value) => *value - *key::F1 + 112,
         _ => keyval.to_unicode()?.to_ascii_uppercase() as u32,
     };
     state.settings.action(&Shortcut {

@@ -1,6 +1,6 @@
 param(
   [Parameter(Mandatory = $true)][int]$ProcessId,
-  [Parameter(Mandatory = $true)][ValidateSet('click-page', 'ctrl-j', 'ctrl-r', 'f5', 'ctrl-shift-f', 'ctrl-alt-r', 'ctrl-0', 'escape', 'ctrl-wheel-up', 'ctrl-wheel-down', 'wheel-down', 'drag-tab', 'cancel-tab-drag')][string]$Action,
+  [Parameter(Mandatory = $true)][ValidateSet('click-page', 'ctrl-j', 'ctrl-r', 'f5', 'ctrl-shift-f', 'ctrl-shift-y', 'ctrl-alt-r', 'ctrl-0', 'escape', 'ctrl-wheel-up', 'ctrl-wheel-down', 'wheel-down', 'drag-tab', 'cancel-tab-drag')][string]$Action,
   [double]$xFrac = 0.62,
   [double]$yFrac = 0.5,
   [double]$FromXFrac,
@@ -101,6 +101,7 @@ switch ($Action) {
   'ctrl-r' { Send-Key 0x52 $true }
   'f5' { Send-Key 0x74 $false }
   'ctrl-shift-f' { Send-Key 0x46 $true $true }
+  'ctrl-shift-y' { Send-Key 0x59 $true $true }
   'ctrl-alt-r' { Send-Key 0x52 $true $false $true }
   'ctrl-0' { Send-Key 0x30 $true }
   'escape' { Send-Key 0x1B $false }  # Esc
