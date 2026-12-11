@@ -249,8 +249,8 @@
   box-shadow: 0 3px 16px var(--panel-shadow);
 }
 .space-editor-panel .space-identity {
+  --space-identity-gap: 0px;
   position: relative;
-  gap: 0;
   margin-bottom: 12px;
 }
 .space-editor-panel .space-identity > label {

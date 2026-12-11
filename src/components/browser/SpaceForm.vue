@@ -23,6 +23,8 @@ const themePanel = ref<HTMLElement>();
 const themeButton = ref<HTMLButtonElement>();
 const picking = ref(false);
 const themeOpen = ref(false);
+// Start each opening with a fresh draft and keep it mounted through the exit.
+const themeSession = ref(0);
 
 function closeTheme(restoreFocus = false) {
   if (!themeOpen.value) return;
@@ -35,6 +37,7 @@ function toggleTheme() {
   if (themeOpen.value) closeTheme();
   else {
     picking.value = false;
+    themeSession.value++;
     themeOpen.value = true;
   }
 }
@@ -91,10 +94,14 @@ onBeforeUnmount(() => {
       <slot />
     </div>
     <Teleport to="body">
-      <section v-if="themeOpen" :id="`${id}-theme`" ref="themePanel" class="space-editor-panel space-form-theme" role="region" :aria-label="b.t('Space 主题')">
-        <header><h2>{{ b.t('主题') }}</h2><button type="button" class="icon-button" :aria-label="b.t('关闭主题')" @click="closeTheme(true)"><Icon name="close" :size="14" /></button></header>
-        <SpaceLookEditor :space="look" :dark="b.state.theme === 'dark'" @preview="emit('preview', $event)" @commit="emit('commit', $event)" />
-      </section>
+      <Transition name="bubble" @after-leave="themeSession = 0">
+        <div v-show="themeOpen" class="space-form-theme-layer" :class="{ 'is-reopening': themeSession > 1 }" :inert="!themeOpen">
+          <section :id="`${id}-theme`" ref="themePanel" class="space-editor-panel space-form-theme bubble-surface" role="region" :aria-label="b.t('Space 主题')">
+            <header><h2>{{ b.t('主题') }}</h2><button type="button" class="icon-button" :aria-label="b.t('关闭主题')" @click="closeTheme(true)"><Icon name="close" :size="14" /></button></header>
+            <SpaceLookEditor v-if="themeSession" :key="themeSession" :space="look" :dark="b.state.theme === 'dark'" @preview="emit('preview', $event)" @commit="emit('commit', $event)" />
+          </section>
+        </div>
+      </Transition>
     </Teleport>
   </form>
 </template>
