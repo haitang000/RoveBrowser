@@ -33,6 +33,8 @@ import { tabSwitcherIds, type TabSwitcherInput, type TabSwitcherState } from "..
 import { compareHistory, historyMatches, type HistoryEdit, type HistoryQuery, type HistoryReply, type HistoryVisit } from "../lib/history";
 import type { ContextMenuBackdrop, PageContextMenu } from "../lib/context-menu";
 import { AWAKE_SITES_STORAGE_KEY, normalizeAwakeSites } from "../lib/tab-sleep";
+const WORKSPACE_HINTS_STORAGE_KEY = "rove.workspaceNumberHints";
+
 export const useBrowser = defineStore("browser", () => {
   const native = Boolean(window.__ERA_NATIVE__ && window.ipc);
   const popupWindow = Boolean(window.__ERA_POPUP__);
@@ -125,6 +127,10 @@ export const useBrowser = defineStore("browser", () => {
       const saved = localStorage.getItem(SIDEBAR_DENSITY_STORAGE_KEY);
       if (saved) state.value.settings = settingsFor({ ...state.value.settings, sidebarDensity: sidebarDensityFor(saved) });
     } catch { /* Keep the default sidebar density. */ }
+    try {
+      const enabled = localStorage.getItem(WORKSPACE_HINTS_STORAGE_KEY) === "true";
+      if (enabled) state.value.settings = settingsFor({ ...state.value.settings, workspaceNumberHints: true });
+    } catch { /* Keep the hints off. */ }
     watch(() => state.value.newTab, (value) => {
       try { localStorage.setItem(NEW_TAB_STORAGE_KEY, JSON.stringify(newTabSettings(value))); } catch { /* Keep the current layout in memory. */ }
     }, { deep: true });
@@ -273,6 +279,12 @@ export const useBrowser = defineStore("browser", () => {
   const activeDownloads = computed(() => activeDownloadCount(downloads.value));
   const settings = computed(() => settingsFor(state.value.settings));
   if (!native) watch(() => settings.value.defaultPageZoom, (factor) => { pageZoom.value = factor; });
+  watch(() => settings.value.workspaceNumberHints, (enabled) => {
+    if (!enabled) workspaceHints.value = false;
+    if (!native && !popupWindow) {
+      try { localStorage.setItem(WORKSPACE_HINTS_STORAGE_KEY, String(enabled)); } catch { /* Keep the preference in memory. */ }
+    }
+  });
   const language = computed(() => settings.value.language);
   function t(source: string, values?: Record<string, string | number>) {
     return translate(language.value, source, values);
@@ -863,7 +875,7 @@ export const useBrowser = defineStore("browser", () => {
       workspaceHints.value = false;
       windowDeactivations.value++;
     }
-    if (e.type === "workspaceHints") workspaceHints.value = e.visible === true;
+    if (e.type === "workspaceHints") workspaceHints.value = settings.value.workspaceNumberHints && e.visible === true;
     if (e.type === "permissionState") {
       permissionPrompt.value = e.permissionPrompt ?? undefined;
       permissionTabs.value = new Set(e.permissionTabs);

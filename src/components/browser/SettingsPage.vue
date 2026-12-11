@@ -544,6 +544,20 @@ const groups = computed<Group[]>(() => [
   },
   {
     pane: "experimental",
+    title: b.t("工作区"),
+    rows: [
+      {
+        id: "workspace-number-hints",
+        title: b.t("工作区数字提示"),
+        detail: b.t("按住 Ctrl 时，在侧栏显示工作区编号。关闭提示不影响 Ctrl + 1–9 切换工作区。"),
+        kind: "toggle",
+        setting: "workspaceNumberHints",
+        keywords: "Ctrl workspace number hints shortcut 工作區 數字 提示",
+      },
+    ],
+  },
+  {
+    pane: "experimental",
     title: b.t("网页调试"),
     rows: [
       {

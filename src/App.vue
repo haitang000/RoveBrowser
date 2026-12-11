@@ -178,7 +178,7 @@ function syncTransparency() { transparencyReduced.value = reducedTransparency.ma
 const key = (event: KeyboardEvent) => browserKey(b, event);
 const keyUp = (event: KeyboardEvent) => browserKeyUp(b, event);
 function previewModifiers(event: KeyboardEvent) {
-  b.workspaceHints = !event.isComposing && event.ctrlKey
+  b.workspaceHints = b.settings.workspaceNumberHints && !event.isComposing && event.ctrlKey
     && !event.altKey && !event.shiftKey && !event.metaKey;
 }
 function previewBlur() {

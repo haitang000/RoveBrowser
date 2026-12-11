@@ -22,7 +22,7 @@ Rove 是一款面向 Windows 10/11 的浏览器，使用 WebView2 加载网页�
 
 点击侧栏「固定标签」旁的 `+` 可创建文件夹。拖动标签可以归类或排序，也可以通过标签右键菜单移入、移出文件夹。文件夹顺序和折叠状态随工作区保存，解散文件夹会把标签放回固定区。
 
-默认快捷键包括 `Ctrl+L`、`Ctrl+T`、`Ctrl+W`、`Ctrl+Shift+T`、`Ctrl+Tab`、`Ctrl+B`、`Ctrl+R`、`Alt+←/→` 和 `Ctrl+,`；按住 `Ctrl` 时，侧栏工作区图标显示对应编号；`Ctrl+1` 至 `Ctrl+9` 切换工作区，`Ctrl+Shift+F` 切换侧栏完整展开。快捷键可在设置中修改。
+默认快捷键包括 `Ctrl+L`、`Ctrl+T`、`Ctrl+W`、`Ctrl+Shift+T`、`Ctrl+Tab`、`Ctrl+B`、`Ctrl+R`、`Alt+←/→` 和 `Ctrl+,`；`Ctrl+1` 至 `Ctrl+9` 切换工作区，`Ctrl+Shift+F` 切换侧栏完整展开。快捷键可在设置中修改。可在「设置 → 实验性」开启「工作区数字提示」；启用后按住 `Ctrl` 显示工作区编号，默认关闭。
 
 ## 安装与使用
 
