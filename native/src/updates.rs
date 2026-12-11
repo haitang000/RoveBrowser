@@ -218,6 +218,7 @@ impl Offer {
 
 /// Verified download held by the running browser. No installer files are staged
 /// and no helper is launched until the user confirms this particular offer.
+#[derive(Debug)]
 pub struct DownloadedUpdate {
     update: PreparedUpdate,
     checksum: String,
