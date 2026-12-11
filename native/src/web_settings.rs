@@ -6,11 +6,16 @@ use std::{
     fs,
     io::{self, Write},
     path::Path,
+    cell::RefCell,
+    rc::Rc,
     time::{Duration, Instant},
 };
 use webview2_com::{
-    ClearBrowsingDataCompletedHandler,
+    ClearBrowsingDataCompletedHandler, CoreWebView2EnvironmentOptions,
+    CreateCoreWebView2EnvironmentCompletedHandler,
     Microsoft::Web::WebView2::Win32::{
+        CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2Environment,
+        ICoreWebView2EnvironmentOptions, COREWEBVIEW2_SCROLLBAR_STYLE_FLUENT_OVERLAY,
         ICoreWebView2Profile2, ICoreWebView2Profile3, ICoreWebView2Profile6, ICoreWebView2Settings4,
         ICoreWebView2_13,
         COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_DOM_STORAGE, COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES,
@@ -18,23 +23,65 @@ use webview2_com::{
         COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BALANCED, COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_STRICT,
     },
 };
-use windows::core::{Interface, HSTRING};
+use windows::core::{Interface, HSTRING, PCWSTR};
 use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
+
+// WebView2 uses the environment language for native browser UI and the Accept-Language
+// header. Keep the options identical to Wry's normal browsing environment otherwise.
+pub fn browsing_environment(
+    data: &Path,
+    args: String,
+    font_fingerprint_protection: bool,
+    language: &str,
+) -> Result<ICoreWebView2Environment, webview2_com::Error> {
+    let options = CoreWebView2EnvironmentOptions::default();
+    unsafe {
+        options.set_language(language.to_owned());
+        options.set_additional_browser_arguments(browsing_args(args, font_fingerprint_protection));
+        options.set_are_browser_extensions_enabled(true);
+        options.set_scroll_bar_style(COREWEBVIEW2_SCROLLBAR_STYLE_FLUENT_OVERLAY);
+    }
+    let directory = HSTRING::from(data.as_os_str());
+    let environment = Rc::new(RefCell::new(None));
+    let output = environment.clone();
+    CreateCoreWebView2EnvironmentCompletedHandler::wait_for_async_operation(
+        Box::new(move |handler| unsafe {
+            Ok(CreateCoreWebView2EnvironmentWithOptions(
+                PCWSTR::null(), &directory, &ICoreWebView2EnvironmentOptions::from(options),
+                &handler,
+            )?)
+        }),
+        Box::new(move |status, value| {
+            status?;
+            *output.borrow_mut() = value;
+            Ok(())
+        }),
+    )?;
+    environment.take().ok_or_else(|| {
+        windows::core::Error::from(windows::Win32::Foundation::E_FAIL).into()
+    })
+}
+
+fn browsing_args(mut args: String, font_fingerprint_protection: bool) -> String {
+    if font_fingerprint_protection {
+        args.push_str(" --disable-blink-features=FontAccess");
+    }
+    args
+}
 
 pub fn browsing_builder(
     context: &mut WebContext,
-    mut args: String,
+    args: String,
     font_fingerprint_protection: bool,
 ) -> WebViewBuilder<'_> {
     let mut builder = WebViewBuilder::new_with_web_context(context);
     if font_fingerprint_protection {
-        args.push_str(" --disable-blink-features=FontAccess");
         builder = builder.with_initialization_script_for_main_only(
             include_str!("font-fingerprint-protection.js"),
             false,
         );
     }
-    builder.with_additional_browser_args(args)
+    builder.with_additional_browser_args(browsing_args(args, font_fingerprint_protection))
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

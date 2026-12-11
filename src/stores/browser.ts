@@ -112,6 +112,7 @@ export const useBrowser = defineStore("browser", () => {
       historyChanged(previewHistoryUndo.length > 0);
     });
   }
+  const websiteLanguageKey = "rove:website-language";
   // Native preferences live in the session database. The standalone preview
   // stores its supported preferences locally.
   if (!native && !popupWindow) {
@@ -123,6 +124,10 @@ export const useBrowser = defineStore("browser", () => {
       const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY);
       if (saved) state.value.settings = settingsFor({ ...state.value.settings, language: interfaceLanguage(saved) });
     } catch { /* Keep the default language. */ }
+    try {
+      const websiteLanguage = JSON.parse(localStorage.getItem(websiteLanguageKey) ?? '""');
+      state.value.settings = settingsFor({ ...state.value.settings, websiteLanguage });
+    } catch { /* Keep the default website language. */ }
     try {
       const saved = localStorage.getItem(SIDEBAR_DENSITY_STORAGE_KEY);
       if (saved) state.value.settings = settingsFor({ ...state.value.settings, sidebarDensity: sidebarDensityFor(saved) });
@@ -296,6 +301,9 @@ export const useBrowser = defineStore("browser", () => {
     document.documentElement.lang = value;
   }, { immediate: true });
   if (!native && !popupWindow) {
+    watch(() => settings.value.websiteLanguage, (value) => {
+      try { localStorage.setItem(websiteLanguageKey, JSON.stringify(value)); } catch { /* Keep the preference in memory. */ }
+    });
     watch(language, (value) => {
       try { localStorage.setItem(LANGUAGE_STORAGE_KEY, value); } catch { /* Keep the preference in memory. */ }
     });

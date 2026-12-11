@@ -124,7 +124,7 @@ test("privacy settings expose selectable defaults and a confirmation for selecte
   await expect(allowedSites.getByRole("combobox")).toHaveValue("allow");
   await page.setViewportSize({ width: 360, height: 640 });
   await expect(page.locator(".settings-scroll")).toHaveJSProperty("scrollLeft", 0);
-  expect(await page.locator(".settings-scroll").evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await expect.poll(() => page.locator(".settings-scroll").evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
   await page.setViewportSize({ width: 1280, height: 820 });
   await rule.selectOption("default");
   await expect(rule).toHaveCount(0);
@@ -155,6 +155,7 @@ test("privacy settings expose selectable defaults and a confirmation for selecte
   await page.getByRole("button", { name: "转到搜索建议" }).click();
   await expect(page.getByRole("heading", { name: "通用", exact: true })).toBeVisible();
   await expect(page.getByRole("switch", { name: "搜索建议", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "语言", exact: true }).click();
   await page.getByRole("combobox", { name: "界面语言", exact: true }).selectOption("zh-TW");
   await page.getByRole("button", { name: "隱私", exact: true }).click();
   await expect(page.getByRole("combobox", { name: "追蹤防護", exact: true })).toHaveValue("strict");
@@ -299,6 +300,7 @@ test("interface language updates live, works in settings search and survives a r
   await page.reload();
   await page.getByRole("button", { name: "Browser menu", exact: true }).click();
   await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Languages", exact: true }).click();
   await expect(selector).toHaveValue("en");
   await page.setViewportSize({ width: 480, height: 640 });
   await expect(selector).toBeVisible();
@@ -308,11 +310,35 @@ test("interface language updates live, works in settings search and survives a r
   await expect(html).toHaveAttribute("lang", "zh-TW");
   await expect(selector).toHaveValue("zh-TW");
   await expect(page.getByRole("tab", { name: "設定", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "一般", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "語言", exact: true })).toBeVisible();
 
   await selector.selectOption("zh-CN");
   await expect(html).toHaveAttribute("lang", "zh-CN");
-  await expect(page.getByRole("heading", { name: "通用", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "语言", exact: true })).toBeVisible();
+});
+
+test("Languages groups preferences, spell check and translation without replacing interface language", async ({ page }) => {
+  const menu = page.getByRole("button", { name: "语言", exact: true });
+  await expect(page.getByRole("combobox", { name: "界面语言", exact: true })).toHaveCount(0);
+  await menu.click();
+  await expect(menu).toHaveAttribute("aria-current", "page");
+  for (const name of ["首选语言", "拼写检查", "网页翻译"]) {
+    await expect(page.getByRole("region", { name, exact: true })).toBeVisible();
+  }
+  await expect(page.getByRole("region", { name: "拼写检查" })).toContainText("跟随系统");
+  await expect(page.getByRole("region", { name: "网页翻译" })).toContainText("暂未提供");
+  const website = page.getByRole("combobox", { name: "网站使用的语言", exact: true });
+  await expect(website).toHaveValue("");
+  await website.selectOption("ja-JP");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+  await page.reload();
+  await chooseBrowserMenuItem(page, "设置");
+  await menu.click();
+  await expect(website).toHaveValue("ja-JP");
+  await website.selectOption("");
+  await expect(website).toHaveValue("");
+  await page.getByRole("searchbox", { name: "查找设置" }).fill("拼写检查");
+  await expect(page.getByRole("region", { name: "拼写检查" })).toBeVisible();
 });
 
 test("settings are a reusable tab with searchable sections and live preferences", async ({
