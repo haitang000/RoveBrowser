@@ -13,6 +13,7 @@ const paths: Record<string, string> = {
   filter: "M14.5 8a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0M4.6 5.8h6.8M5.8 8h4.4M7 10.2h2",
   grid: "M2 2h5v5H2zM10 2h4v5h-4zM2 10h5v4H2zM10 10h4v4h-4z",
   split: "M2 2h12v12H2zM8 2v12",
+  qrCode: "M2 2h4v4H2zM10 2h4v4h-4zM2 10h4v4H2zM10 10h2v2h-2zM14 12v2h-2",
   moon: "M13 10a6 6 0 0 1-7-7 6 6 0 1 0 7 7",
   sun: "M8 1v1M8 14v1M1 8h1M14 8h1M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1M11 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
   settings: "M3 4h10M3 12h10M6 2v4M10 10v4",
