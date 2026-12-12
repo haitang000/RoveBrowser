@@ -60,8 +60,19 @@ linux-package:
       - .cache/cargo/registry/index/
       - .cache/cargo/registry/cache/
   before_script:
-    - apt-get update
+    - |
+      # The Linux Runner cannot reliably reach the default Debian and crates.io endpoints.
+      sed -i 's|^URIs: http://deb.debian.org/|URIs: https://mirrors.ustc.edu.cn/|' /etc/apt/sources.list.d/debian.sources
+      apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=2 update
     - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev nodejs
+    - |
+      mkdir -p "$CARGO_HOME"
+      cat > "$CARGO_HOME/config.toml" <<'EOF'
+      [source.crates-io]
+      replace-with = "ustc"
+      [source.ustc]
+      registry = "sparse+https://mirrors.ustc.edu.cn/crates.io-index/"
+      EOF
   script:
     - bash scripts/package-linux.sh
   artifacts:
