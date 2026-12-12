@@ -80,7 +80,6 @@ html[data-reduce-motion="true"] :is(.bubble-enter-active, .bubble-leave-active) 
   }
 }
 .browser-navigation .icon-button {
-  border-radius: 50%;
   transition: none;
   --navigation-press: color-mix(in srgb, currentColor 15%, var(--hover));
 }
@@ -94,23 +93,17 @@ html[data-reduce-motion="true"] :is(.bubble-enter-active, .bubble-leave-active) 
   display: grid;
   place-items: center;
 }
-.navigation-reload-icons > svg {
-  grid-area: 1 / 1;
-  /* Both glyphs turn around the SVG viewport, not their asymmetric ink. */
-  transform-box: view-box;
-  transform-origin: 50% 50%;
-  transition: opacity var(--motion-quick) linear;
+.navigation-reload {
+  transform-origin: center;
 }
-.navigation-reload-icons > .reload-spinner {
+.navigation-reload path {
+  transition: stroke-dashoffset 155ms var(--ease-out), opacity 40ms linear;
+  transition-delay: var(--arrow-delay, 0ms);
+}
+.browser-navigation [aria-busy="true"] .navigation-reload path {
+  stroke-dashoffset: 1;
   opacity: 0;
-  animation-play-state: paused;
-}
-.browser-navigation [aria-busy="true"] .navigation-reload {
-  opacity: 0;
-}
-.browser-navigation [aria-busy="true"] .reload-spinner {
-  opacity: 1;
-  animation-play-state: running;
+  transition: stroke-dashoffset 80ms ease-in, opacity 30ms linear 50ms;
 }
 .tab-list {
   position: relative;
