@@ -46,11 +46,16 @@ export function permissionOrigin(input: string): string | undefined {
   }
 }
 
-export interface PermissionPrompt {
+interface PanePrompt {
   id: string;
+  pane: Rect;
+}
+
+export type PermissionPrompt = PanePrompt & ({
   scope: PermissionScope;
   canRemember: boolean;
   remember: boolean;
-  pane: Rect;
   waiting: number;
-}
+} | {
+  external: { scheme: string; source: string | null; app: string | null };
+});

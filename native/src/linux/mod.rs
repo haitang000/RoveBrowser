@@ -6,7 +6,7 @@ mod updates;
 mod smoke;
 
 use crate::{
-    history, history_search,
+    external_uri, history, history_search,
     model::{self, Command, Rect, State},
     session_writer::SessionWriter,
     settings::{BrowsingDataKind, Shortcut, SWAP_SPLIT_SHORTCUT},
@@ -15,7 +15,7 @@ use crate::{
 };
 use futures_channel::mpsc::{unbounded, UnboundedSender};
 use futures_util::StreamExt;
-use gtk::{gdk, glib, prelude::*};
+use gtk::{gdk, gio, glib, prelude::*};
 use include_dir::{include_dir, Dir};
 use serde_json::{json, Value};
 use std::{
@@ -26,6 +26,7 @@ use std::{
     os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     rc::Rc,
+    time::Instant,
 };
 use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
 
@@ -37,7 +38,7 @@ type Sender = UnboundedSender<Event>;
 enum Event {
     Command(Command),
     Page(pages::Event),
-    OpenApp(String, url::Url),
+    OpenApp(external_uri::Request),
     DismissSidebarMenu,
     UpdateDownloading(String),
     UpdateChecked(std::result::Result<updates::Check, String>),
@@ -69,6 +70,9 @@ struct App {
     swap_key_held: Cell<Option<u16>>,
     closing: Rc<Cell<bool>>,
     layout: Option<(Rect, Option<Rect>)>,
+    external_app: Option<(external_uri::Request, gio::AppInfo)>,
+    external_prompt: Value,
+    external_shown_at: Instant,
     _ui_context: WebContext,
     _profile_lock: File,
 }
@@ -184,6 +188,9 @@ impl App {
             swap_key_held: Cell::new(None),
             closing: Rc::default(),
             layout: None,
+            external_app: None,
+            external_prompt: Value::Null,
+            external_shown_at: Instant::now(),
             _ui_context: ui_context,
             _profile_lock: profile_lock,
         };
@@ -287,11 +294,15 @@ impl App {
                     Err(message) => self.update_status("error", &message, None, None),
                 }
             }
-            Event::OpenApp(id, url) => {
-                if self.state.visible_tab(&id) {
-                    let sender = self.sender.clone();
-                    crate::external_uri::confirm(&self.window, url, &self.state.settings.language,
-                        move |error| send(&sender, Event::Error(error)));
+            Event::OpenApp(request) => {
+                if request.live() && self.external_app.is_none() && self.external_pane(&request.tab).is_some() {
+                    let scheme = request.url.scheme();
+                    if let Some(app) = gio::AppInfo::default_for_uri_scheme(scheme) {
+                        self.external_app = Some((request, app));
+                        let _ = self.ui.focus();
+                    } else {
+                        self.emit(json!({"type":"error", "message":external_uri::no_handler(scheme, &self.state.settings.language)}));
+                    }
                 }
             }
             Event::Page(event) => match self.pages.handle(event, &mut self.state, &self.writer) {
@@ -342,6 +353,7 @@ impl App {
             }
             Event::Error(message) => self.emit(json!({"type":"error","message":message})),
         }
+        self.sync_external_app();
         Ok(())
     }
 
@@ -448,6 +460,19 @@ impl App {
                 self.emit(json!({"type":"downloads","items":items}));
                 self.search.submit(String::new(), None);
                 self.sync_pages();
+            }
+            Command::PermissionAnswer { id, allowed, .. } => {
+                self.sync_external_app();
+                if self.external_prompt["id"].as_str() == Some(id.as_str())
+                    && (allowed != Some(true) || self.external_shown_at.elapsed() >= external_uri::CONFIRM_DELAY)
+                {
+                    if let Some((request, app)) = self.external_app.take() {
+                        self.sync_external_app();
+                        if allowed == Some(true) {
+                            app.launch_uris(&[request.url.as_str()], None::<&gio::AppLaunchContext>)?;
+                        }
+                    }
+                }
             }
             Command::Layout {
                 primary,
@@ -707,9 +732,36 @@ impl App {
             "channel":"canary","source":"github","version":version,"offerId":offer_id}));
     }
 
+    fn external_pane(&self, tab: &str) -> Option<Rect> {
+        if self.overlay || self.quit_pending || !self.state.onboarding.completed
+            || !self.state.visible_tab(tab)
+        { return None; }
+        let (left, right) = self.layout?;
+        let rect = if self.state.active_tab == tab { left } else { right? };
+        (rect.valid() && rect.width > 0. && rect.height > 0.).then_some(rect)
+    }
+
+    fn sync_external_app(&mut self) {
+        let next = self.external_app.as_ref().and_then(|(request, app)| {
+            let rect = self.external_pane(&request.tab)?;
+            request.live().then(|| request.prompt(rect, Some(&app.display_name())))
+        });
+        if next.is_none() { self.external_app = None; }
+        let next = next.unwrap_or(Value::Null);
+        if next != self.external_prompt {
+            let changed = next["id"] != self.external_prompt["id"];
+            self.external_prompt = next;
+            if changed {
+                self.external_shown_at = Instant::now();
+                self.place_pages();
+            }
+            self.emit(json!({"type":"permissionState", "permissionPrompt":self.external_prompt, "permissionTabs":[]}));
+        }
+    }
+
     fn place_pages(&self) {
-        self.pages
-            .place(&self.state, self.layout.filter(|_| !self.overlay));
+        // In GTK the page widgets sit above the shell, just like other shell modals.
+        self.pages.place(&self.state, self.layout.filter(|_| !self.overlay && self.external_app.is_none()));
     }
 
     fn close_find(&mut self) {

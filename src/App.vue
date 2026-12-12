@@ -15,6 +15,7 @@ import StatusToast from "./components/browser/StatusToast.vue";
 import ActionToast from "./components/browser/ActionToast.vue";
 import ErrorToast from "./components/browser/ErrorToast.vue";
 import QuitDialog from "./components/browser/QuitDialog.vue";
+import PermissionPrompt from "./components/browser/PermissionPrompt.vue";
 import Icon from "./components/common/Icon.vue";
 import { browserKey, browserKeyUp } from "./lib/browser-key";
 import { SPACE_SWIPE } from "./lib/space-swipe";
@@ -192,6 +193,13 @@ function previewBlur() {
   refreshGrainTexture();
   if (b.tabSwitcher) b.switchTab({ action: "cancel" });
 }
+function leavePermission(layer: Element) {
+  (layer as HTMLElement).inert = true;
+  if (document.activeElement instanceof HTMLElement && layer.contains(document.activeElement)) {
+    document.activeElement.blur();
+  }
+  layer.setAttribute("aria-hidden", "true");
+}
 function dismissCommand() { if (b.nativePopup) b.commandOpen = false; }
 
 onMounted(async () => {
@@ -278,6 +286,10 @@ onBeforeUnmount(() => {
     <TabSwitcher v-if="!b.nativePopup" />
     <ErrorToast v-if="!b.nativePopup" /><DownloadsPanel v-if="!b.nativePopup" />
     </template>
+    <Transition name="bubble" @before-leave="leavePermission" appear>
+      <PermissionPrompt v-if="!b.nativePopup && b.permissionPrompt && !b.quitOpen"
+        :key="b.permissionPrompt.id" :prompt="b.permissionPrompt" auto-focus />
+    </Transition>
     <QuitDialog v-if="!b.nativePopup && b.quitOpen" />
   </div>
 </template>

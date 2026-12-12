@@ -1,6 +1,7 @@
 <script setup lang="ts">
 defineProps<{ name: string; size?: number }>();
 const paths: Record<string, string> = {
+  externalApp: "M8 3H3v10h10V8M9 3h4v4M13 3 7 9",
   back: "m10 3-5 5 5 5",
   forward: "m6 3 5 5-5 5",
   reload: "M12 5A5 5 0 1 0 12.8 9.4M12 1.5V5H8.5",

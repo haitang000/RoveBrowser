@@ -53,6 +53,8 @@ const server = createServer((request, res) => {
     ? `<iframe name="embedded" src="http://localhost:${server.address().port}/frame" allow="geolocation"></iframe>`
     : "";
   res.end(`<!doctype html><title>Permission fixture</title>
+    <a href="ms-settings:display?private-data">Open fixture app</a>
+    <a href="rove-fixture-app:private-data" target="_blank">Open fixture app in new window</a>
     <button id="notifications">Request notifications</button>
     <button id="screen">Share screen</button>
     <button id="location">Request location</button>${embed}
@@ -280,6 +282,30 @@ try {
   await site.getByRole("button", { name: "Share screen" }).click();
   await expectTitle(site, "NotAllowedError");
   assert.equal(await screen.count(), 0);
+  const externalAddress = address + "?external";
+  await send({ type: "new", url: externalAddress });
+  const externalPage = await pageAt(externalAddress);
+  const external = popup.getByRole("dialog", { name: "允许打开外部应用吗？" });
+  const links = ["Open fixture app in new window", "Open fixture app"];
+  // A canceled external navigation can leave the automation transport waiting
+  // for a load event; capture both click points while the test page is settled.
+  const points = await Promise.all(links.map(name => externalPage.getByRole("link", { name, exact: true }).boundingBox()));
+  for (const [index, label] of links.entries()) {
+    const { x, y, width, height } = points[index];
+    await externalPage.mouse.click(x + width / 2, y + height / 2);
+    await external.waitFor({ timeout: 8000 });
+    assert.match(await external.innerText(), label.endsWith("new window") ? /rove-fixture-app:/ : /ms-settings:/);
+    assert.ok((await external.innerText()).includes(origin));
+    assert.ok(!(await external.innerText()).includes("private-data"));
+    if (!label.endsWith("new window")) {
+      assert.ok(!(await external.innerText()).includes("未识别到默认应用"), "Windows resolves the Settings app's friendly name");
+    }
+    assert.equal(await external.getByRole("checkbox").count(), 0);
+    if (label.endsWith("new window")) await external.press("Escape");
+    else await external.getByRole("button", { name: "取消", exact: true }).click();
+    await external.waitFor({ state: "hidden", timeout: 8000 });
+    assert.equal(externalPage.url(), externalAddress);
+  }
   console.log("Native permission defaults, saved-rule priority, persistence, navigation, screen sharing, and embedded camera and origin checks passed.");
 } finally {
   await stop();

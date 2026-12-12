@@ -187,6 +187,7 @@ impl Pages {
         self.instance += 1;
         let instance = self.instance;
         let view = WebView::builder().web_context(&self.context).build();
+        let external_document = Rc::new(crate::external_uri::Document::default());
         view.connect_button_press_event({
             let sidebar_menu = self.sidebar_menu.clone();
             let sender = self.sender.clone();
@@ -207,7 +208,8 @@ impl Pages {
         }
         let sender = self.sender.clone();
         let id = tab.id.clone();
-        view.connect_decide_policy(move |_, decision, kind| {
+        let document = external_document.clone();
+        view.connect_decide_policy(move |view, decision, kind| {
             if kind == PolicyDecisionType::NavigationAction {
                 let allowed = decision
                     .downcast_ref::<NavigationPolicyDecision>()
@@ -221,7 +223,10 @@ impl Pages {
                         }
                         let gesture = action.is_user_gesture() && !action.is_redirect();
                         if let Some(uri) = crate::external_uri::request(&url, gesture) {
-                            send(&sender, super::Event::OpenApp(id.clone(), uri));
+                            let source = view.uri().unwrap_or_default();
+                            send(&sender, super::Event::OpenApp(crate::external_uri::Request::new(
+                                id.clone(), uri, &source, &document,
+                            )));
                         }
                         false
                     });
@@ -249,7 +254,8 @@ impl Pages {
         view.connect_create({
             let sender = self.sender.clone();
             let id = tab.id.clone();
-            move |_, action| {
+            let document = external_document.clone();
+            move |view, action| {
                 if action.is_user_gesture() {
                     if let Some(url) = action
                         .request()
@@ -257,7 +263,10 @@ impl Pages {
                     {
                         if !model::is_web(&url) {
                             if let Some(uri) = crate::external_uri::request(&url, true) {
-                                send(&sender, super::Event::OpenApp(id.clone(), uri));
+                                let source = view.uri().unwrap_or_default();
+                                send(&sender, super::Event::OpenApp(crate::external_uri::Request::new(
+                                    id.clone(), uri, &source, &document,
+                                )));
                             }
                             return None;
                         }
@@ -286,7 +295,10 @@ impl Pages {
         view.connect_load_changed({
             let changed = changed.clone();
             move |_, event| match event {
-                LoadEvent::Started => changed(Change::Started),
+                LoadEvent::Started => {
+                    external_document.changed();
+                    changed(Change::Started);
+                }
                 LoadEvent::Committed => changed(Change::Committed),
                 LoadEvent::Finished => changed(Change::Finished),
                 _ => {}

@@ -22,14 +22,14 @@ use std::{
 };
 use webview2_com::{
     take_pwstr, AcceleratorKeyPressedEventHandler, BytesReceivedChangedEventHandler, DOMContentLoadedEventHandler,
-    ContainsFullScreenElementChangedEventHandler, ContentLoadingEventHandler, DownloadStartingEventHandler, FaviconChangedEventHandler,
+    ContainsFullScreenElementChangedEventHandler, ContentLoadingEventHandler, DownloadStartingEventHandler, LaunchingExternalUriSchemeEventHandler, FaviconChangedEventHandler,
     FocusChangedEventHandler, IsDocumentPlayingAudioChangedEventHandler, StateChangedEventHandler,
     TrySuspendCompletedHandler, ZoomFactorChangedEventHandler,
     Microsoft::Web::WebView2::Win32::{
         ICoreWebView2, ICoreWebView2DownloadOperation, ICoreWebView2Environment,
         ICoreWebView2NavigationStartingEventArgs3,
         ICoreWebView2NewWindowRequestedEventArgs2, ICoreWebView2NewWindowRequestedEventArgs3,
-        ICoreWebView2_15, ICoreWebView2_2, ICoreWebView2_3,
+        ICoreWebView2_15, ICoreWebView2_18, ICoreWebView2_2, ICoreWebView2_3,
         ICoreWebView2_4, ICoreWebView2_9,
         COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE,
         COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED,
@@ -212,7 +212,7 @@ enum Event {
     IconsRefreshed(Vec<(String, Option<String>)>),
     Shortcut(String, bool, isize),
     Open(String, String),
-    OpenApp(String, url::Url),
+    OpenApp(crate::external_uri::Request),
     PeekRequest(String, String, Option<Point>),
     PeekSurface(String, u64, Option<String>),
     Suggestions(u64, Vec<String>),
@@ -290,6 +290,7 @@ struct Page {
     sleep_failed_at: Cell<Option<Instant>>,
 }
 struct NavigationPolicy {
+    external_document: crate::external_uri::Document,
     bookmarked: Cell<bool>,
     current: RefCell<String>,
     host_navigation: Cell<bool>,
@@ -586,6 +587,7 @@ struct App {
     popup_state: serde_json::Map<String, serde_json::Value>,
     permissions: permissions::Requests,
     permission_state: serde_json::Value,
+    external_app: Option<(crate::external_uri::Request, Option<String>)>,
     permission_shown_at: Instant,
     ui: Option<WebView>,
     last_focused_view: Rc<Cell<HWND>>,
@@ -812,6 +814,7 @@ pub fn run(update_message: Option<String>) -> Result<(), Box<dyn std::error::Err
         popup_has_regions: false,
         popup_state: serde_json::Map::new(),
         permissions: permissions::Requests::load(&storage)?,
+        external_app: None,
         permission_state: json!({"type":"permissionState", "permissionPrompt":null, "permissionTabs":[]}),
         permission_shown_at: Instant::now(),
         page_save: None,
@@ -864,7 +867,7 @@ pub fn run(update_message: Option<String>) -> Result<(), Box<dyn std::error::Err
     Ok(())
 }
 impl App {
-    fn permission_pane(&self, request: &permissions::Request) -> Option<Rect> {
+    fn permission_pane(&self, tab: &str) -> Option<(&Page, Rect)> {
         if self.fullscreen_page.is_some() || self.quit_pending || self.overlay || self.downloads_open.get() || self.space_form_open() || !self.state.onboarding.completed {
             return None;
         }
@@ -872,17 +875,16 @@ impl App {
             if peek.phase != PeekPhase::Open { return None; }
             (&peek.page, peek.rect?)
         } else {
-            let rect = if request.tab == self.state.active_tab {
+            let rect = if tab == self.state.active_tab {
                 self.primary
-            } else if self.state.active()?.split_with.as_deref() == Some(&request.tab) {
+            } else if self.state.active()?.split_with.as_deref() == Some(tab) {
                 self.secondary?
             } else {
                 return None;
             };
-            (self.pages.get(&request.tab)?, rect)
+            (self.pages.get(tab)?, rect)
         };
-        (rect.valid() && rect.width > 0. && rect.height > 0. && page.visible.get()
-            && request.belongs_to(&page.permission_document)).then_some(rect)
+        (rect.valid() && rect.width > 0. && rect.height > 0. && page.visible.get()).then_some((page, rect))
     }
 
     fn publish_permission_rules(&self) {
@@ -891,20 +893,32 @@ impl App {
 
     fn sync_permissions(&mut self) {
         self.permissions.reconcile(&self.state.settings.permission_defaults);
-        if self.permissions.waiting.is_empty()
+        if self.external_app.as_ref().is_some_and(|(request, _)| {
+            !request.live() || self.peek.is_some() || !self.state.visible_tab(&request.tab)
+                || self.permission_pane(&request.tab).is_none()
+        }) {
+            self.external_app = None;
+        }
+        if self.permissions.waiting.is_empty() && self.external_app.is_none()
+            && self.permission_state["permissionPrompt"].is_null()
             && self.permission_state["permissionTabs"].as_array().is_some_and(Vec::is_empty) {
             return;
         }
         let tabs: std::collections::BTreeSet<_> = self.permissions.waiting.iter().map(|r| &r.tab).collect();
-        let prompt = self.permissions.waiting.iter().find_map(|request| {
-            let rect = self.permission_pane(request)?;
+        let external = self.external_app.as_ref().and_then(|(request, name)| {
+            let (_, rect) = self.permission_pane(&request.tab)?;
+            Some(request.prompt(rect, name.as_deref()))
+        });
+        let prompt = external.or_else(|| self.permissions.waiting.iter().find_map(|request| {
+            let (page, rect) = self.permission_pane(&request.tab)?;
+            if !request.belongs_to(&page.permission_document) { return None; }
             Some(json!({
                 "id": request.id, "scope": request.scope, "canRemember": request.scope.can_remember(),
                 "remember": request.scope.kind.remembers_by_default(),
                 "pane": {"x": rect.x, "y": rect.y, "width": rect.width, "height": rect.height},
                 "waiting": self.permissions.waiting.len() - 1,
             }))
-        });
+        }));
         let state = json!({"type":"permissionState", "permissionPrompt": prompt, "permissionTabs": tabs});
         if state["permissionPrompt"]["id"] != self.permission_state["permissionPrompt"]["id"] {
             self.permission_shown_at = Instant::now();
@@ -933,7 +947,15 @@ impl App {
     fn answer_permission(&mut self, id: &str, allowed: Option<bool>, remember: bool) {
         self.sync_permissions();
         if self.permission_state["permissionPrompt"]["id"].as_str() != Some(id)
-            || (allowed == Some(true) && self.permission_shown_at.elapsed() < Duration::from_millis(500)) {
+            || (allowed == Some(true) && self.permission_shown_at.elapsed() < crate::external_uri::CONFIRM_DELAY) {
+            return;
+        }
+        if self.external_app.as_ref().is_some_and(|(request, _)| request.id == id) {
+            let (request, _) = self.external_app.take().unwrap();
+            self.sync_permissions();
+            if allowed == Some(true) {
+                if let Err(error) = crate::external_uri::launch(&request.url) { self.error(error); }
+            }
             return;
         }
         let Some(index) = self.permissions.waiting.iter().position(|request| request.id == id) else { return };
@@ -1744,7 +1766,7 @@ impl App {
             thumbnail_version: 0, thumbnail_attempt: None,
             visible: Cell::new(false), bounds: Rc::new(Cell::new(None)), viewport: Rc::new(Cell::new(None)),
             dark: Cell::new(self.state.theme == "dark"), transparent: true, zoom_default: Cell::new(1.0),
-            navigation: Rc::new(NavigationPolicy { bookmarked: Cell::new(false), current: RefCell::new(url.clone()), host_navigation: Cell::new(false) }),
+            navigation: Rc::new(NavigationPolicy { external_document: Default::default(), bookmarked: Cell::new(false), current: RefCell::new(url.clone()), host_navigation: Cell::new(false) }),
             error_page, sleeping: Rc::new(Cell::new(false)), sleep_pending: Rc::new(Cell::new(false)), sleep_failed_at: Cell::new(None),
         };
         if let Some(original) = self.pages.insert(id.clone(), page) {
@@ -2536,6 +2558,7 @@ impl App {
 
     fn build_page(&mut self, tab: &Tab) -> Result<Page, Box<dyn std::error::Error>> {
         let navigation = Rc::new(NavigationPolicy {
+            external_document: Default::default(),
             bookmarked: Cell::new(tab.bookmark_id.is_some()),
             current: RefCell::new(tab.url.clone()),
             host_navigation: Cell::new(false),
@@ -6763,13 +6786,24 @@ impl ApplicationHandler<Event> for App {
             }
             Event::Shortcut(key, shift, source) => self.shortcut(key, shift, source),
             Event::Open(id, url) => self.command(Command::OpenAfter { id, url }, Some(event_loop)),
-            Event::OpenApp(id, url) => {
-                if self.state.visible_tab(&id) && self.pages.get(&id).is_some_and(|p| p.visible.get()) {
-                    if let Some(owner) = self.window_hwnd() {
-                        if let Err(error) = crate::external_uri::confirm(owner, &url, &self.state.settings.language) {
-                            self.error(error);
-                        }
+            Event::OpenApp(request) => {
+                self.sync_permissions();
+                if !request.live() || self.external_app.is_some() || self.peek.is_some()
+                    || !self.state.visible_tab(&request.tab) || self.quit_pending
+                {
+                    return;
+                }
+                // The prompt is drawn in Rove's chrome, not in a fullscreen page.
+                if self.fullscreen_page.as_ref().is_some_and(|(tab, _)| tab == &request.tab) {
+                    if let Err(error) = self.restore_page_window(true).and_then(|_| self.sync_layout()) {
+                        self.error(error);
+                        return;
                     }
+                }
+                if self.permission_pane(&request.tab).is_some() {
+                    let app = crate::external_uri::handler_name(request.url.scheme());
+                    self.external_app = Some((request, app));
+                    self.sync_permissions();
                 }
             }
             Event::Title(id, mut title) => {
@@ -7357,7 +7391,9 @@ fn register_page_events(
                     let mut user = BOOL::default();
                     args.IsUserInitiated(&mut user)?;
                     if let Some(uri) = crate::external_uri::request(&url, user.as_bool()) {
-                        let _ = p.send_event(Event::OpenApp(source_id.clone(), uri));
+                        let _ = p.send_event(Event::OpenApp(crate::external_uri::Request::new(
+                            source_id.clone(), uri, &nav.current.borrow(), &nav.external_document,
+                        )));
                     }
                     return Ok(());
                 }
@@ -7425,6 +7461,21 @@ fn register_page_events(
     }
     let p = proxy.clone();
     let source_id = id.clone();
+    let nav = navigation.clone();
+    let document_loaded = ContentLoadingEventHandler::create(Box::new(move |_, _| {
+        nav.external_document.changed();
+        Ok(())
+    }));
+    unsafe { view.webview().add_ContentLoading(&document_loaded, &mut token)?; }
+    if let Ok(web) = view.webview().cast::<ICoreWebView2_18>() {
+        let external = LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, args| {
+            // Eligible gestures were handled at navigation/new-window time. Suppress any
+            // fallback OS/WebView confirmation, including unrequested redirected launches.
+            if let Some(args) = args { unsafe { args.SetCancel(true)?; } }
+            Ok(())
+        }));
+        unsafe { web.add_LaunchingExternalUriScheme(&external, &mut token)?; }
+    }
     let local_navigation = Cell::new(None);
     let starting = NavigationStartingEventHandler::create(Box::new(move |_, args| {
         if let Some(args) = args {
@@ -7473,7 +7524,9 @@ fn register_page_events(
                 if !model::is_web(&url) {
                     if let Some(uri) = crate::external_uri::request(&url, true) {
                         args.SetCancel(true)?;
-                        let _ = p.send_event(Event::OpenApp(source_id.clone(), uri));
+                        let _ = p.send_event(Event::OpenApp(crate::external_uri::Request::new(
+                            source_id.clone(), uri, &navigation.current.borrow(), &navigation.external_document,
+                        )));
                     }
                 } else if navigation.bookmarked.get()
                     && crate::bookmarks::leaves_site(&navigation.current.borrow(), &url)
