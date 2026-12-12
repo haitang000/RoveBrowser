@@ -1,8 +1,10 @@
 /* Adapted from Zigzag Web/Reader.swift (Zigao Wang, Apache-2.0). Windows system fonts. */
 
 :root { --paper:#FBFAF8;--ink:#1F1E1C;--soft:#6D6A64;--link:#2F5E98;--rule:rgba(31,30,28,.12);--code:rgba(31,30,28,.05);--select:rgba(47,94,152,.18);color-scheme:light;
-        --serif: ui-serif, Georgia, "Times New Roman", serif;
-        --sans: system-ui, -apple-system, "Helvetica Neue", sans-serif;
+        --serif-zh: "Noto Serif SC", "Noto Serif CJK SC", SimSun;
+        --sans-zh: "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "Microsoft JhengHei";
+        --serif: ui-serif, Georgia, "Times New Roman", var(--serif-zh), serif;
+        --sans: system-ui, -apple-system, "Helvetica Neue", var(--sans-zh), sans-serif;
         --mono: ui-monospace, Consolas, "Cascadia Code", monospace;
         --face: var(--serif); --leading: 1.6;
         --reader-layout-duration:220ms; --reader-color-duration:220ms; --reader-ease:cubic-bezier(.23,1,.32,1); }
@@ -11,8 +13,14 @@
 @media (prefers-color-scheme: dark) { :root[data-theme="auto"] { --paper:#1E1E20;--ink:#E6E4DF;--soft:#9A9893;--link:#9DBDEB;--rule:rgba(255,255,255,.12);--code:rgba(255,255,255,.06);--select:rgba(157,189,235,.25);color-scheme:dark; } }
 :root[data-face="sans"] { --face: var(--sans); --leading: 1.58; }
 /* Their own faces (there are no italics to fake), and more air between lines. */
-:root:lang(zh) { --serif: "Microsoft YaHei", ui-serif, serif; --sans: "Microsoft YaHei", system-ui, sans-serif; }
-:root:is(:lang(zh-Hant), :lang(zh-TW), :lang(zh-HK)) { --serif: "Microsoft JhengHei", ui-serif, serif; --sans: "Microsoft JhengHei", system-ui, sans-serif; }
+:root:lang(zh) {
+  --serif: var(--serif-zh), serif;
+  --sans: var(--sans-zh), system-ui, sans-serif;
+}
+:root:is(:lang(zh-Hant), :lang(zh-TW), :lang(zh-HK), :lang(zh-MO)) {
+  --serif-zh: "Noto Serif TC", "Noto Serif CJK TC", PMingLiU, MingLiU, SimSun;
+  --sans-zh: "Microsoft JhengHei", "Noto Sans TC", "Noto Sans CJK TC", "Microsoft YaHei";
+}
 :root:lang(ja) { --serif: "Yu Gothic", ui-serif, serif; --sans: "Yu Gothic", system-ui, sans-serif; }
 :root:lang(ko) { --serif: "Malgun Gothic", ui-serif, serif; --sans: "Malgun Gothic", system-ui, sans-serif; }
 :root:is(:lang(zh), :lang(ja), :lang(ko)) { --leading: 1.8; }
