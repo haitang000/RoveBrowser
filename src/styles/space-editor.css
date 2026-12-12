@@ -27,7 +27,7 @@
   box-shadow: inset 0 0 0 2px var(--panel), 0 0 0 1.5px var(--ink);
 }
 .look-swatch:hover {
-  transform: scale(1.08);
+  border-color: var(--quiet);
 }
 .color-wheel {
   position: relative;
@@ -154,15 +154,21 @@
 }
 .look-disclosure,
 .look-reset {
+  border-radius: 6px;
+  padding-inline: 4px;
   font-size: 13px;
   color: var(--quiet);
+}
+.look-disclosure:hover,
+.look-reset:not(:disabled):hover {
+  background-color: var(--hover);
+  color: var(--ink);
 }
 .look-disclosure {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   min-height: 28px;
-  padding: 0;
 }
 .look-disclosure[aria-expanded="true"] {
   color: var(--ink);
@@ -188,6 +194,19 @@
   overflow: hidden;
 }
 @media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion="true"]) .look-swatch {
+    transition: transform var(--motion-quick) var(--ease-out),
+      border-color var(--motion-quick) ease;
+  }
+  :root:not([data-reduce-motion="true"]) .look-swatch:hover {
+    transform: scale(1.08);
+  }
+  :root:not([data-reduce-motion="true"]) :is(.look-disclosure, .look-reset) {
+    transition: background-color var(--motion-quick) ease, color var(--motion-quick) ease;
+  }
+  :root:not([data-reduce-motion="true"]) :is(.wheel-knob, .color-chip, .direction-dial) {
+    transition: border-color var(--motion-quick) ease;
+  }
   :root:not([data-reduce-motion="true"]) .look-effects-fold {
     transition: grid-template-rows var(--motion-standard) var(--ease-out),
       margin-block-start var(--motion-standard) var(--ease-out);
@@ -211,6 +230,13 @@
   border-radius: 50%;
   border: 1px solid var(--edge);
   position: relative;
+}
+.color-chip:hover,
+.direction-dial:hover {
+  border-color: var(--quiet);
+}
+.wheel-knob:hover {
+  border-color: color-mix(in srgb, white 65%, var(--ink));
 }
 .color-chip.selected {
   box-shadow: 0 0 0 1.5px var(--ink);

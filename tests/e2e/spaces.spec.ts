@@ -134,6 +134,33 @@ test("Space effects animate the whole theme card and keep slider thumbs inset", 
   await expect(panel.getByRole("slider", { name: "清透" })).toHaveCount(0);
 });
 
+test("Space theme buttons smoothly enter and leave hover", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await currentName(page).click();
+  await page.getByRole("button", { name: "主题…", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Space 主题" });
+  const swatch = panel.locator(".look-swatch").first();
+  const disclosure = panel.getByRole("button", { name: "效果" });
+  for (const { button, property } of [{ button: swatch, property: "transform" },
+    { button: disclosure, property: "background-color" }]) {
+    await button.evaluate((element, property) => {
+      const button = element as HTMLElement;
+      button.dataset.hoverTransitions = "0";
+      button.addEventListener("transitionend", (event) => {
+        if (event.target === button && event.propertyName === property)
+          button.dataset.hoverTransitions = String(Number(button.dataset.hoverTransitions) + 1);
+      });
+    }, property);
+    await button.hover();
+    await expect(button).toHaveAttribute("data-hover-transitions", "1");
+    await page.mouse.move(2, 2);
+    await expect(button).toHaveAttribute("data-hover-transitions", "2");
+  }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await swatch.hover();
+  await expect(swatch).toHaveCSS("transform", "none");
+});
+
 test("Space effects open and close immediately when motion is reduced", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await currentName(page).click();

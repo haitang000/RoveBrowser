@@ -59,6 +59,9 @@
 .space-form .icon-grid { grid-template-columns: repeat(auto-fit, minmax(26px, 1fr)); }
 .space-form .icon-grid button { width: 26px; height: 28px; }
 @media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion="true"]) :is(.space-theme-button, .space-form-theme > header .icon-button) {
+    transition: background-color var(--motion-quick) ease;
+  }
   :root:not([data-reduce-motion="true"]) .space-form .icon-picker-fold {
     transition: grid-template-rows var(--motion-standard) var(--ease-out),
       margin-block-start var(--motion-standard) var(--ease-out), opacity var(--motion-standard) ease;
