@@ -73,15 +73,21 @@ async function focusShortcut(pages, width) {
     for (let i = 0; i < pages.length; i++) {
       await waitFor(async () => Math.abs(await pages[i].evaluate(() => innerWidth) - widths[i]) <= 1, 'final focus viewport');
       assert.equal(await pages[i].evaluate(() => window.marker), markers[i], 'toggle preserves the open page');
-      assert.ok((await pages[i].evaluate(() => window.focusWidths)).length <= 1, 'renderer reflows once after the snapshot animation');
+      if (pages.length === 1) {
+        assert.ok((await pages[i].evaluate(() => window.focusWidths)).length <= 1, 'single page reflows once after the snapshot animation');
+      }
     }
     assert.equal(await ui.locator('.find-bar').count(), 0, 'Ctrl+Shift+F does not open Find');
     const blurStart = motionEvents.findIndex((e, i) => i >= mark && e.phase === 'sidebar-blur');
-    assert.ok(blurStart >= mark, 'sidebar starts its content blur');
-    await waitFor(() => motionEvents.slice(blurStart).filter(e => e.phase === 'restored').length >= pages.length, 'blur settles for each pane');
-    const samples = motionEvents.slice(blurStart).filter(e => e.phase === 'settling');
-    assert.ok(samples.some(e => e.blur > 0), 'content blurs during the transition');
-    assert.ok(samples.every(e => e.scale === 1 && e.depth.every(n => n === 0) && e.slide === 0), 'sidebar motion keeps the page flat and at full scale');
+    if (pages.length === 2) {
+      assert.equal(blurStart, -1, 'split viewports stay live');
+    } else {
+      assert.ok(blurStart >= mark, 'sidebar starts its content blur');
+      await waitFor(() => motionEvents.slice(blurStart).filter(e => e.phase === 'restored').length >= pages.length, 'blur settles for each pane');
+      const samples = motionEvents.slice(blurStart).filter(e => e.phase === 'settling');
+      assert.ok(samples.some(e => e.blur > 0), 'content blurs during the transition');
+      assert.ok(samples.every(e => e.scale === 1 && e.depth.every(n => n === 0) && e.slide === 0), 'sidebar motion keeps the page flat and at full scale');
+    }
     if (collapsed) {
       assert.deepEqual(await ui.locator('.page-area').evaluate(e => {
         const r = e.getBoundingClientRect();
@@ -212,17 +218,37 @@ try {
   await ui.locator('.split-divider').waitFor();
   await drag([left, right], 360);
   await focusShortcut([left, right], 360);
-  await send({ type: 'sidebar' });
-  await waitFor(async () => await sidebarWidth() === 0, 'collapsed');
-  await send({ type: 'sidebar' });
-  await waitFor(async () => await sidebarWidth() === 360, 'expanded at saved width');
+  const track = ui.locator('.sidebar-track');
+  await track.evaluate(e => e.style.transitionDuration = '1200ms');
+  for (const target of [0, 360]) {
+    await track.evaluate(e => {
+      function pause(event) {
+        if (event.target !== e || event.propertyName !== 'width') return;
+        e.removeEventListener('transitionrun', pause);
+        const motion = e.getAnimations().find(a => a.transitionProperty === 'width');
+        motion.pause();
+        motion.currentTime = 360;
+      }
+      e.addEventListener('transitionrun', pause);
+    });
+    await send({ type: 'sidebar' });
+    await waitFor(() => track.evaluate(e => e.getAnimations().some(a => a.playState === 'paused')), 'sidebar transition');
+    const width = await sidebarWidth();
+    assert.ok(width > 0 && width < 360, 'paused at an intermediate sidebar width');
+    const slots = await ui.locator('.page-pane > .webview-slot').evaluateAll(nodes => nodes.map(e => e.getBoundingClientRect().width));
+    for (const [i, page] of [left, right].entries()) {
+      await waitFor(async () => Math.abs(await page.evaluate(() => innerWidth) - slots[i]) <= 1, `live split viewport ${i} while moving to ${target}`);
+    }
+    await track.evaluate(e => e.getAnimations().forEach(a => a.finish()));
+    await waitFor(async () => await sidebarWidth() === target, 'sidebar at target width');
+  }
   await stop();
   await start();
   await waitFor(async () => await sidebarWidth() === 360, 'restored after restart');
   await ui.getByRole('separator', { name: '调整侧栏宽度' }).dblclick();
   await waitFor(() => savedState().sidebarWidth === undefined, 'reset clears preference');
   await waitFor(async () => await sidebarWidth() === 240, 'default restored');
-  const report = { passed: true, profile, checks: ['single viewport', 'split viewports', 'save on release', 'collapse/expand', 'Ctrl+Shift+F from a focused page', 'fully hidden sidebar', 'blur without perspective or scale', 'matching outer margins', 'one reflow after sidebar motion', 'restart', 'reset'] };
+  const report = { passed: true, profile, checks: ['single viewport', 'split viewports', 'save on release', 'collapse/expand', 'Ctrl+Shift+F from a focused page', 'fully hidden sidebar', 'blur without perspective or scale', 'matching outer margins', 'single-page reflow on release', 'live split widths during collapse and expansion', 'restart', 'reset'] };
   await writeFile(join(output, 'result.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));
   }

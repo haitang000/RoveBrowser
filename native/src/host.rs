@@ -3471,7 +3471,9 @@ impl App {
                 None
             };
             if let Some(r) = r.filter(|r| r.width > 0. && r.height > 0.) {
-                if self.sidebar_motion && !self.overlay && self.peek.is_none()
+                // A frozen preview defers WebView2 reflow until release. Keep both
+                // split viewports live as the sidebar moves their shared edge.
+                if self.sidebar_motion && second.is_none() && !self.overlay && self.peek.is_none()
                     && page.visible.get() && !page.resize_surface.dragging()
                     && !page.resize_surface.relocating() && !self.resize_appearance.reduce_motion {
                     if let Some(bounds) = page.bounds.get() {
