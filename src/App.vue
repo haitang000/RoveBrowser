@@ -97,6 +97,11 @@ watch(() => b.settings.reduceMotion, (value) => { document.documentElement.datas
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const systemMotionReduced = ref(reducedMotion.matches);
 const reduceMotion = computed(() => b.settings.reduceMotion || systemMotionReduced.value);
+const windowControls = ref<InstanceType<typeof WindowControls>>();
+// The shell classes change the button position before the child updates.
+watch([split, () => b.state.sidebarCollapsed], ([now], [before]) => {
+  if (now || before) windowControls.value?.captureBounds();
+});
 useChromeTransition(shell, split, computed(() => b.onboardingOpen), reduceMotion);
 function syncReducedMotion(event: MediaQueryListEvent) { systemMotionReduced.value = event.matches; }
 reducedMotion.addEventListener("change", syncReducedMotion);
@@ -245,7 +250,7 @@ onBeforeUnmount(() => {
     }"
     :style="shellStyle"
   >
-    <WindowControls :split="split" />
+    <WindowControls ref="windowControls" :split="split" :reduce-motion="reduceMotion" />
     <span class="read-aloud-status" aria-live="polite" aria-atomic="true">{{ b.readAloud?.phase === 'loading' ? b.t('正在准备朗读')
       : b.readAloud?.phase === 'speaking' ? b.t('正在朗读') : b.readAloud?.phase === 'paused' ? b.t('朗读已暂停') : '' }}</span>
     <OnboardingPage v-if="b.onboardingOpen" />

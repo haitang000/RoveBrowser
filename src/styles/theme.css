@@ -287,6 +287,7 @@ kbd {
 }
 .window-controls {
   app-region: no-drag;
+  transform-origin: top left;
   display: flex;
   height: var(--titlebar-block);
   position: relative;

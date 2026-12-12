@@ -549,16 +549,23 @@ test("pinned extensions share the split sidebar row without reducing pane height
   await expect(panes.first().locator(".address-field")).toBeVisible();
 });
 
-test("split chrome crossfades through a quick reversal while native bounds settle immediately", async ({ page }) => {
+test("split chrome crossfades and native caption buttons slide through a quick reversal", async ({ page }) => {
   const single = initialState();
   single.activeTab = "github";
   const split = structuredClone(single);
   split.tabs.find(tab => tab.id === "github")!.splitWith = "wiki";
   await nativeShell(page, single);
+  const maximize = page.locator(".window-controls button").nth(1);
+  const start = (await maximize.boundingBox())!;
   await page.evaluate(() => {
     const animate = Element.prototype.animate;
+    let moves = 0;
     Element.prototype.animate = function (...args: Parameters<Element["animate"]>) {
       const animation = animate.apply(this, args);
+      if (this.matches(".window-controls")) {
+        animation.pause();
+        animation.currentTime = moves++ ? 0 : 40;
+      }
       if (this.matches("[data-chrome-motion], [data-chrome-copy]")) {
         // Hold a presentation frame so the assertions don't depend on CPU timing.
         animation.pause();
@@ -582,12 +589,17 @@ test("split chrome crossfades through a quick reversal while native bounds settl
   await expect(page.locator(".chrome-outgoing")).toHaveAttribute("inert", "");
   await expect(page.getByRole("button", { name: "刷新" })).toHaveCount(2);
   expect(await page.evaluate(() => window.__windowTest.chrome?.anchorLeft)).toBe(true);
+  const midway = (await maximize.boundingBox())!;
+  expect(midway.x).toBeGreaterThan((await page.locator(".sidebar-track").boundingBox())!.width);
+  expect(midway.x).toBeLessThan(start.x);
+  expect(await page.evaluate(() => window.__windowTest.chrome?.maximize.x)).toBeCloseTo(midway.x);
   const slot = (await page.locator(".webview-slot").first().boundingBox())!;
   expect(await page.evaluate(() => window.__windowTest.layout?.primary.y)).toBe(slot.y);
 
   await page.evaluate(state => window.__ERA_RECEIVE__!({ type: "state", state }), single);
   const newTitlebar = page.locator('[data-chrome-motion="titlebar"]');
   await expect(newTitlebar).toBeAttached();
+  expect((await maximize.boundingBox())!.x).toBeCloseTo(midway.x);
   const restart = await newTitlebar.evaluate(node => {
     const effect = node.getAnimations()[0]!.effect as KeyframeEffect;
     return Number(effect.getKeyframes()[0]!.opacity);
@@ -598,7 +610,7 @@ test("split chrome crossfades through a quick reversal while native bounds settl
   expect(await page.evaluate(() => window.__windowTest.chrome?.anchorLeft)).toBe(false);
   await page.evaluate(() => {
     for (const animation of document.getAnimations()) {
-      if ((animation.effect as KeyframeEffect).target?.matches("[data-chrome-motion], [data-chrome-copy]")) animation.finish();
+      if ((animation.effect as KeyframeEffect).target?.matches("[data-chrome-motion], [data-chrome-copy], .window-controls")) animation.finish();
     }
   });
   await expect(page.locator(".chrome-outgoing")).toHaveCount(0);
@@ -608,6 +620,7 @@ test("split chrome crossfades through a quick reversal while native bounds settl
   await expect.poll(() => page.evaluate(() => window.__windowTest.reduceMotion)).toBe(true);
   await page.evaluate(state => window.__ERA_RECEIVE__!({ type: "state", state }), split);
   await expect.poll(() => leftHeader.evaluate(node => node.getAnimations()[0]?.effect?.getTiming().duration)).toBe(80);
+  expect(await maximize.evaluate(node => node.parentElement!.getAnimations().length)).toBe(0);
 });
 
 test("sidebar motion reports both pane bounds in the same paint frame, including reversal", async ({ page }) => {

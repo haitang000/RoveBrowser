@@ -5,8 +5,49 @@ import Icon from "../common/Icon.vue";
 import PinnedExtensions from "./PinnedExtensions.vue";
 import PageToolbar from "./PageToolbar.vue";
 import { nextTick, onMounted, onBeforeUnmount, ref, watch } from "vue";
-const props = defineProps<{ split: boolean }>();
+const props = defineProps<{ split: boolean; reduceMotion: boolean }>();
 const b = useBrowser();
+const buttons = ref<HTMLElement>();
+let previous: DOMRect | undefined;
+let movement: Animation | undefined;
+let frameId = 0;
+function captureBounds() {
+  previous = buttons.value?.getBoundingClientRect();
+}
+defineExpose({ captureBounds });
+
+function stopMovement() {
+  cancelAnimationFrame(frameId);
+  movement?.cancel();
+  movement = undefined;
+}
+function onResize() {
+  // The translation was measured against the previous viewport.
+  stopMovement();
+  report();
+}
+function syncMovement() {
+  // Transforms move the native caption hit targets without firing ResizeObserver.
+  report();
+  if (movement?.playState === "running") frameId = requestAnimationFrame(syncMovement);
+}
+watch([() => props.split, () => b.state.sidebarCollapsed, () => props.reduceMotion], () => {
+  const from = previous;
+  previous = undefined;
+  stopMovement();
+  const group = buttons.value;
+  if (from?.width && from.height && group && !props.reduceMotion && !b.onboardingOpen) {
+    const to = group.getBoundingClientRect();
+    if (to.width && to.height) {
+      const dx = from.x - to.x, dy = from.y - to.y;
+      movement = group.animate([
+        { transform: `translate(${dx}px, ${dy}px) scale(${from.width / to.width}, ${from.height / to.height})` },
+        { transform: "none" },
+      ], { duration: 180, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+    }
+  }
+  if (b.native) syncMovement();
+}, { flush: "post" });
 const maximize = ref<HTMLButtonElement>();
 const header = ref<HTMLElement>();
 let observer: ResizeObserver;
@@ -48,7 +89,7 @@ function report() {
     paletteKey = nextPalette;
   }
   const actions = maximize.value.closest(".titlebar-actions")!;
-  const caption = props.split
+  const caption = props.split || (movement && movement.playState !== "finished")
     ? [...actions.children].map(element => element.getBoundingClientRect())
     : [actions.getBoundingClientRect()];
   const dragRegions = dragSurfaces().flatMap(surface => {
@@ -95,20 +136,21 @@ watch(
   },
 );
 onMounted(() => {
+  window.addEventListener("resize", onResize);
   if (!b.native) return;
   observer = new ResizeObserver(report);
   const shell = maximize.value?.closest('.browser-shell');
   shell?.addEventListener("frame-background-change", report);
   paletteObserver = new MutationObserver(report);
   if (shell) paletteObserver.observe(shell, { attributes: true, attributeFilter: ['class', 'style'] });
-  window.addEventListener("resize", report);
   observeChrome();
 });
 onBeforeUnmount(() => {
+  stopMovement();
   maximize.value?.closest('.browser-shell')?.removeEventListener("frame-background-change", report);
   observer?.disconnect();
   paletteObserver?.disconnect();
-  window.removeEventListener("resize", report);
+  window.removeEventListener("resize", onResize);
 });
 </script>
 <template>
@@ -117,7 +159,7 @@ onBeforeUnmount(() => {
     <PageToolbar v-if="!split && !b.onboardingOpen" data-chrome-motion="titlebar" />
     <div class="titlebar-actions">
       <PinnedExtensions v-if="!split || !b.state.sidebarCollapsed" />
-      <div class="window-controls">
+      <div ref="buttons" class="window-controls">
         <button :aria-label="b.t('最小化')" :title="b.t('最小化')"
           @click="b.send({ type: 'window', action: 'minimize' })">
           <Icon name="minimize" :size="12" />
