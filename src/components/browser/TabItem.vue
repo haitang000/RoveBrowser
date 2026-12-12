@@ -83,6 +83,8 @@ function activate() {
         v-for="label in labels"
         :key="label.tab.bookmarkId || label.tab.id"
         class="tab-label"
+        :data-pane-id="panes && label.tab.id"
+        :data-pane-key="panes && label.tab.bookmarkId"
         :class="{ sleeping: label.sleeping, loading: label.tab.loading, unloaded: label.tab.unloaded, doomed: label.doomed }"
         :style="{ '--tab-freshness': label.fade }"
         @auxclick.middle.prevent.stop="unload(label.tab)"

@@ -219,6 +219,16 @@ export function bookmarkCommand(s: BrowserState, c: Command, close: (id: string)
       activateTab(s, b);
       break;
     }
+    case "detachPane": {
+      const mark = bookmarkId(s, id);
+      if (mark) for (const page of [...(s.pins ?? []), ...s.favorites]) {
+        if (page.id === mark || page.splitWith === mark) delete page.splitWith;
+      }
+      for (const tab of s.tabs) {
+        if (tab.id === id || tab.splitWith === id) delete tab.splitWith;
+      }
+      break;
+    }
     case "unsplit": {
       const active = s.tabs.find((t) => t.id === s.activeTab);
       const other = active?.splitWith;

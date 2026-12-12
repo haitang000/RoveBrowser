@@ -549,6 +549,8 @@ pub enum Command {
     SplitRatio { id: String, other: String, ratio: f64 },
     #[serde(rename = "swapSplit")]
     SwapSplit { id: String, other: String },
+    #[serde(rename = "detachPane")]
+    DetachPane { id: String },
     #[serde(rename = "unsplit")]
     Unsplit {
         #[serde(default, rename = "keepRight")]
@@ -1843,6 +1845,24 @@ mod tests {
         })
         .unwrap();
         assert_eq!(s.favorites.len(), 7);
+    }
+    #[test]
+    fn detaching_either_pane_preserves_the_active_background_context() {
+        for right in [false, true] {
+            let mut s = State::default();
+            s.new_tab("https://example.com/left").unwrap();
+            let a = s.active_tab.clone();
+            s.new_tab("https://example.com/right").unwrap();
+            let b = s.active_tab.clone();
+            s.apply(&Command::Split { id: a.clone(), other: b.clone() }).unwrap();
+            s.new_tab("https://example.com/current").unwrap();
+            let current = s.active_tab.clone();
+            s.apply(&Command::DetachPane { id: if right { b.clone() } else { a.clone() } }).unwrap();
+            assert_eq!(s.active_tab, current);
+            for id in [&a, &b] {
+                assert!(s.tabs.iter().any(|t| &t.id == id && t.split_with.is_none()));
+            }
+        }
     }
     #[test]
     fn unsplit_keeps_both_tabs_and_focuses_the_remaining_pane() {

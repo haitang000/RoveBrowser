@@ -524,6 +524,20 @@ impl State {
                 }
                 self.activate(other);
             }
+            Command::DetachPane { id } => {
+                if let Some(mark) = self.bookmark_id(id) {
+                    for page in self.pins.iter_mut().chain(&mut self.favorites) {
+                        if page.id == mark || page.split_with.as_ref() == Some(&mark) {
+                            page.split_with = None;
+                        }
+                    }
+                }
+                for tab in &mut self.tabs {
+                    if &tab.id == id || tab.split_with.as_ref() == Some(id) {
+                        tab.split_with = None;
+                    }
+                }
+            }
             Command::Unsplit { keep_right } => {
                 let active = self.active_tab.clone();
                 let other = self.active().and_then(|t| t.split_with.clone());

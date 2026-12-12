@@ -23,8 +23,13 @@ const entries = computed(() => {
       return entry ? [entry] : [];
     }), ...ordered.values());
   }
+  if (state?.pane && sourceHere.value) {
+    const entry = rows.find(({ row }) => row?.panes?.some((tab) => tab.id === state.id));
+    const remaining = entry?.row?.panes?.find((tab) => tab.id !== state.id);
+    if (entry && remaining) entry.row = { tab: remaining };
+  }
   if (!state || state.target !== group.value?.$el) return rows;
-  const source = rows.findIndex((row) => row.key === state.key);
+  const source = state.pane ? -1 : rows.findIndex((row) => row.key === state.key);
   const moving = source >= 0 ? rows.splice(source, 1)[0]! : { key: "tab-drag-gap" };
   rows.splice(state.index, 0, moving);
   return rows;
@@ -57,8 +62,8 @@ function beforeLeave(element: Element) {
         v-if="entry.row"
         v-bind="entry.row"
         :class="{
-          'tab-drag-source': sourceHere && entry.key === drag?.state.value?.key && (drag.state.value.dragging || sourceAway),
-          'tab-drag-away': sourceAway && entry.key === drag?.state.value?.key,
+          'tab-drag-source': sourceHere && entry.key === drag?.state.value?.key && !drag.state.value.pane && (drag.state.value.dragging || sourceAway),
+          'tab-drag-away': sourceAway && entry.key === drag?.state.value?.key && !drag.state.value.pane,
         }"
         :doomed-ids="doomedIds"
         @menu="(event, tab) => emit('menu', event, tab)"

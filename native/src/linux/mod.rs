@@ -863,6 +863,7 @@ fn library_command(command: &Command) -> bool {
             | Command::ClearStep
             | Command::Split { .. }
             | Command::Unsplit { .. }
+            | Command::DetachPane { .. }
             | Command::SplitRatio { .. }
             | Command::SwapSplit { .. }
             | Command::OpenHistory
