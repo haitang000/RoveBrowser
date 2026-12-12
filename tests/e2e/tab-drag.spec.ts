@@ -116,6 +116,27 @@ test("real mouse drags keep a solid row under the pointer and insert after the l
   await expect(page.locator(".tab-drag-item, .tab-drag-source, .tab-drag-gap")).toHaveCount(0);
 });
 
+test("release slides the preview into the reordered slot before revealing the row", async ({ page }) => {
+  await page.clock.install();
+  await setup(page);
+  const destination = (await row(page, "alpha").boundingBox())!;
+  await start(page, "gamma");
+  await page.mouse.move(destination.x + 120, destination.y + 8);
+  const preview = page.locator("body > .tab-drag-item");
+  await expect.poll(async () => (await preview.boundingBox())!.x).toBeCloseTo(destination.x + 80);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await page.mouse.up();
+  await page.clock.runFor(64);
+  const middle = (await preview.boundingBox())!;
+  expect(middle.x).toBeGreaterThan(destination.x);
+  expect(middle.x).toBeLessThan(destination.x + 80);
+  await expect(row(page, "gamma")).toHaveCSS("opacity", "0");
+  await page.clock.runFor(160);
+  await expect(preview).toHaveCount(0);
+  await expect(row(page, "gamma")).toHaveCSS("opacity", "1");
+  expect((await row(page, "gamma").boundingBox())!.y).toBeCloseTo(destination.y);
+});
+
 test("full animation tilts around the grip, reverses direction and settles at rest", async ({ page }) => {
   await setup(page, 0, "full");
   const bounds = (await row(page, "alpha").boundingBox())!;

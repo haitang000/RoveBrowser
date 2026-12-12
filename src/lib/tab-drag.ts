@@ -123,6 +123,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
   let lastRegions = "";
   let suppressClick = false;
   let pending = false;
+  let finishDrop: (() => void) | undefined;
   let resetTimer: ReturnType<typeof setTimeout> | undefined;
 
   function syncNativeRegions() {
@@ -163,6 +164,8 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
   }
 
   function reset() {
+    // A new press or window blur must not discard an already released drop.
+    finishDrop?.();
     clearTimeout(resetTimer);
     stopTracking();
     pending = false;
@@ -301,7 +304,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     if (rotation?.moving) scheduleFrame();
     const translate = `translate3d(${x - pressed.x}px, ${y - pressed.y}px, 0)`;
     item.style.transform = rotation?.angle ? `${translate} rotate(${rotation.angle}deg)` : translate;
-    channel?.postMessage({ id: dragId, style: item.style.cssText, classes: item.className });
+    publishPreview(item);
     if (b.native && item.isConnected) {
       itemRadius = parseFloat(getComputedStyle(item).borderTopLeftRadius);
       if (item.getAnimations().length) scheduleFrame();
@@ -358,6 +361,56 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     }
   }
 
+  function publishPreview(preview: HTMLElement) {
+    channel?.postMessage({ id: dragId, style: preview.style.cssText, classes: preview.className });
+  }
+
+  function settleList(drag: TabDrag, target: HTMLElement) {
+    const preview = item!;
+    const grip = pressed!;
+    if (b.settings.reduceMotion || reducedMotion.matches) {
+      commitList(drag, target);
+      return;
+    }
+    cancelAnimationFrame(frame);
+    frame = 0;
+    pressed = undefined;
+    document.removeEventListener("wheel", wheel, true);
+    if (resizePreview) fitPreview(preview, grip, drag);
+    const finish = () => {
+      finishDrop = undefined;
+      commitList(drag, target);
+    };
+    finishDrop = finish;
+    // Wait for the final insertion slot, ignoring TransitionGroup's moving transforms.
+    void nextTick(() => {
+      if (finishDrop !== finish) return;
+      const slot = target.querySelector<HTMLElement>(":scope > :is(.tab-drag-source, .tab-drag-gap, .pin-folder-drag-source)");
+      if (!slot) { finish(); return; }
+      const bounds = target.getBoundingClientRect();
+      const dx = bounds.left + target.clientLeft + slot.offsetLeft - parseFloat(preview.style.left);
+      const dy = bounds.top + target.clientTop + slot.offsetTop - (drag.source ? origin.top : grip.y - slot.offsetHeight / 2);
+      const angle = Math.asin(new DOMMatrix(preview.style.transform || undefined).b);
+      const offsetX = x - grip.x - dx;
+      const offsetY = y - grip.y - dy;
+      if (Math.hypot(offsetX, offsetY) < 0.5 && !angle && drag.source === target) { finish(); return; }
+      preview.style.width = `${slot.offsetWidth}px`;
+      const start = performance.now();
+      function settle(now: number) {
+        const t = Math.max(0, (now - start) / 180);
+        if (t >= 1) { finish(); return; }
+        const remaining = (1 - t) ** 3;
+        const tx = dx + offsetX * remaining;
+        const ty = dy + offsetY * remaining;
+        preview.style.transform = `translate3d(${tx}px, ${ty}px, 0) rotate(${angle * remaining}rad)`;
+        publishPreview(preview);
+        if (preview.isConnected) syncNativeRegions();
+        frame = requestAnimationFrame(settle);
+      }
+      settle(start);
+    });
+  }
+
   function release(event: PointerEvent) {
     if (!pressed || event.pointerId !== pressed.pointerId || event.button !== 0) return;
     if (!item) { pressed = undefined; return; }
@@ -366,7 +419,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     const hit = hitTest();
     updateTarget(hit);
     const drag = state.value!;
-    if (drag.target) { commitList(drag, drag.target); return; }
+    if (drag.target) { settleList(drag, drag.target); return; }
 
     if (drag.intoFolder) {
       reset();
@@ -393,7 +446,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
   }
 
   function wheel(event: WheelEvent) {
-    if (!item || !event.deltaY || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    if (!pressed || !item || !event.deltaY || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     const list = hitTest()?.closest<HTMLElement>(".space-list, .favorites");
     if (!list || !sidebar.value?.contains(list)) return;
     event.preventDefault();
@@ -404,7 +457,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
   }
 
   function scrolled(event: Event) {
-    if (item && event.target instanceof Node && sidebar.value?.contains(event.target)) {
+    if (pressed && item && event.target instanceof Node && sidebar.value?.contains(event.target)) {
       updateTarget(hitTest());
       scheduleFrame();
     }
