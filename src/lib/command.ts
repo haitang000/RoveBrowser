@@ -3,15 +3,16 @@
 // Copyright 2026 Zigao Wang, Apache-2.0. Modified for Rove: only commands the
 // Windows app can run, selectable search engines, and a reduced public-suffix list.
 import type { BrowserState, HistoryEntry, Tab } from "./types";
+import tldList from "./tlds.txt?raw";
 import { isSettingsUrl, normalizeSettingsUrl, searchName } from "./settings";
 import { tabDisplayTitle } from "./tab-meta";
 import { HISTORY_URL, isHistoryUrl, isLocalPath, localFileUrl, LOCAL_PATH_ERROR } from "./address";
 
 export const COMMAND_LIMIT = 8;
 const LOCAL_TLDS = new Set(["local", "lan", "internal", "test", "localhost", "home", "arpa", "corp", "intranet"]);
-const KNOWN_TLDS = new Set(
-  "com org net io app dev ai so page xyz me co uk de fr jp cn kr tw hk edu gov info blog wiki news media tv gg sh to cc ly fm im is it nl se no fi es pt br au nz ca us ru in id sg my th vn ph za ie ch at be pl cz hu ro ua il ae sa tr mx ar cl pe dk example".split(" "),
-);
+// https://data.iana.org/TLD/tlds-alpha-by-domain.txt starts with a version header.
+const KNOWN_TLDS = new Set(tldList.trim().toLowerCase().split(/\r?\n/).slice(1));
+KNOWN_TLDS.add("example");
 const MULTI_SUFFIX = new Set(["co.uk", "com.au", "com.cn", "co.jp", "com.br", "co.kr", "com.tw", "com.hk", "com.sg", "co.nz", "com.mx", "co.za", "com.tr", "co.in"]);
 
 export interface SiteSearch {
@@ -114,7 +115,10 @@ export function urlFrom(text: string): string | undefined {
   if (hostPart.includes("@")) return;
   const host = hostPart.split(":")[0] || hostPart;
   if (host === "localhost" || /^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return `http://${trimmed}`;
-  const labels = host.split(".");
+  // URL normalizes internationalized labels to the ASCII form used by IANA.
+  let hostname: string;
+  try { hostname = new URL(`https://${hostPart}`).hostname; } catch { return; }
+  const labels = hostname.split(".");
   const tld = labels.at(-1) || "";
   if (labels.length < 2 || labels.some((label) => !label)) return;
   if (LOCAL_TLDS.has(tld)) return `http://${trimmed}`;

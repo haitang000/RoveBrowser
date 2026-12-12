@@ -28,6 +28,13 @@ describe("command addresses and site search", () => {
     expect(urlFrom("javascript:alert(1)")).toBeUndefined();
     expect(urlFrom("user@example.com")).toBeUndefined();
   });
+  it.each(["example.moe", "example.ac", "docs.example.TECHNOLOGY:8443/a?q=1#b", "例子.中国"])(
+    "opens %s directly without requesting search suggestions",
+    (input) => {
+      expect(rankCommands(input, blank)[0].kind).toEqual({ type: "open", url: `https://${input}` });
+      expect(suggestionQuery(input)).toBeUndefined();
+    },
+  );
   it("matches a site name and leaves sentences as searches", () => {
     expect(matchSite("you")?.name).toBe("YouTube");
     expect(matchSite("yt")?.name).toBe("YouTube");
