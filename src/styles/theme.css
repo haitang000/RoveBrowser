@@ -1386,13 +1386,19 @@ html[data-reduce-motion="true"] .find-leave-active .find-bar-surface { animation
   padding: 1px 4px;
 }
 .command-results {
-  padding: 6px;
+  --result-padding: 6px;
+  padding: var(--result-padding);
   min-height: 0;
-  max-height: 340px;
+  height: min(340px, var(--result-count) * var(--command-row) + 2 * var(--result-padding));
   overflow: auto;
 }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion="true"]) .command-results {
+    transition: height var(--motion-selection) var(--ease-out);
+  }
+}
 .command-result {
-  height: 40px;
+  height: var(--command-row);
   display: flex;
   align-items: center;
   gap: 8px;

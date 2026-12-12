@@ -268,7 +268,7 @@ onBeforeUnmount(() => {
           <span v-if="hinted" class="command-hint">Search {{ hinted.name }} <kbd>Tab</kbd></span>
           <kbd v-else>Esc</kbd>
         </div>
-        <div id="command-results" class="command-results" role="listbox">
+        <div id="command-results" class="command-results" role="listbox" :style="{ '--result-count': results.length }">
           <div
             v-for="(item, index) in results"
             :id="`command-${index}`"
