@@ -114,3 +114,32 @@ it("multiple replacements preserve the original order and reuse equal UI rows", 
   expect(state.tabs).toEqual(transport.tabs);
   expect(state.tabs[0]).toBe(first);
 });
+
+it("stops scanning after the last replacement and skips unchanged batches", () => {
+  let reads = 0;
+  const before = { tabs: [{ id: "a" }, { id: "b" }, { get id() { reads++; return "c"; } }] };
+  const state = reactive({ ...before });
+  const tabs = state.tabs;
+  const patch = { type: "statePatch" as const, fields: {}, removed: [], lists: { tabs: { upsert: [{ id: "b" }, { id: "a" }] } } };
+  const transport = expandSnapshot(before, patch);
+  applySnapshotPatch(state, patch);
+  expect(reads).toBe(0);
+  expect(state.tabs).toBe(tabs);
+  expect(transport.tabs[0]).toBe(patch.lists.tabs.upsert[1]);
+  expect(transport.tabs[2]).toBe(before.tabs[2]);
+});
+
+it("shares matching prefixes, moved rows and nested arrays across full snapshots", () => {
+  const state = reactive({ tabs: ["a", "b", "c"].map(id => ({ id, tags: ["old"] })) });
+  const [a, b, c] = state.tabs;
+  applySnapshot(state, { tabs: ["a", "c", "b", "d"].map(id => ({ id, tags: ["old"] })) });
+  expect(state.tabs[0]).toBe(a);
+  expect(state.tabs[1]).toBe(c);
+  expect(state.tabs[2]).toBe(b);
+  expect(state.tabs[3].id).toBe("d");
+  applySnapshot(state, { tabs: [{ id: "a", tags: ["old"] }, { id: "c", tags: [] }] });
+  expect(state.tabs).toHaveLength(2);
+  expect(state.tabs[0]).toBe(a);
+  expect(state.tabs[1].tags).toEqual([]);
+  expect(c.tags).toEqual(["old"]);
+});

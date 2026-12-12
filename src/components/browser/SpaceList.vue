@@ -34,7 +34,7 @@ const pins = computed<Tab[]>((previous) => shareSnapshot(previous, (b.state.pins
     return { ...(live || { id: f.id, spaceId: props.spaceId, url: f.url, splitWith: f.splitWith, unloaded: true }), title: f.title, favicon: live?.favicon || f.favicon, pinned: true, bookmarkId: f.id };
   })));
 const folders = computed(() => pinFolderById(b.state.pinLayouts?.[props.spaceId]));
-const rows = computed(() => {
+const rows = computed<ReturnType<typeof sidebarTabRows>>((previous) => {
   const agentId = agentTab.value?.id;
   const outsideAgentGroup = (list: Tab[]) => agentId ? list.filter((tab) => tab.id !== agentId) : list;
   return sidebarTabRows(
@@ -43,6 +43,7 @@ const rows = computed(() => {
     outsideAgentGroup(grouped.value.favorites),
     () => b.state.activeTab,
     folders.value,
+    previous,
   );
 });
 // The scrollbar is ambient: it only paints while the list is actually moving.

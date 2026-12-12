@@ -5,14 +5,34 @@ export interface TabRow {
   panes?: [Tab, Tab];
 }
 
-export function sidebarTabRows(pins: Tab[], tabs: Tab[], favorites: Tab[], activeId: () => string, folders?: ReadonlyMap<string, string>) {
+interface SidebarRows { pins: TabRow[]; tabs: TabRow[] }
+
+function singleRows(list: Tab[], previous?: TabRow[]): TabRow[] {
+  let rows = previous?.length === list.length ? previous : new Array<TabRow>(list.length);
+  for (let i = 0; i < list.length; i++) {
+    const tab = list[i];
+    const old = previous?.[i];
+    if (old && old.tab === tab && !old.panes) {
+      if (rows !== previous) rows[i] = old;
+      continue;
+    }
+    if (rows === previous) rows = previous.slice();
+    rows[i] = { tab };
+  }
+  return rows;
+}
+
+export function sidebarTabRows(pins: Tab[], tabs: Tab[], favorites: Tab[], activeId: () => string, folders?: ReadonlyMap<string, string>, previous?: SidebarRows): SidebarRows {
+  // Without split links, switching tabs only changes selection, not row grouping.
+  const split = (tab: Tab) => Boolean(tab.splitWith);
+  if (!pins.some(split) && !tabs.some(split) && !favorites.some(split)) {
+    const pinRows = singleRows(pins, previous?.pins);
+    const tabRows = singleRows(tabs, previous?.tabs);
+    if (previous && previous.pins === pinRows && previous.tabs === tabRows) return previous;
+    return { pins: pinRows, tabs: tabRows };
+  }
   const visible = [...pins, ...tabs];
   const pages = [...visible, ...favorites];
-  // Without split links, switching tabs only changes selection, not row grouping.
-  if (!pages.some(tab => tab.splitWith)) {
-    const single = (tab: Tab): TabRow => ({ tab });
-    return { pins: pins.map(single), tabs: tabs.map(single) };
-  }
   const byId = new Map(pages.map((tab) => [tab.id, tab]));
   const visibleIds = new Set(visible.map((tab) => tab.id));
   const claimed = new Set<string>();

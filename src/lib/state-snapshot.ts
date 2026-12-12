@@ -24,10 +24,28 @@ function patchRows(before: Row[], { upsert, order }: ListPatch, reuse: boolean):
     next[index] = value;
     return next;
   }
+  if (!order) {
+    // Index only the replacements. Native rows have unique IDs, so scanning
+    // can stop once all requested rows have been found.
+    const pending = new Map<string, Row>();
+    for (const row of upsert) pending.set(row.id, row);
+    let next = before;
+    for (let i = 0; i < before.length && pending.size; i++) {
+      const old = before[i];
+      const row = pending.get(old.id);
+      if (!row) continue;
+      pending.delete(row.id);
+      const value = reuse ? shareSnapshot(old, row) : row;
+      if (value === old) continue;
+      if (next === before) next = before.slice();
+      next[i] = value;
+    }
+    return next;
+  }
   const byId = new Map<string, Row>();
   for (const row of before) byId.set(row.id, row);
   for (const row of upsert) byId.set(row.id, reuse ? shareSnapshot(byId.get(row.id), row) : row);
-  const next = order ? order.map(id => byId.get(id)!) : before.map(row => byId.get(row.id)!);
+  const next = order.map(id => byId.get(id)!);
   return next.length === before.length && next.every((row, index) => row === before[index]) ? before : next;
 }
 
@@ -62,16 +80,39 @@ export function shareSnapshot(previous: unknown, incoming: unknown): unknown {
   if (previous === incoming) return previous;
   if (!previous || !incoming || typeof previous !== "object" || typeof incoming !== "object") return incoming;
   if (Array.isArray(previous) && Array.isArray(incoming)) {
-    const byId = new Map(previous.flatMap(value => value && typeof value === "object" && "id" in value ? [[value.id, value]] : []));
-    const next = incoming.map((value, index) => shareSnapshot(
-      value && typeof value === "object" && "id" in value ? byId.get(value.id) : previous[index], value,
-    ));
-    return next.length === previous.length && next.every((value, index) => value === previous[index]) ? previous : next;
+    let byId: Map<unknown, unknown> | undefined;
+    let next = previous;
+    for (let i = 0; i < incoming.length; i++) {
+      const value = incoming[i];
+      let old = previous[i];
+      // Most snapshots keep their order. Only index on the first displaced ID.
+      if (value && typeof value === "object" && "id" in value && value.id !== old?.id) {
+        if (!byId) {
+          byId = new Map();
+          for (const item of previous) {
+            if (item && typeof item === "object" && "id" in item) byId.set(item.id, item);
+          }
+        }
+        old = byId.get(value.id);
+      }
+      const shared = shareSnapshot(old, value);
+      if (shared === previous[i] && i < previous.length) continue;
+      if (next === previous) next = previous.slice(0, incoming.length);
+      next[i] = shared;
+    }
+    return next.length === incoming.length ? next : next.slice(0, incoming.length);
   }
   if (Array.isArray(previous) || Array.isArray(incoming)) return incoming;
   const old = previous as Record<string, unknown>;
-  const next = Object.fromEntries(Object.entries(incoming).map(([key, value]) => [key, shareSnapshot(old[key], value)]));
-  return Object.keys(old).length === Object.keys(next).length && Object.keys(next).every(key => Object.hasOwn(old, key) && old[key] === next[key]) ? previous : next;
+  const next: Record<string, unknown> = { ...incoming };
+  const keys = Object.keys(next);
+  let equal = Object.keys(old).length === keys.length;
+  for (const key of keys) {
+    const shared = shareSnapshot(old[key], next[key]);
+    if (shared !== next[key]) next[key] = shared;
+    if (shared !== old[key] || !Object.hasOwn(old, key)) equal = false;
+  }
+  return equal ? previous : next;
 }
 
 export function applySnapshot<T extends object>(current: T, incoming: T): void {
