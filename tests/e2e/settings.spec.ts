@@ -345,11 +345,26 @@ test("sidebar animation defaults to Standard and remembers Full", async ({ page 
   const appearance = page.getByRole("button", { name: "外观", exact: true });
   const animation = page.getByRole("combobox", { name: "动画", exact: true });
   await appearance.click();
+  const motion = page.getByRole("button", { name: "动态效果设置", exact: true });
+  await expect(animation).toHaveCount(0);
+  await motion.focus();
+  await motion.press("Enter");
+  const heading = page.getByRole("heading", { name: "动态效果设置", exact: true });
+  await expect(heading).toBeFocused();
+  await expect(page.getByRole("tab", { name: "设置", exact: true })).toHaveAttribute("title", "rove://settings/appearance/motion");
+  await expect(appearance).toHaveAttribute("aria-current", "page");
   await expect(animation).toHaveValue("standard");
+  await page.getByRole("button", { name: "返回外观", exact: true }).click();
+  await expect(appearance).toHaveAttribute("aria-current", "page");
+  await expect(motion).toBeFocused();
+  await expect(animation).toHaveCount(0);
+  await motion.click();
   await animation.selectOption({ label: "完整" });
   await page.reload();
   await chooseBrowserMenuItem(page, "设置");
-  await appearance.click();
+  await page.getByRole("searchbox", { name: "查找设置" }).fill("动态效果设置");
+  await motion.click();
+  await expect(heading).toBeVisible();
   await expect(animation).toHaveValue("full");
   await animation.selectOption({ label: "标准" });
   await expect(animation).toHaveValue("standard");
@@ -381,8 +396,8 @@ test("settings are a reusable tab with searchable sections and live preferences"
       ),
   ).toBe(2);
   await expect(page.getByRole("switch", { name: "减少动态效果", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "无障碍", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "无障碍", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "动态效果设置", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "动态效果设置", exact: true })).toBeVisible();
   await page.getByRole("switch", { name: "减少动态效果", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute(
     "data-reduce-motion",
@@ -462,7 +477,8 @@ for (const motion of ["full", "system-reduced", "app-reduced"] as const) {
   test(`sidebar appearance changes with ${motion} motion`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: motion === "system-reduced" ? "reduce" : "no-preference" });
     if (motion === "app-reduced") {
-      await page.getByRole("button", { name: "无障碍", exact: true }).click();
+      await page.getByRole("button", { name: "外观", exact: true }).click();
+      await page.getByRole("button", { name: "动态效果设置", exact: true }).click();
       await page.getByRole("switch", { name: "减少动态效果", exact: true }).click();
     }
     await page.getByRole("button", { name: "外观", exact: true }).click();
@@ -520,7 +536,8 @@ for (const motion of ["full", "system-reduced", "app-reduced"] as const) {
 }
 
 test("the action toast follows the selected appearance and fades with reduced motion", async ({ page }) => {
-  await page.getByRole("button", { name: "无障碍", exact: true }).click();
+  await page.getByRole("button", { name: "外观", exact: true }).click();
+  await page.getByRole("button", { name: "动态效果设置", exact: true }).click();
   await page.getByRole("switch", { name: "减少动态效果", exact: true }).click();
   await page.getByRole("button", { name: "外观", exact: true }).click();
   await page.evaluate(() => {

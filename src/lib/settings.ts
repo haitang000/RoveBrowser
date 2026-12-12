@@ -51,7 +51,7 @@ export const SETTINGS_PANES = [
     id: "accessibility",
     title: "无障碍",
     icon: "accessibility",
-    keywords: "accessibility a11y motion 无障碍 减少动态",
+    keywords: "accessibility a11y 无障碍",
   },
   {
     id: "extensions",
@@ -329,6 +329,8 @@ export function settingsPane(value: string): SettingsPane {
   if (path === "translation") return "languages"; // Old bookmarks and restored sessions.
   return SETTINGS_PANES.find((pane) => pane.id === path)?.id || "general";
 }
+export const MOTION_SETTINGS_PATH = "appearance/motion";
+export type SettingsPath = SettingsPane | PermissionSettingsPath | typeof MOTION_SETTINGS_PATH;
 export type PermissionSettingsPath = `privacy/permissions/${PermissionKind}`;
 
 export function settingsPermission(value: string): PermissionKind | undefined {
@@ -337,7 +339,11 @@ export function settingsPermission(value: string): PermissionKind | undefined {
   return sitePermissionOrder.find((kind) => path === `/privacy/permissions/${kind}`);
 }
 
-export function settingsUrl(pane: SettingsPane | PermissionSettingsPath = "general"): string {
+export function isMotionSettings(value: string): boolean {
+  return isSettingsUrl(value) && new URL(value).pathname === "/" + MOTION_SETTINGS_PATH;
+}
+
+export function settingsUrl(pane: SettingsPath = "general"): string {
   return `rove://settings${pane === "general" ? "" : "/" + pane}`;
 }
 export function validSearchTemplate(template: string): boolean {

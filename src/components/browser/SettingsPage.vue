@@ -13,6 +13,8 @@ import { CODEX_ALLOW_ALL, CODEX_SITE_LISTS } from "../../lib/codex-access";
 import {
   BROWSING_DATA_OPTIONS,
   SETTINGS_PANES,
+  MOTION_SETTINGS_PATH,
+  isMotionSettings,
   PAGE_ZOOM_STEPS,
   READ_ALOUD_RATES,
   SEARCH_ENGINES,
@@ -30,6 +32,7 @@ import {
   validSearchTemplate,
   type BrowsingDataKind,
   type SettingsPane,
+  type SettingsPath,
   type Settings,
 } from "../../lib/settings";
 import type { Space } from "../../lib/types";
@@ -109,7 +112,9 @@ const navigationGroups = navigationIds.map((ids) =>
   ids.filter((id) => !b.linux || !windowsPanes.has(id))
     .map((id) => SETTINGS_PANES.find((item) => item.id === id)!),
 ).filter((items) => items.length);
-const navigationOrder = navigationGroups.flat().map((item) => item.id);
+const navigationOrder = navigationGroups.flat().flatMap(({ id }): SettingsPath[] =>
+  id === "appearance" ? [id, MOTION_SETTINGS_PATH] : [id],
+);
 const engineIcons: Partial<Record<Settings["searchEngine"], string>> = {
   google: googleIcon,
   bing: bingIcon,
@@ -119,10 +124,28 @@ const pane = computed(() => {
   const id = settingsPane(props.url);
   return b.linux && windowsPanes.has(id) ? "general" : id;
 });
+const motionPage = computed(() => isMotionSettings(props.url));
+const pagePath = computed(() => motionPage.value ? MOTION_SETTINGS_PATH : pane.value);
+const motionTitle = computed(() => b.t("动态效果设置"));
+const motionSummary = computed(() => b.t("调整侧栏动画，或减少界面中的动态效果。"));
+const motionHeading = ref<HTMLElement>();
+const motionLink = ref<HTMLButtonElement>();
+let motionBack = false;
+function closeMotion() {
+  motionBack = true;
+  pick("appearance");
+}
+watch(motionPage, async (open) => {
+  const back = motionBack;
+  motionBack = false;
+  await nextTick();
+  if (open) motionHeading.value?.focus();
+  else if (back) motionLink.value?.focus();
+});
 const paneMeta = computed(() => SETTINGS_PANES.find((item) => item.id === pane.value)!);
 const paneDir = ref<0 | 1 | -1>(0);
 let focusSuggestions = false;
-watch(pane, (next, prev) => {
+watch(pagePath, (next, prev) => {
   paneDir.value = paneDirection(
     navigationOrder,
     prev,
@@ -140,6 +163,9 @@ const words = computed(() => settingsSearchWords(query.value));
 function matches(...text: string[]) {
   return matchesSettingsSearch(words.value, ...text);
 }
+const showMotionLink = computed(() => searching.value
+  ? matches(motionTitle.value, motionSummary.value, "motion settings animation 动画 動畫")
+  : pane.value === "appearance" && !motionPage.value);
 const permissionDetail = computed(() => b.linux ? undefined : settingsPermission(props.url));
 const morePermissions = ref(false);
 const permissionSiteFilter = ref("");
@@ -187,7 +213,7 @@ type Row = {
   action?: string;
   keywords?: string;
 };
-type Group = { pane: SettingsPane; title: string; rows: Row[] };
+type Group = { pane: SettingsPane; motion?: true; title: string; rows: Row[] };
 const devtoolsMcpFromEnv = window.__ERA_DEVTOOLS_MCP_FROM_ENV__ === true;
 const startupSettings = settingsFor(window.__ERA_INITIAL_STATE__?.settings);
 const restartRequired = computed(() => b.nativePopup && (
@@ -272,15 +298,6 @@ const groups = computed<Group[]>(() => [
         ],
         keywords: "theme appearance 深色模式 浅色模式",
       },
-      {
-        id: "sidebar-resize-animation",
-        title: b.t("动画"),
-        detail: b.t("标准模式下，拖动侧栏会实时调整网页宽度。完整模式下，网页预览会缩放、倾斜并回弹，拖动标签页时标签也会随鼠标动作倾斜。"),
-        kind: "select",
-        setting: "sidebarResizeAnimation",
-        options: [["standard", b.t("标准")], ["full", b.t("完整")]],
-        keywords: "animation sidebar resize 侧栏 拖动 回弹 完整",
-      },
     ],
   },
   {
@@ -359,9 +376,19 @@ const groups = computed<Group[]>(() => [
     ],
   },
   {
-    pane: "accessibility",
+    pane: "appearance",
+    motion: true,
     title: b.t("动态效果"),
     rows: [
+      {
+        id: "sidebar-resize-animation",
+        title: b.t("动画"),
+        detail: b.t("标准模式下，拖动侧栏会实时调整网页宽度。完整模式下，网页预览会缩放、倾斜并回弹，拖动标签页时标签也会随鼠标动作倾斜。"),
+        kind: "select",
+        setting: "sidebarResizeAnimation",
+        options: [["standard", b.t("标准")], ["full", b.t("完整")]],
+        keywords: "animation sidebar resize 侧栏 拖动 回弹 完整",
+      },
       {
         id: "motion",
         title: b.t("减少动态效果"),
@@ -644,7 +671,7 @@ const windowsRows = new Set([
 const visibleGroups = computed(() =>
   groups.value.flatMap((group) => {
     if (b.linux && windowsPanes.has(group.pane)) return [];
-    if (!searching.value && group.pane !== pane.value) return [];
+    if (!searching.value && (group.pane !== pane.value || !!group.motion !== motionPage.value)) return [];
     const meta = SETTINGS_PANES.find((p) => p.id === group.pane)!;
     const rows = group.rows.filter(
       (row) =>
@@ -711,11 +738,12 @@ const noResults = computed(
     !visiblePermissions.value.length &&
     !showSpaces.value &&
     !showShortcuts.value &&
+    !showMotionLink.value &&
     !showAboutResult.value &&
     !showExtensionsResult.value &&
     !showAiAgentResult.value,
 );
-function pick(id: SettingsPane) {
+function pick(id: SettingsPath) {
   query.value = "";
   recording.value = "";
   b.send({ type: "settingsPane", id: props.tabId, pane: id });
@@ -936,7 +964,13 @@ onBeforeUnmount(() => window.removeEventListener("keydown", record, true));
                 {{ b.t('立即重启') }}
               </button>
             </div>
-            <h2>
+            <div v-if="motionPage && !searching" class="settings-subpage-heading">
+              <button type="button" class="icon-button" :aria-label="b.t('返回外观')" @click="closeMotion">
+                <Icon name="back" :size="17" />
+              </button>
+              <h2 ref="motionHeading" tabindex="-1">{{ motionTitle }}</h2>
+            </div>
+            <h2 v-else>
               <Icon :name="searching ? 'search' : paneMeta.icon" :size="19" />
               {{ searching ? b.t('搜索结果') : b.t(paneMeta.title) }}
             </h2>
@@ -944,7 +978,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", record, true));
         </header>
         <div ref="scroll" class="settings-scroll" :data-page-dir="paneDir">
           <Transition name="settings-pane">
-          <div :key="pane" class="settings-content">
+          <div :key="pagePath" class="settings-content">
             <SettingsSitePermissions v-if="permissionDetail && !searching" :key="permissionDetail" :tab-id="tabId"
               :kind="permissionDetail" :initial-filter="permissionSiteFilter" @back="closePermission" />
             <template v-else>
@@ -972,6 +1006,15 @@ onBeforeUnmount(() => window.removeEventListener("keydown", record, true));
               <span class="setting-description">
                 <strong><SearchHighlight :text="b.t(aboutPane.title)" :words="words" /></strong>
                 <span class="about-search-summary"><SearchHighlight :text="aboutSummary" :words="words" /></span>
+              </span>
+              <Icon name="forward" :size="13" />
+            </button>
+            <button v-if="showMotionLink" ref="motionLink" type="button" class="about-search-result"
+              :aria-label="motionTitle" @click="pick(MOTION_SETTINGS_PATH)">
+              <Icon name="sun" />
+              <span class="setting-description">
+                <strong><SearchHighlight :text="motionTitle" :words="words" /></strong>
+                <span class="about-search-summary"><SearchHighlight :text="motionSummary" :words="words" /></span>
               </span>
               <Icon name="forward" :size="13" />
             </button>

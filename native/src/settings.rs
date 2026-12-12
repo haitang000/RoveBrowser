@@ -207,7 +207,7 @@ pub fn settings_url(pane: Option<&str>) -> String {
             | "privacy/permissions/screen"
         )) => format!("rove://settings/{p}"),
         Some(
-            p @ ("appearance" | "spaces" | "passwords" | "privacy" | "ai-agent" | "languages" | "accessibility" | "extensions" | "experimental" | "shortcuts" | "about"),
+            p @ ("appearance" | "appearance/motion" | "spaces" | "passwords" | "privacy" | "ai-agent" | "languages" | "accessibility" | "extensions" | "experimental" | "shortcuts" | "about"),
         ) => format!("rove://settings/{p}"),
         _ => "rove://settings".into(),
     }
@@ -419,6 +419,7 @@ mod tests {
         assert!(settings.website_language.is_empty());
         settings.website_language = "ja-JP".into();
         assert_eq!(settings_url(Some("translation")), settings_url(Some("languages")));
+        assert_eq!(settings_url(Some("appearance/motion")), "rove://settings/appearance/motion");
         settings.language = "en".into();
         state.apply(&Command::UpdateSettings { settings }).unwrap();
 
