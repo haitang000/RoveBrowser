@@ -1,0 +1,71 @@
+version: 2.1
+
+orbs:
+  win: circleci/windows@5.0
+
+jobs:
+  frontend:
+    docker:
+      - image: node:22-bookworm
+    steps:
+      - checkout
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - persist_to_workspace:
+          root: .
+          paths: [dist]
+
+  package-linux:
+    docker:
+      - image: rust:1.99.1-bookworm
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - run:
+          name: Install Linux package dependencies
+          command: |
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev nodejs
+      - run:
+          name: Build the Linux portable archive
+          command: bash scripts/package-linux.sh
+          no_output_timeout: 20m
+      - run:
+          name: Record Linux package provenance and SHA-256
+          command: node scripts/circleci-package-manifest.mjs linux
+      - store_artifacts:
+          path: circleci-artifacts
+          destination: rove
+
+  package-windows:
+    executor: win/server-2022
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - run:
+          name: Set up Node.js and Rust; build the Windows installer and portable ZIP
+          shell: powershell.exe -NoProfile -ExecutionPolicy Bypass
+          command: ./scripts/circleci-windows-package.ps1
+          no_output_timeout: 20m
+      - store_artifacts:
+          path: circleci-artifacts
+          destination: rove
+
+workflows:
+  package-updates:
+    jobs:
+      - frontend:
+          filters: &release-refs
+            branches:
+              only: main
+            tags:
+              only: /^v[0-9]+[.][0-9]+[.][0-9]+([-.][0-9A-Za-z.-]+)?$/
+      - package-linux:
+          requires: [frontend]
+          filters: *release-refs
+      - package-windows:
+          requires: [frontend]
+          filters: *release-refs

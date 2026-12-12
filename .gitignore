@@ -37,3 +37,4 @@ temp/
 .DS_Store
 Thumbs.db
 Desktop.ini
+/circleci-artifacts/
