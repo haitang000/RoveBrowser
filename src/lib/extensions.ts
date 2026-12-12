@@ -56,7 +56,7 @@ export interface ExtensionsState {
   review: ExtensionReview | null;
   preview: ExtensionPreview | null;
   previewPending: boolean;
-  installed: ExtensionPreview | null;
+  completion: { action: "install" | "remove"; item: ExtensionPreview } | null;
   removal: { ticket: string; item: ExtensionItem } | null;
   popup: boolean;
   busy: boolean;

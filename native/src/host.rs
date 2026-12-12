@@ -455,7 +455,7 @@ struct ExtensionView {
 struct ExtensionPopup {
     ticket: uuid::Uuid,
     removal: Option<extensions::Item>,
-    installed: Option<extensions::Preview>,
+    completion: Option<extensions::Completion>,
 }
 
 struct PageScreenshot {
@@ -4144,7 +4144,7 @@ impl App {
                 "items": items,
                 "review": self.extension_candidate.as_ref().map(|extension| &extension.review),
                 "removal": removal,
-                "installed": self.extension_popup.as_ref().and_then(|popup| popup.installed.as_ref()),
+                "completion": self.extension_popup.as_ref().and_then(|popup| popup.completion.as_ref()),
                 "busy": self.extension_preparation.is_some() || self.extension_progress.is_some(),
                 "preview": self.extension_preview,
                 "previewPending": self.extension_preparation.is_some() && self.extension_progress.is_none(),
@@ -4299,7 +4299,7 @@ impl App {
 
     fn open_extension_popup(&mut self, removal: Option<extensions::Item>) {
         self.close_extension_menu();
-        self.extension_popup = Some(ExtensionPopup { ticket: uuid::Uuid::new_v4(), removal, installed: None });
+        self.extension_popup = Some(ExtensionPopup { ticket: uuid::Uuid::new_v4(), removal, completion: None });
     }
 
     fn capture_extension_background(&self) {
@@ -4349,13 +4349,16 @@ impl App {
             }
             return;
         }
-        if (self.extension_preparation.is_some()
-            || self.extension_popup.as_ref().is_some_and(|popup| popup.installed.is_some()))
-            && !matches!(command, Command::ListExtensions)
-        { return; }
-        if self.extension_popup.as_ref().is_some_and(|popup| popup.removal.is_some())
-            && !matches!(command, Command::ListExtensions | Command::RemoveExtension { .. })
-        { return; }
+        if self.extension_preparation.is_some() && !matches!(command, Command::ListExtensions) { return; }
+        if let Some(popup) = &self.extension_popup {
+            let allowed = match &command {
+                Command::ListExtensions => true,
+                Command::RemoveExtension { .. } => popup.removal.is_some(),
+                Command::ReviewExtension { .. } => popup.removal.is_none() && popup.completion.is_none(),
+                _ => false,
+            };
+            if !allowed { return; }
+        }
         if matches!(command, Command::EnableExtension { .. }) {
             self.close_extension_menu();
         }
@@ -4379,6 +4382,7 @@ impl App {
                 self.extension_preview = None;
                 match extensions::choose_folder(owner, &self.state.settings.language) {
                     Ok(Some(path)) => {
+                        self.open_extension_popup(None);
                         let preview_path = path.clone();
                         self.prepare_extension(
                             extensions::LOCAL_PREPARATION,
@@ -4388,6 +4392,7 @@ impl App {
                                     .map_err(|error| format!("无法读取扩展目录：{error}"))
                             },
                         );
+                        self.capture_extension_background();
                     }
                     result => {
                         self.emit_extensions(None, result.err().map(|error| format!("无法选择扩展目录：{error}")));
@@ -4408,6 +4413,7 @@ impl App {
                         return;
                     }
                 };
+                self.open_extension_popup(None);
                 let preview_id = id.clone();
                 self.prepare_extension(
                     extensions::STORE_PREPARATION,
@@ -4417,6 +4423,7 @@ impl App {
                             .map_err(|error| format!("无法准备商店扩展：{error}"))
                     },
                 );
+                self.capture_extension_background();
                 return;
             }
             Command::ListExtensions => {
@@ -4449,7 +4456,7 @@ impl App {
                 });
                 if result.is_ok() {
                     if let Some(popup) = self.extension_popup.as_mut() {
-                        popup.installed = identity;
+                        popup.completion = identity.map(|item| extensions::Completion::Install { item });
                     }
                 }
                 result
@@ -4493,7 +4500,15 @@ impl App {
                 self.extension_progress = None;
                 match result {
                     Ok((items, error)) => {
-                        if error.is_none() { self.extension_popup = None; }
+                        if error.is_none() {
+                            if let Some(popup) = self.extension_popup.as_mut() {
+                                if let Some(item) = popup.removal.take() {
+                                    popup.completion = Some(extensions::Completion::Remove {
+                                        item: item.into_identity(),
+                                    });
+                                }
+                            }
+                        }
                         self.emit_extensions(Some(items), error.map(|error| error.to_string()));
                     }
                     Err(error) => self.emit_extensions(None, Some(format!("卸载扩展失败：{error}"))),
@@ -4877,10 +4892,7 @@ impl App {
                     chrome_store::detail_id(&url::Url::parse(&current).ok()?).map(str::to_owned)
                 });
             if let Some(input) = extension_id {
-                self.open_extension_popup(None);
-                self.extension_candidate = None;
                 self.extension_command(Command::PrepareChromeStoreExtension { input });
-                self.capture_extension_background();
             } else if expected_url.is_none() {
                 self.error("当前标签页不是 Chrome 网上应用店的扩展详情页");
             }

@@ -33,7 +33,7 @@ server.listen(0, "127.0.0.1");
 await once(server, "listening");
 const origin = "http://127.0.0.1:" + server.address().port;
 
-let app, uiBrowser, webBrowser, ui;
+let app, uiBrowser, webBrowser, ui, popup;
 async function waitFor(check, label) {
   let result, lastError;
   const end = Date.now() + 15000;
@@ -70,6 +70,7 @@ async function launch() {
   ui = await waitFor(() => uiBrowser.contexts().flatMap(c => c.pages())
     .find(p => p.url() === "https://era.ui/index.html"), "application UI");
   await ui.locator(".sidebar").waitFor();
+  popup = await waitFor(() => ui.context().pages().find(page => page.url().endsWith("?popup")), "extension popup");
   const settings = await ui.evaluate(() => window.__ERA_INITIAL_STATE__.settings);
   await send({ type: "settingsUpdate", settings: { ...settings, askBeforeQuit: false, reduceMotion: true } });
 }
@@ -95,7 +96,14 @@ async function stop() {
   uiBrowser = undefined;
 }
 const choose = () => ui.getByRole("button", { name: "加载本地扩展…" });
-const review = () => ui.getByRole("region", { name: "确认安装扩展" });
+const review = () => popup.getByRole("dialog", { name: "确认安装扩展" });
+const completed = () => popup.getByRole("dialog", { name: "扩展已安装" });
+
+async function finishInstall() {
+  await expect(completed().getByRole("heading", { name: fixtureName })).toBeVisible();
+  await completed().getByRole("button", { name: "完成" }).click();
+  await expect(completed()).toHaveCount(0);
+}
 const toggle = () => ui.getByRole("switch", { name: "启用 " + fixtureName });
 
 async function browse(path, enabled) {
@@ -119,7 +127,9 @@ try {
   await ui.getByRole("button", { name: /加载本地 Chrome 扩展/ }).click();
   await expect(ui.getByText("还没有安装扩展。")).toBeVisible();
   await choose().click();
-  await expect(ui.getByRole("alert")).toContainText("缺少 manifest.json");
+  await expect(review().getByRole("alert")).toContainText("缺少 manifest.json");
+  await review().getByRole("button", { name: "关闭" }).click();
+  await expect(review()).toHaveCount(0);
 
   await writeFile(join(fixture, "manifest.json"), JSON.stringify({
     manifest_version: 3,
@@ -168,14 +178,13 @@ try {
   await expect(review()).toBeVisible();
   await writeFile(join(fixture, "content.js"), "document.body.dataset.extension = 'changed-source';");
   await review().getByRole("button", { name: "安装扩展" }).click();
+  await finishInstall();
   await expect(toggle()).toHaveAttribute("aria-checked", "true");
   assert.deepEqual(await ui.evaluate(() => [...new Set(window.extensionSteps)]), ["copyFiles", "readManifest", "install"]);
   await expect(ui.locator(".extension-row", { has: toggle() }).locator(".extension-icon svg")).toBeVisible();
   const [installed] = await readdir(packages);
   assert.equal(await readFile(join(packages, installed, "payload", "content.js"), "utf8"), originalScript);
   await browse("/installed", true);
-  const popup = ui.context().pages().find(page => page.url().endsWith("?popup"));
-  assert.ok(popup);
   for (const page of [ui, popup]) {
     assert.equal(await page.locator("body").getAttribute("data-extension"), null);
   }
@@ -196,13 +205,22 @@ try {
   await openSettings();
   await choose().click();
   await review().getByRole("button", { name: "安装扩展" }).click();
-  await expect(ui.getByRole("alert")).toContainText("该扩展已安装");
+  await expect(review().getByRole("alert")).toContainText("该扩展已安装");
+  await review().getByRole("button", { name: "关闭" }).click();
+  await expect(review()).toHaveCount(0);
   assert.deepEqual(await readdir(packages), [installed]);
   const removalPopup = await waitFor(() => ui.context().pages().find(page => page.url().endsWith("?popup")), "extension popup");
   const removeButton = ui.getByRole("button", { name: "卸载 " + fixtureName });
   const removalDialog = removalPopup.getByRole("dialog", { name: "确认卸载扩展" });
   const cancelRemoval = removalDialog.getByRole("button", { name: "取消" });
   const confirmRemoval = removalDialog.getByRole("button", { name: "确认卸载" });
+  const removedDialog = removalPopup.getByRole("dialog", { name: "扩展已卸载" });
+  const finishRemoval = async () => {
+    await expect(removedDialog.getByRole("heading", { name: fixtureName })).toBeVisible();
+    await expect(removedDialog.getByRole("button", { name: "完成" })).toBeFocused();
+    await removedDialog.getByRole("button", { name: "完成" }).click();
+    await expect(removedDialog).toHaveCount(0);
+  };
 
   await removeButton.click();
   await expect(removalDialog).toContainText(fixtureName);
@@ -220,7 +238,7 @@ try {
 
   await removeButton.click();
   await confirmRemoval.click();
-  await expect(removalDialog).toHaveCount(0);
+  await finishRemoval();
   await expect(ui.getByText("还没有安装扩展。")).toBeVisible();
   assert.deepEqual(await readdir(packages), []);
   await browse("/removed", false);
@@ -233,6 +251,7 @@ try {
   await openSettings();
   await choose().click();
   await review().getByRole("button", { name: "安装扩展" }).click();
+  await finishInstall();
   await expect(toggle()).toHaveAttribute("aria-checked", "true");
   const [keyedPackage] = await readdir(packages);
   const record = JSON.parse(await readFile(join(packages, keyedPackage, "record.json"), "utf8"));
@@ -241,6 +260,7 @@ try {
   assert.equal(record.id, expectedId);
   await removeButton.click();
   await confirmRemoval.click();
+  await finishRemoval();
   await expect(ui.getByText("还没有安装扩展。")).toBeVisible();
   await stop();
   console.log("通过：目录校验、权限确认、取消、安装副本、网页脚本与拦截、界面隔离、启停、重启、重复安装、公钥标识和卸载。");

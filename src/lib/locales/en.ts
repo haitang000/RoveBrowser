@@ -392,6 +392,7 @@ export const english: Readonly<Record<string, string>> = {
   "进行中": "In progress",
   "{step} · 进行中": "{step} · In progress",
   "正在读取扩展信息…": "Loading extension details…",
+  "扩展已卸载": "Extension removed",
   "扩展已安装": "Extension installed",
   "确认安装扩展": "Confirm extension installation",
   "安装 {name}？": "Install {name}?",

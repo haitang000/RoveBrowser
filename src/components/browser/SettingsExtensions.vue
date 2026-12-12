@@ -1,19 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { CHROME_STORE_URL } from "../../lib/extensions";
 import type { Command } from "../../lib/types";
 import { useBrowser } from "../../stores/browser";
 import ExtensionIcon from "./ExtensionIcon.vue";
 import ExtensionProgress from "./ExtensionProgress.vue";
-import ExtensionReviewDetails from "./ExtensionReviewDetails.vue";
 
 const b = useBrowser();
-const choose = ref<HTMLButtonElement>();
-const reviewPanel = ref<HTMLElement>();
-const cancelReview = ref<HTMLButtonElement>();
 const storeInput = ref("");
-const inlineReview = computed(() => b.extensions.popup ? null : b.extensions.review);
-const unavailable = computed(() => !b.native || b.extensions.busy || b.extensions.popup || !!b.extensions.review);
+const unavailable = computed(() => !b.native || b.extensions.busy || b.extensions.popup);
 
 function run(command: Command) {
   if (!b.native || b.extensions.busy || b.extensions.popup) return;
@@ -21,18 +16,6 @@ function run(command: Command) {
   b.send(command);
 }
 
-function review(ticket: string, install: boolean) {
-  run({ type: "extensionsReview", ticket, install });
-}
-
-watch(inlineReview, async (current, previous) => {
-  if (current?.ticket === previous?.ticket) return;
-  await nextTick();
-  if (current) {
-    reviewPanel.value?.scrollIntoView({ block: "start" });
-    cancelReview.value?.focus({ preventScroll: true });
-  } else choose.value?.focus();
-});
 onMounted(() => {
   if (b.extensions.busy) b.send({ type: "extensionsList" });
   else run({ type: "extensionsList" });
@@ -40,8 +23,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="settings-group extension-settings" :aria-label="b.t('浏览器扩展')" :aria-busy="b.extensions.busy && !b.extensions.progress && !b.extensions.previewPending">
-    <div v-if="!inlineReview" class="setting-row extension-intro">
+  <section class="settings-group extension-settings" :aria-label="b.t('浏览器扩展')" :aria-busy="!b.extensions.popup && b.extensions.busy && !b.extensions.progress">
+    <div class="setting-row extension-intro">
       <div class="setting-description">
         <strong>{{ b.t('Chrome 网上应用店') }}</strong>
       </div>
@@ -62,7 +45,7 @@ onMounted(() => {
         </button>
       </form>
     </div>
-    <div v-if="!inlineReview" class="setting-row extension-intro">
+    <div class="setting-row extension-intro">
       <div class="setting-description">
         <strong>{{ b.t('本地扩展') }}</strong>
         <p>{{ b.t('选择包含 manifest.json 的 Manifest V3 扩展目录。扩展会作用于所有工作区中的匹配网页。') }}</p>
@@ -70,43 +53,15 @@ onMounted(() => {
         <p v-if="!b.native">{{ b.t('请在 Windows 桌面应用中管理扩展。') }}</p>
       </div>
       <button
-        ref="choose"
         class="setting-button"
         :disabled="unavailable"
         @click="run({ type: 'extensionsChoose' })"
       >{{ b.t('加载本地扩展…') }}</button>
     </div>
 
-    <div v-if="!b.extensions.popup && !inlineReview && b.extensions.preview" class="setting-row extension-preview">
-      <ExtensionIcon :src="b.extensions.preview.icon" />
-      <div class="setting-description"><strong>{{ b.extensions.preview.name }}</strong></div>
-    </div>
     <p v-if="!b.extensions.popup && b.extensions.error" class="settings-feedback" role="alert">{{ b.message(b.extensions.error) }}</p>
     <ExtensionProgress v-else-if="!b.extensions.popup && b.extensions.progress" :progress="b.extensions.progress" class="extension-settings-progress" />
-    <p v-else-if="!b.extensions.popup && b.extensions.busy" class="settings-feedback" role="status">{{ b.t(b.extensions.previewPending ? '正在读取扩展信息…' : '正在处理扩展…') }}</p>
-
-    <section
-      v-if="inlineReview"
-      ref="reviewPanel"
-      class="extension-review"
-      :aria-label="b.t('确认安装扩展')"
-      @keydown.esc.stop="review(inlineReview.ticket, false)"
-    >
-      <ExtensionReviewDetails :review="inlineReview" />
-      <div class="extension-actions">
-        <button
-          ref="cancelReview"
-          class="setting-button"
-          :disabled="b.extensions.busy"
-          @click="review(inlineReview.ticket, false)"
-        >{{ b.t('取消') }}</button>
-        <button
-          class="primary-button"
-          :disabled="b.extensions.busy"
-          @click="review(inlineReview.ticket, true)"
-        >{{ b.t('安装扩展') }}</button>
-      </div>
-    </section>
+    <p v-else-if="!b.extensions.popup && b.extensions.busy" class="settings-feedback" role="status">{{ b.t('正在处理扩展…') }}</p>
 
     <div v-if="b.native && b.extensions.items" class="extension-list">
       <h3>{{ b.t('已安装') }}</h3>
@@ -154,18 +109,7 @@ onMounted(() => {
   overflow-wrap: anywhere;
 }
 .extension-identity { display: flex; align-items: center; min-width: 0; gap: 10px; }
-.extension-preview { justify-content: flex-start; gap: 12px; overflow-wrap: anywhere; }
 .extension-settings-progress { margin: 12px 16px 16px; }
-.extension-review {
-  display: grid;
-  gap: 12px;
-  margin: 8px 16px 16px;
-  padding: 14px;
-  border: 1px solid var(--panel-edge);
-  border-radius: 12px;
-  background: var(--panel);
-  overflow-wrap: anywhere;
-}
 .extension-store-form {
   display: flex;
   flex: 1 0 100%;
@@ -183,8 +127,5 @@ onMounted(() => {
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
-}
-.extension-actions .primary-button {
-  font-size: 12px;
 }
 </style>

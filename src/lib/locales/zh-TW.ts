@@ -393,6 +393,7 @@ export const traditionalChinese: Readonly<Record<string, string>> = {
   "进行中": "進行中",
   "{step} · 进行中": "{step} · 進行中",
   "正在读取扩展信息…": "正在讀取擴充功能資訊…",
+  "扩展已卸载": "已解除安裝擴充功能",
   "扩展已安装": "已安裝擴充功能",
   "确认安装扩展": "確認安裝擴充功能",
   "安装 {name}？": "安裝 {name}？",

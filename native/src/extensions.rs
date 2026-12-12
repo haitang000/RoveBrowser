@@ -77,6 +77,13 @@ pub fn store_preview(id: &str) -> Option<Preview> {
     Some(Preview { name, icon })
 }
 
+#[derive(Serialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+pub enum Completion {
+    Install { item: Preview },
+    Remove { item: Preview },
+}
+
 pub const LOCAL_PREPARATION: &[Step] = &[Step::CopyFiles, Step::ReadManifest];
 pub const STORE_PREPARATION: &[Step] = &[
     Step::Download,
@@ -176,6 +183,12 @@ pub struct Item {
     has_page: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     icon: Option<String>,
+}
+
+impl Item {
+    pub fn into_identity(self) -> Preview {
+        Preview { name: self.name, icon: self.icon }
+    }
 }
 
 pub fn choose_folder(owner: HWND, language: &str) -> Result<Option<PathBuf>> {

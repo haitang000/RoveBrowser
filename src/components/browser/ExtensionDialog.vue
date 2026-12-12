@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { Rect } from "../../lib/types";
 import { useBrowser } from "../../stores/browser";
 import ExtensionIcon from "./ExtensionIcon.vue";
@@ -12,6 +12,8 @@ const viewport = ref<HTMLElement>();
 const content = ref<HTMLElement>();
 const cancel = ref<HTMLButtonElement>();
 const submitting = ref(false);
+const completionLabel = computed(() => b.extensions.completion?.action === "remove"
+  ? '扩展已卸载' : '扩展已安装');
 let resize: ResizeObserver | undefined;
 
 function bounds(rect: Rect) {
@@ -19,7 +21,7 @@ function bounds(rect: Rect) {
 }
 
 function dismiss() {
-  if (!submitting.value || b.extensions.error || b.extensions.installed) b.send({ type: "extensionsDismissPopup" });
+  if (!submitting.value || b.extensions.error || b.extensions.completion) b.send({ type: "extensionsDismissPopup" });
 }
 function confirm() {
   const { removal, review } = b.extensions;
@@ -29,7 +31,7 @@ function confirm() {
   else if (review) b.send({ type: "extensionsReview", ticket: review.ticket, install: true });
 }
 
-watch(() => b.extensions.installed || b.extensions.error, result => {
+watch(() => b.extensions.completion || b.extensions.error, result => {
   if (result) cancel.value?.focus({ preventScroll: true });
 }, { flush: "post" });
 
@@ -56,16 +58,16 @@ onBeforeUnmount(() => {
       <img :src="image" alt="" draggable="false" />
     </div>
     <dialog ref="dialog" class="extension-dialog"
-      :aria-label="b.t(b.extensions.installed ? '扩展已安装' : b.extensions.removal ? '确认卸载扩展' : '确认安装扩展')"
+      :aria-label="b.t(b.extensions.completion ? completionLabel : b.extensions.removal ? '确认卸载扩展' : '确认安装扩展')"
       :aria-describedby="b.extensions.removal ? 'extension-removal-description' : undefined"
       @cancel.prevent="dismiss">
       <div ref="viewport" class="extension-dialog-viewport">
         <div ref="content" class="extension-dialog-content">
-          <div v-if="b.extensions.installed" class="extension-removal-details">
-            <ExtensionIcon :src="b.extensions.installed.icon" />
+          <div v-if="b.extensions.completion" class="extension-removal-details">
+            <ExtensionIcon :src="b.extensions.completion.item.icon" />
             <div>
-              <h2>{{ b.extensions.installed.name }}</h2>
-              <p role="status">{{ b.t('扩展已安装') }}</p>
+              <h2>{{ b.extensions.completion.item.name }}</h2>
+              <p role="status">{{ b.t(completionLabel) }}</p>
             </div>
           </div>
           <div v-else-if="b.extensions.removal" class="extension-removal-details">
@@ -86,11 +88,11 @@ onBeforeUnmount(() => {
           <h2 v-else>{{ b.t('确认安装扩展') }}</h2>
           <p v-if="b.extensions.error" class="extension-message" role="alert">{{ b.message(b.extensions.error) }}</p>
           <ExtensionProgress v-else-if="b.extensions.progress" :progress="b.extensions.progress" class="extension-dialog-progress" />
-          <p v-else-if="!b.extensions.installed && (b.extensions.busy || submitting)" class="extension-message" role="status">{{ b.t(b.extensions.previewPending ? '正在读取扩展信息…' : '正在处理扩展…') }}</p>
+          <p v-else-if="!b.extensions.completion && (b.extensions.busy || submitting)" class="extension-message" role="status">{{ b.t(b.extensions.previewPending ? '正在读取扩展信息…' : '正在处理扩展…') }}</p>
           <div class="extension-dialog-actions">
-            <button ref="cancel" type="button" autofocus :class="{ 'primary-button': b.extensions.installed }"
-              :disabled="submitting && !b.extensions.error && !b.extensions.installed" @click="dismiss">
-              {{ b.extensions.installed ? b.t('完成') : b.extensions.error ? b.t('关闭') : b.t('取消') }}
+            <button ref="cancel" type="button" autofocus :class="{ 'primary-button': !!b.extensions.completion }"
+              :disabled="submitting && !b.extensions.error && !b.extensions.completion" @click="dismiss">
+              {{ b.extensions.completion ? b.t('完成') : b.extensions.error ? b.t('关闭') : b.t('取消') }}
             </button>
             <button v-if="(b.extensions.removal || b.extensions.review) && !b.extensions.error" type="button" class="primary-button" :disabled="submitting || b.extensions.busy" @click="confirm">
               {{ b.t(b.extensions.removal ? '确认卸载' : '安装扩展') }}

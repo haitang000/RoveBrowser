@@ -7,7 +7,7 @@ async function showExtensionState(page: Page, state: Partial<ExtensionsState>) {
   await page.evaluate((extensions) => window.__ERA_RECEIVE__?.({
     type: "extensionsState",
     extensions: {
-      items: null, review: null, preview: null, previewPending: false, installed: null, removal: null, popup: true, busy: false, progress: null, error: null,
+      items: null, review: null, preview: null, previewPending: false, completion: null, removal: null, popup: true, busy: false, progress: null, error: null,
       ...extensions,
     },
   }), state);
@@ -96,7 +96,7 @@ test("a successful install keeps the dialog open with the installed extension an
   await confirm.getByRole("button", { name: "安装扩展" }).click();
   await expect(confirm.getByRole("button", { name: "取消" })).toBeDisabled();
 
-  await showExtensionState(page, { installed: { name } });
+  await showExtensionState(page, { completion: { action: "install", item: { name } } });
   const finished = page.getByRole("dialog", { name: "扩展已安装" });
   await expect(finished.getByRole("heading", { name })).toBeVisible();
   await expect(finished.getByRole("status")).toHaveText("扩展已安装");
@@ -105,6 +105,24 @@ test("a successful install keeps the dialog open with the installed extension an
   await expect(finished.getByRole("button")).toHaveCount(1);
   await showExtensionState(page, { popup: false });
   await expect(finished).toHaveCount(0);
+});
+
+test("successful removal keeps the dialog open without another uninstall button", async ({ page }) => {
+  await page.goto("/");
+  const name = "Example Extension";
+  await showExtensionState(page, {
+    removal: { ticket: "remove", item: { id: "fixture", name, version: "1.0", enabled: true, hasPage: false, source: "local" } },
+  });
+  const confirm = page.getByRole("dialog", { name: "确认卸载扩展" });
+  await confirm.getByRole("button", { name: "确认卸载" }).click();
+  await expect(confirm.getByRole("button", { name: "取消" })).toBeDisabled();
+
+  await showExtensionState(page, { completion: { action: "remove", item: { name } } });
+  const finished = page.getByRole("dialog", { name: "扩展已卸载" });
+  await expect(finished.getByRole("heading", { name })).toBeVisible();
+  await expect(finished.getByRole("status")).toHaveText("扩展已卸载");
+  await expect(finished.getByRole("button", { name: "完成" })).toBeFocused();
+  await expect(finished.getByRole("button")).toHaveCount(1);
 });
 
 test("reduced motion keeps a single indeterminate install bar visible without animation", async ({ page }) => {

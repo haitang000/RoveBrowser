@@ -69,7 +69,6 @@ async function stop() {
   await browser.close();
 }
 
-const review = () => ui.getByRole("region", { name: "确认安装扩展" });
 const storeInput = () => ui.getByRole("textbox", { name: "商店扩展链接或 ID" });
 const permissions = () => ui.getByRole("button", { name: "查看权限" });
 const toggle = () => ui.getByRole("switch", { name: /uBlock Origin Lite/i });
@@ -93,16 +92,17 @@ try {
   await permissions().click();
   await expect(ui.getByRole("alert")).toContainText("扩展详情链接或扩展 ID");
 
+  const popup = await waitFor(() => ui.context().pages().find(page => page.url().endsWith("?popup")), "menu renderer");
+  const dialog = popup.getByRole("dialog", { name: "确认安装扩展" });
   await storeInput().fill(detail);
   await permissions().click();
-  await expectVerifiedReview(review(), ui.getByRole("alert"));
-  await review().getByRole("button", { name: "取消" }).click();
-  await expect(review()).toHaveCount(0);
+  await expectVerifiedReview(dialog, dialog.getByRole("alert"));
+  await dialog.getByRole("button", { name: "取消" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(storeInput()).toHaveValue(detail);
   assert.deepEqual(await readdir(packages), []);
 
   await send({ type: "new", url: detail });
-  const popup = await waitFor(() => ui.context().pages().find(page => page.url().endsWith("?popup")), "menu renderer");
-  const dialog = popup.getByRole("dialog", { name: "确认安装扩展" });
   const confirm = dialog.getByRole("button", { name: "安装扩展" });
   const settings = ui.locator(".settings-page");
   await send({ type: "theme" });
@@ -164,7 +164,11 @@ try {
   await ui.getByRole("button", { name: /卸载 uBlock Origin Lite/i }).click();
   await expectLoadedImage(removalDialog.locator(".extension-icon img"));
   await removalDialog.getByRole("button", { name: "确认卸载" }).click();
-  await expect(removalDialog).toHaveCount(0);
+  const removed = removalPopup.getByRole("dialog", { name: "扩展已卸载" });
+  await expect(removed.getByRole("heading", { name: /uBlock Origin Lite/i })).toBeVisible();
+  await expectLoadedImage(removed.locator(".extension-icon img"));
+  await removed.getByRole("button", { name: "完成" }).click();
+  await expect(removed).toHaveCount(0);
   await expect(ui.getByText("还没有安装扩展。")).toBeVisible();
   assert.deepEqual(await readdir(packages), []);
   await stop();
