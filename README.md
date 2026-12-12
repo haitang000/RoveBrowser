@@ -99,7 +99,7 @@ npm run native:build
 
 Linux 支持 HTTP/HTTPS 浏览、标签和工作区、分屏、网页查找、缩放、下载、历史和会话恢复。默认资料位于 `${XDG_DATA_HOME:-$HOME/.local/share}/erabrowser`，可通过 `ERA_DATA_DIR` 指定独立目录。网站登录状态由同一资料目录下的 WebKitGTK 管理。
 
-官方 GitHub Linux x64 Canary 便携包支持在 **设置 → 关于 Rove** 检查更新、自动下载并校验；确认后才保存会话、替换程序并重启。保留解压目录中的隐藏安装标记，并确保当前用户能写入该目录。Linux 仅接入 GitHub Canary；旧版本需先手动升级一次。更新需要系统提供 `curl` 和 `tar`，不运行提权命令。
+官方 GitHub Linux x64 Canary 便携包支持在 **设置 → 关于 Rove** 检查更新、自动下载并校验；确认后才保存会话、替换程序并重启。保留解压目录中的隐藏安装标记，并确保当前用户能写入该目录。Linux 仅接入 GitHub Canary；旧版本需先手动升级一次。设置内更新不需要安装 `curl` 或 `tar`，也不运行提权命令。
 
 扩展、阅读模式与朗读、浏览器数据导入、系统默认浏览器注册和 Agent/Codex 集成暂限 Windows。Linux 上网站的摄像头、麦克风、定位和通知请求会被拒绝。
 

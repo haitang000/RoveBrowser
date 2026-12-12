@@ -1,12 +1,16 @@
 //! Updates for the official, user-owned Linux x64 Canary tarball.
+use flate2::read::GzDecoder;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use soup::{gio::{self, prelude::*}, prelude::SessionExt, Message, MessageFlags, Session, Status};
+use url::Url;
 use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     os::unix::{fs::{MetadataExt, OpenOptionsExt, PermissionsExt}, process::CommandExt},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
+    time::{Duration, Instant},
 };
 
 const FEED: &str = "https://raw.githubusercontent.com/haitang000/RoveBrowser/refs/heads/update-feed/updates.json";
@@ -120,34 +124,68 @@ fn lookup(body: &[u8], installed: Build) -> Result<Option<Release>, String> {
     }))
 }
 
-fn bounded_output(command: &mut Command, max: usize) -> Result<Vec<u8>, String> {
-    let mut child = command.stdin(Stdio::null()).stderr(Stdio::null()).stdout(Stdio::piped())
-        .spawn().map_err(|e| format!("无法启动更新工具：{e}"))?;
-    let mut output = Vec::new();
-    let read = child.stdout.take().ok_or("无法读取更新数据。")?
-        .take(max as u64 + 1).read_to_end(&mut output);
-    if read.is_err() || output.len() > max {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err("更新数据超过大小上限或读取失败。".into());
-    }
-    let status = child.wait().map_err(|e| e.to_string())?;
-    if !status.success() {
-        return Err(format!("无法读取更新数据（{status}）。"));
-    }
-    Ok(output)
+fn asset_redirect(from: &Url, location: &str) -> Option<Url> {
+    let url = from.join(location).ok()?;
+    (url.scheme() == "https"
+        && url.username().is_empty() && url.password().is_none() && url.port().is_none()
+        && url.fragment().is_none()
+        && matches!(url.host_str(), Some("release-assets.githubusercontent.com" | "objects.githubusercontent.com")))
+        .then_some(url)
 }
 
-fn fetch(url: &str, redirects: bool, seconds: &str, max: usize) -> Result<Vec<u8>, String> {
-    // The feed URL and initial package URL are fixed/validated. Redirects
-    // are only needed for GitHub's asset CDN, and cannot leave HTTPS.
-    let mut command = Command::new("/usr/bin/curl");
-    command.args(["-q", "--fail", "--silent", "--proto", "=https", "--proto-redir", "=https",
-        "--connect-timeout", "8", "--max-time", seconds]);
-    if redirects {
-        command.args(["--location", "--max-redirs", "4"]);
+fn read_update(mut input: impl Read, max: usize, deadline: Instant) -> Result<Vec<u8>, String> {
+    let mut output = Vec::new();
+    let mut buffer = [0u8; 32 * 1024];
+    loop {
+        if Instant::now() >= deadline {
+            return Err("读取 GitHub 更新数据超时。".into());
+        }
+        let len = input.read(&mut buffer).map_err(|error| format!("无法读取 GitHub 更新数据：{error}"))?;
+        if len == 0 {
+            return Ok(output);
+        }
+        if output.len() + len > max {
+            return Err("更新数据超过大小上限。".into());
+        }
+        output.extend_from_slice(&buffer[..len]);
     }
-    bounded_output(command.args(["--", url]), max)
+}
+
+fn fetch(url: &str, redirects: bool, seconds: u64, max: usize) -> Result<Vec<u8>, String> {
+    // Use the same system HTTP/TLS stack as WebKitGTK. Never invoke an
+    // external executable; validate every GitHub CDN redirect before opening it.
+    let session = Session::new();
+    session.set_timeout(seconds.min(20) as u32);
+    session.set_user_agent("Rove Linux Updater");
+    let mut url = Url::parse(url).map_err(|_| "Linux 更新地址无效。")?;
+    let deadline = Instant::now() + Duration::from_secs(seconds);
+    for _ in 0..=4 {
+        if Instant::now() >= deadline {
+            return Err("读取 GitHub 更新数据超时。".into());
+        }
+        let msg = Message::new("GET", url.as_str()).map_err(|_| "Linux 更新地址无效。")?;
+        msg.set_flags(MessageFlags::NO_REDIRECT);
+        // The release digest describes the raw uploaded archive.
+        if let Some(headers) = msg.request_headers() {
+            headers.replace("Accept-Encoding", "identity");
+        }
+        let body = session.send(&msg, None::<&gio::Cancellable>)
+            .map_err(|error| format!("无法连接 GitHub 更新服务：{error}"))?;
+        let status = msg.status();
+        let headers = msg.response_headers().ok_or("GitHub 更新响应没有标头。")?;
+        if status == Status::Ok {
+            if headers.content_length() > max as i64 {
+                return Err("更新数据超过大小上限。".into());
+            }
+            return read_update(body.into_read(), max, deadline);
+        }
+        if !redirects || !matches!(status, Status::MovedPermanently | Status::Found | Status::SeeOther | Status::TemporaryRedirect | Status::PermanentRedirect) {
+            return Err(format!("GitHub 更新请求失败（{status:?}）。"));
+        }
+        url = headers.one("Location").and_then(|location| asset_redirect(&url, &location))
+            .ok_or("拒绝未经验证的 Linux 更新下载地址。")?;
+    }
+    Err("GitHub 更新下载重定向次数过多。".into())
 }
 
 struct TempFile(PathBuf);
@@ -171,15 +209,29 @@ fn unpack(archive: &[u8], release: &Release) -> Result<Vec<u8>, String> {
     if format!("{:x}", Sha256::digest(archive)) != release.checksum {
         return Err("Linux 更新包校验失败，未安装。".into());
     }
-    let (tmp, mut file) = TempFile::create(&std::env::temp_dir(), ".rove-linux-archive-")?;
-    file.write_all(archive).map_err(|e| format!("无法缓存更新包：{e}"))?;
-    drop(file);
-    // Extract to stdout only. Symlinks, hard links and other archive paths
-    // never modify the filesystem; the only install target is our own rove.
-    let binary = bounded_output(Command::new("/usr/bin/tar")
-        .env_remove("TAR_OPTIONS").env_remove("GZIP")
-        .args(["--extract", "--gzip", "--to-stdout", "--occurrence=1", "--file"])
-        .arg(&tmp.0).arg("--").arg(&release.entry), BINARY_LIMIT)?;
+    // Never extract onto disk. Only read the expected regular-file member
+    // from the compressed stream, with limits on both member and total data.
+    let decoder = GzDecoder::new(archive);
+    let mut tar = tar::Archive::new(decoder.take(PACKAGE_LIMIT as u64));
+    let error = |e| format!("无法读取 Linux 更新压缩包：{e}");
+    let mut binary = None;
+    for item in tar.entries().map_err(error)? {
+        let entry = item.map_err(error)?;
+        if entry.path_bytes().as_ref() != release.entry.as_bytes() {
+            continue;
+        }
+        if !entry.header().entry_type().is_file() || entry.size() > BINARY_LIMIT as u64 || binary.is_some() {
+            return Err("Linux 更新包的程序文件无效。".into());
+        }
+        let size = entry.size() as usize;
+        let mut bytes = Vec::new();
+        entry.take(BINARY_LIMIT as u64 + 1).read_to_end(&mut bytes).map_err(error)?;
+        if bytes.len() != size {
+            return Err("Linux 更新包的程序文件不完整。".into());
+        }
+        binary = Some(bytes);
+    }
+    let binary = binary.ok_or("Linux 更新包没有程序文件。")?;
     if !binary.starts_with(b"\x7fELF\x02\x01") || binary.get(18..20) != Some(&[62, 0]) {
         return Err("Linux 更新包没有有效的 x64 程序。".into());
     }
@@ -189,12 +241,12 @@ fn unpack(archive: &[u8], release: &Release) -> Result<Vec<u8>, String> {
 pub fn check(progress: impl FnOnce(&str)) -> Result<Check, String> {
     portable_target()?;
     let installed = running_build().ok_or("无法识别当前 Canary 构建。")?;
-    let metadata = fetch(FEED, false, "20", 1024 * 1024)?;
+    let metadata = fetch(FEED, false, 20, 1024 * 1024)?;
     let Some(release) = lookup(&metadata, installed)? else {
         return Ok(Check::Current);
     };
     progress(&release.version);
-    let archive = fetch(&release.asset, true, "180", PACKAGE_LIMIT)?;
+    let archive = fetch(&release.asset, true, 180, PACKAGE_LIMIT)?;
     let binary = unpack(&archive, &release)?;
     Ok(Check::Ready(Download {
         id: uuid::Uuid::new_v4().simple().to_string(),
@@ -286,26 +338,73 @@ mod tests {
     }
 
     #[test]
+    fn restricts_cdn_redirects_and_caps_response_bytes() {
+        let initial = Url::parse(ASSETS).unwrap();
+        assert!(asset_redirect(&initial, "https://release-assets.githubusercontent.com/asset?signed=1").is_some());
+        for bad in ["http://release-assets.githubusercontent.com/asset", "https://release-assets.githubusercontent.com.evil.test/asset", "https://name@release-assets.githubusercontent.com/asset", "https://release-assets.githubusercontent.com:444/asset", "/unexpected"] {
+            assert!(asset_redirect(&initial, bad).is_none());
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        assert_eq!(read_update(b"test".as_slice(), 4, deadline).unwrap(), b"test");
+        assert!(read_update(b"test!".as_slice(), 4, deadline).is_err());
+    }
+
+    #[test]
+    #[ignore = "downloads the public Canary asset from GitHub"]
+    fn live_feed_and_archive_without_external_tools() {
+        let metadata = fetch(FEED, false, 20, 1024 * 1024).unwrap();
+        let release = lookup(&metadata, (0, 0)).unwrap().unwrap();
+        let archive = fetch(&release.asset, true, 90, PACKAGE_LIMIT).unwrap();
+        assert!(unpack(&archive, &release).is_ok());
+    }
+
+    #[test]
+    fn rejects_non_regular_archive_member_even_with_matching_digest() {
+        let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        let mut builder = tar::Builder::new(encoder);
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(tar::EntryType::Symlink);
+        header.set_size(0);
+        header.set_mode(0o755);
+        let entry = "Rove-0.1.5-linux-x64/rove";
+        builder.append_link(&mut header, entry, "another-file").unwrap();
+        let archive = builder.into_inner().unwrap().finish().unwrap();
+        let release = Release {
+            version: String::new(),
+            asset: String::new(),
+            entry: entry.into(),
+            checksum: format!("{:x}", Sha256::digest(&archive)),
+        };
+        assert!(unpack(&archive, &release).is_err());
+    }
+
+    #[test]
     fn verified_tarball_stages_only_the_executable_and_failed_restart_rolls_back() {
         let dir = std::env::temp_dir().join(format!("rove-linux-update-test-{}", uuid::Uuid::new_v4().simple()));
         fs::create_dir(&dir).unwrap();
-        let bundle = dir.join("Rove-0.1.5-linux-x64");
-        fs::create_dir(&bundle).unwrap();
         let template = fs::read("/usr/bin/true").unwrap();
-        fs::write(bundle.join("rove"), &template).unwrap();
-        fs::write(bundle.join("unrelated"), "not extracted").unwrap();
-        let archive = Command::new("/usr/bin/tar")
-            .current_dir(&dir).args(["-czf", "-", "--", "Rove-0.1.5-linux-x64"]).output().unwrap();
-        assert!(archive.status.success());
+        let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        let mut builder = tar::Builder::new(encoder);
+        for (name, bytes) in [
+            ("Rove-0.1.5-linux-x64/rove", template.as_slice()),
+            ("Rove-0.1.5-linux-x64/unrelated", b"not extracted".as_slice()),
+        ] {
+            let mut header = tar::Header::new_gnu();
+            header.set_mode(0o755);
+            header.set_size(bytes.len() as u64);
+            header.set_cksum();
+            builder.append_data(&mut header, name, bytes).unwrap();
+        }
+        let archive = builder.into_inner().unwrap().finish().unwrap();
         let mut release = Release {
             version: "0.1.5-canary.50.2".into(),
             asset: String::new(),
             entry: "Rove-0.1.5-linux-x64/rove".into(),
             checksum: "00".repeat(32),
         };
-        assert!(unpack(&archive.stdout, &release).is_err());
-        release.checksum = format!("{:x}", Sha256::digest(&archive.stdout));
-        assert_eq!(unpack(&archive.stdout, &release).unwrap(), template);
+        assert!(unpack(&archive, &release).is_err());
+        release.checksum = format!("{:x}", Sha256::digest(&archive));
+        assert_eq!(unpack(&archive, &release).unwrap(), template);
         assert!(!dir.join("unrelated").exists());
         let installed = dir.join("rove");
         fs::write(&installed, b"old").unwrap();
