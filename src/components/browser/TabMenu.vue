@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, ref, shallowRef, watch } from "vue";
 import { useBrowser } from "../../stores/browser";
 import type { Tab } from "../../lib/types";
 import { MAX_FAVORITES } from "../../lib/favorites";
@@ -10,19 +10,23 @@ import { awakeSiteKey } from "../../lib/tab-sleep";
 import Icon from "../common/Icon.vue";
 import SpaceGlyph from "../common/SpaceGlyph.vue";
 import ContextMenuSurface from "./ContextMenuSurface.vue";
-import TabQrDialog from "./TabQrDialog.vue";
 const b = useBrowser();
 const menu = computed(() => b.contextMenu?.tab ? { ...b.contextMenu, tab: b.contextMenu.tab } : undefined);
 const edit = ref(false), editTitle = ref(""), editUrl = ref("");
 const rename = ref(false), renameTitle = ref("");
 const movingToFolder = ref(false);
 const qrUrl = ref<string>();
+const qrDialog = shallowRef<typeof import("./TabQrDialog.vue").default>();
+const qrPending = ref(false);
+const qrFailed = ref(false);
 const panel = ref<InstanceType<typeof ContextMenuSurface>>();
 watch(menu, async (value) => {
   edit.value = false;
   rename.value = false;
   movingToFolder.value = false;
   qrUrl.value = undefined;
+  qrPending.value = false;
+  qrFailed.value = false;
   if (value) { await nextTick(); panel.value?.panel?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true }); }
 });
 function bookmark() { return menu.value?.tab.bookmarkId ? savedPage(b.state, menu.value.tab.bookmarkId) : undefined; }
@@ -104,8 +108,27 @@ function copyLink() {
   }
   closeMenu();
 }
-function showQr() {
-  if (canShowQr.value) qrUrl.value = currentUrl.value;
+async function showQr() {
+  const currentMenu = menu.value;
+  if (!currentMenu || !canShowQr.value || qrPending.value) return;
+  const url = currentUrl.value;
+  if (qrDialog.value) {
+    qrUrl.value = url;
+    return;
+  }
+
+  // Keep the native popup menu visible and dismissible while its QR chunk loads.
+  qrPending.value = true;
+  qrFailed.value = false;
+  try {
+    const { default: dialog } = await import("./TabQrDialog.vue");
+    qrDialog.value = dialog;
+    if (menu.value === currentMenu) qrUrl.value = url;
+  } catch {
+    if (menu.value === currentMenu) qrFailed.value = true;
+  } finally {
+    if (menu.value === currentMenu) qrPending.value = false;
+  }
 }
 function duplicate() {
   if (liveTab.value) b.send({ type: "duplicate", id: liveTab.value.id });
@@ -129,7 +152,7 @@ function act(type: string, extra = {}) {
         @pointerdown.self="closeMenu"
         @keydown.esc="closeMenu"
       >
-        <TabQrDialog v-if="qrUrl" :url="qrUrl" @close="closeMenu" />
+        <component :is="qrDialog" v-if="qrDialog && qrUrl" :url="qrUrl" @close="closeMenu" />
         <ContextMenuSurface
           v-else
           ref="panel"
@@ -202,7 +225,8 @@ function act(type: string, extra = {}) {
           <button role="menuitem" :disabled="!isWeb" @click="copyLink">
             <Icon name="copy" />{{ b.t('复制链接') }}
           </button>
-          <button v-if="canShowQr" role="menuitem" @click="showQr">
+          <p v-if="qrFailed" class="menu-label" role="alert">{{ b.t("无法加载网页二维码功能。") }}</p>
+          <button v-if="canShowQr" role="menuitem" :aria-disabled="qrPending || undefined" @click="showQr">
             <Icon name="qrCode" />{{ b.t('生成网页二维码') }}
           </button>
           <template v-if="isWeb && !menu.tab.unloaded">

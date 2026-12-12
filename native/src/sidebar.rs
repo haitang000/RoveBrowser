@@ -144,6 +144,9 @@ impl SidebarHandle {
     pub fn dragging(&self) -> bool {
         self.state.dragging.get()
     }
+    pub fn busy(&self) -> bool {
+        self.dragging() || self.state.pending.borrow().is_some()
+    }
     pub fn take_update(&self) -> Option<Update> {
         self.state.pending.borrow_mut().take()
     }

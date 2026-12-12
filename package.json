@@ -19,6 +19,7 @@
     "test:native:browsing": "node scripts/native-browsing-smoke.mjs",
     "test:native:reload": "node scripts/native-reload-smoke.mjs",
     "test:native:performance": "node scripts/native-performance-smoke.mjs",
+    "test:native:tab-switch": "node scripts/native-tab-switch-performance.mjs",
     "test:native:errors": "node scripts/native-error-page-smoke.mjs",
     "test:native:onboarding": "npm run build && cargo build --manifest-path native/Cargo.toml && node scripts/native-onboarding-smoke.mjs",
     "test:native:import": "npm run build && cargo build --manifest-path native/Cargo.toml && node scripts/native-import-smoke.mjs",
