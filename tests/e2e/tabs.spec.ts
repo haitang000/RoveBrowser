@@ -33,6 +33,36 @@ async function finishMotion(page: Page) {
   await expect(page.locator(".tab-enter-active, .tab-leave-active, .tab-move")).toHaveCount(0);
 }
 
+test("standard switches both panes immediately while full keeps page transitions", async ({ page }) => {
+  await setup(page);
+  const frames = await page.evaluate(async () => {
+    const { useBrowser } = await import("/src/stores/browser.ts");
+    const b = useBrowser();
+    const state = JSON.parse(JSON.stringify(b.state));
+    const show = async (id: string, mode: "standard" | "full") => {
+      state.settings.sidebarResizeAnimation = mode;
+      state.activeTab = id;
+      window.__ERA_RECEIVE__!({ type: "state", state: structuredClone(state) });
+      await new Promise(requestAnimationFrame);
+      return {
+        titles: Array.from(document.querySelectorAll(".preview-page h2"), el => el.textContent),
+        entering: document.querySelectorAll(".webview-slot > .page-enter-active").length,
+        leaving: document.querySelectorAll(".webview-slot > .page-leave-active").length,
+      };
+    };
+    const single = await show("alpha", "standard");
+    state.tabs.find((tab: { id: string }) => tab.id === "beta").splitWith = "gamma";
+    state.tabs.find((tab: { id: string }) => tab.id === "alpha").splitWith = "wiki";
+    await show("beta", "standard");
+    const split = await show("alpha", "standard");
+    const full = await show("beta", "full");
+    return { single, split, full };
+  });
+  expect(frames.single).toEqual({ titles: ["alpha"], entering: 0, leaving: 0 });
+  expect(frames.split).toEqual({ titles: ["alpha", "Wikipedia"], entering: 0, leaving: 0 });
+  expect(frames.full).toMatchObject({ entering: 2, leaving: 2 });
+});
+
 test("Ctrl+Tab previews recent tabs and commits the highlighted tab on release", async ({ page }) => {
   const picture = "data:image/svg+xml," + encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="8"><rect width="12" height="8" fill="teal"/></svg>',

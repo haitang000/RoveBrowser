@@ -10,7 +10,7 @@ import {
 } from "vue";
 import { useBrowser } from "../../stores/browser";
 import { pageClip } from "../../lib/page-clip";
-import type { Rect } from "../../lib/types";
+import type { Rect, Tab } from "../../lib/types";
 import Icon from "../common/Icon.vue";
 import Peek from "./Peek.vue";
 import NewTabPage from "./NewTabPage.vue";
@@ -118,34 +118,22 @@ function toggleSplitControls() {
   if (b.splitControls) b.splitControls = undefined;
   else if (!resizing.value && !b.overlay && !b.peek) positionSplitControls();
 }
-const primaryDir = ref<PageDirection>(0);
-const secondaryDir = ref<PageDirection>(0);
-const spaceTabs = () => b.state.tabs.filter((tab) => tab.spaceId === b.space.id);
-function moveDirection(
-  next: string,
-  prev: string | undefined,
-  tabs: { id: string }[],
-) {
-  const [space, id, url] = next.split("\u0000");
-  const [prevSpace, prevId, prevUrl] = (prev ?? next).split("\u0000");
-  if (id !== prevId || space !== prevSpace)
-    return pageDirection(tabs, prevId, id, space !== prevSpace);
-  return url === prevUrl ? undefined : 0;
+function paneMotion(tab: () => Tab | undefined) {
+  // Zero still fades. An absent direction skips Vue's enter and leave hooks.
+  const direction = ref<PageDirection | undefined>(0);
+  watch([() => b.space.id, () => tab()?.id, () => tab()?.url], ([space, id], [oldSpace, oldId]) => {
+    if (id === oldId) {
+      direction.value = 0;
+    } else if (b.settings.sidebarResizeAnimation === "standard") {
+      direction.value = undefined;
+    } else {
+      direction.value = pageDirection(b.state.tabs.filter(item => item.spaceId === space), oldId, id, space !== oldSpace);
+    }
+  });
+  return direction;
 }
-watch(
-  () => [b.space.id, b.active?.id ?? "", b.active?.url ?? ""].join("\u0000"),
-  (next, prev) => {
-    const dir = moveDirection(next, prev, spaceTabs());
-    if (dir !== undefined) primaryDir.value = dir;
-  },
-);
-watch(
-  () => [b.space.id, other.value?.id ?? "", other.value?.url ?? ""].join("\u0000"),
-  (next, prev) => {
-    const dir = moveDirection(next, prev, spaceTabs());
-    if (dir !== undefined) secondaryDir.value = dir;
-  },
-);
+const primaryDir = paneMotion(() => b.active);
+const secondaryDir = paneMotion(() => other.value);
 function availableSplitWidth() {
   return (container.value?.clientWidth ?? 0) - (divider.value?.offsetWidth ?? 0);
 }
@@ -340,7 +328,7 @@ function resize(e: PointerEvent) {
         </button>
       </PageToolbar>
       <div ref="primary" class="webview-slot" :data-page-dir="primaryDir">
-        <Transition name="page" :css="!swapping">
+        <Transition name="page" :css="!swapping && primaryDir !== undefined">
         <SettingsPage v-if="b.active && isSettingsUrl(b.active.url)" :key="`settings:${b.active.id}`" :tab-id="b.active.id" :url="b.active.url" />
         <HistoryPage v-else-if="b.active && isHistoryUrl(b.active.url)" :key="`history:${b.active.id}`" :tab-id="b.active.id" />
         <NewTabPage
@@ -379,7 +367,7 @@ function resize(e: PointerEvent) {
       <div ref="rightPane" class="page-pane" role="region" :aria-label="b.t('右侧窗格')">
         <PageToolbar :pane="other" data-chrome-motion="right-pane" />
         <div ref="secondary" class="webview-slot" :data-page-dir="secondaryDir">
-          <Transition name="page" :css="!swapping">
+          <Transition name="page" :css="!swapping && secondaryDir !== undefined">
           <SettingsPage v-if="isSettingsUrl(other.url)" :key="`settings:${other.id}`" :tab-id="other.id" :url="other.url" />
           <HistoryPage v-else-if="isHistoryUrl(other.url)" :key="`history:${other.id}`" :tab-id="other.id" />
           <NewTabPage v-else-if="other.url === 'era://newtab'" :key="`newtab:${other.id}`" :tab-id="other.id" />

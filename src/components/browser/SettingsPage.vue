@@ -383,7 +383,7 @@ const groups = computed<Group[]>(() => [
       {
         id: "sidebar-resize-animation",
         title: b.t("动画"),
-        detail: b.t("标准模式下，拖动侧栏会实时调整网页宽度。完整模式下，网页预览会缩放、倾斜并回弹，拖动标签页时标签也会随鼠标动作倾斜。"),
+        detail: b.t("标准模式下，切换标签页时没有过渡动画，拖动侧栏会实时调整网页宽度。完整模式下，网页预览会缩放、倾斜并回弹，拖动标签页时标签也会随鼠标动作倾斜。"),
         kind: "select",
         setting: "sidebarResizeAnimation",
         options: [["standard", b.t("标准")], ["full", b.t("完整")]],
