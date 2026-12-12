@@ -47,7 +47,10 @@ function report() {
     palette = { background: color(frame), hover: color(hover), foreground: color(foreground) };
     paletteKey = nextPalette;
   }
-  const caption = maximize.value.closest(".titlebar-actions")!.getBoundingClientRect();
+  const actions = maximize.value.closest(".titlebar-actions")!;
+  const caption = props.split
+    ? [...actions.children].map(element => element.getBoundingClientRect())
+    : [actions.getBoundingClientRect()];
   const dragRegions = dragSurfaces().flatMap(surface => {
     const bounds = surface.getBoundingClientRect();
     if (surface.matches(".split-sidebar-top")) {
@@ -56,7 +59,7 @@ function report() {
     }
     if (!bounds.width || !bounds.height) return [];
     return titlebarDragRegions(bounds, [
-      caption,
+      ...caption,
       ...[...surface.querySelectorAll(controls)].map(element => element.getBoundingClientRect()),
     ]);
   });
@@ -74,6 +77,7 @@ function observeChrome() {
   observer.disconnect();
   observer.observe(maximize.value);
   observer.observe(maximize.value.closest(".titlebar-actions")!);
+  if (props.split) header.value?.querySelectorAll(".pinned-extensions").forEach(element => observer.observe(element));
   for (const surface of dragSurfaces()) {
     observer.observe(surface);
     surface.querySelectorAll(`.titlebar-identity, ${controls}`).forEach(element => observer.observe(element));

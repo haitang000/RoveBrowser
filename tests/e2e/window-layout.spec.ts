@@ -470,7 +470,8 @@ test("split chrome aligns the panes and relocates native window buttons when the
   await expect(page.locator(".titlebar")).toHaveCount(0);
   expect((await left.boundingBox())!.y).toBe((await right.boundingBox())!.y);
   expect((await caption.boundingBox())!.y).toBe((await left.boundingBox())!.y);
-  expect((await caption.boundingBox())!.x).toBeLessThan((await left.boundingBox())!.x);
+  const expanded = (await caption.boundingBox())!;
+  expect(expanded.x + expanded.width).toBe((await page.locator(".sidebar-track").boundingBox())!.width - 8);
   await expect.poll(() => page.evaluate(() => window.__windowTest.chrome?.anchorLeft)).toBe(true);
 
   await page.evaluate((state) => window.__ERA_RECEIVE__!({ type: "state", state }), { ...state, sidebarCollapsed: true, sidebarHidden: true });
@@ -529,6 +530,15 @@ test("pinned extensions share the split sidebar row without reducing pane height
     const actions = document.querySelector(".titlebar-actions")!.getBoundingClientRect();
     return window.__windowTest.chrome?.dragRegions.every(r => r.x >= actions.right || r.x + r.width <= actions.left
       || r.y >= actions.bottom || r.y + r.height <= actions.top);
+  })).toBe(true);
+  await page.evaluate(state => window.__ERA_RECEIVE__!({ type: "state", state }), { ...state, sidebarWidth: 300 });
+  await expect.poll(() => page.evaluate(() => {
+    const pins = document.querySelector(".titlebar-actions .pinned-extensions")!.getBoundingClientRect();
+    const buttons = document.querySelector(".window-controls")!.getBoundingClientRect();
+    const x = (pins.right + buttons.left) / 2;
+    return buttons.right === 292 && pins.right < buttons.left &&
+      window.__windowTest.chrome?.dragRegions.some(r => r.x <= x && r.x + r.width >= x &&
+        r.y <= buttons.top + 10 && r.y + r.height >= buttons.top + 10);
   })).toBe(true);
   await page.evaluate(state => window.__ERA_RECEIVE__!({ type: "state", state }), { ...state, sidebarCollapsed: true });
   await expect(panes.first().locator(".pinned-extensions")).toBeVisible();

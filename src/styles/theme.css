@@ -326,14 +326,22 @@ kbd {
   position: absolute;
   z-index: 2;
   top: calc(var(--split-top) + 1px);
-  left: var(--card-inset);
+  left: calc(var(--sidebar-edge) + 30px);
+  width: calc(var(--sidebar-width) - var(--sidebar-edge) - 38px);
+  pointer-events: none;
   user-select: none;
 }
 .collapsed .split-window-chrome {
   left: auto;
+  width: auto;
   right: calc(var(--card-inset) + 5px);
 }
+.split-window-chrome .pinned-extensions,
 .split-window-chrome .window-controls {
+  pointer-events: auto;
+}
+.split-window-chrome .window-controls {
+  margin-left: auto;
   flex-shrink: 0;
   height: var(--titlebar-height);
 }
@@ -343,8 +351,6 @@ kbd {
 }
 .split-with-pinned-extensions:not(.collapsed) .split-window-chrome {
   --split-caption-button: clamp(22px, calc((var(--sidebar-width) - 120px) / 3), 28px);
-  left: calc(var(--sidebar-edge) + 30px);
-  max-width: calc(var(--sidebar-width) - var(--sidebar-edge) - 38px);
 }
 .split-shell .pinned-extensions {
   margin-top: 0;
@@ -354,9 +360,6 @@ kbd {
 .split-window-chrome .pinned-extension {
   flex-shrink: 1;
   min-width: 0;
-}
-.split-with-pinned-extensions .split-sidebar-top {
-  padding-left: 0;
 }
 /* Leave room for navigation and the address when the sidebar is closed. */
 .split-with-pinned-extensions.collapsed .page-pane:first-child {
@@ -468,7 +471,6 @@ kbd {
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  padding-left: calc(var(--split-caption-width) + 8px);
   margin-top: 1px;
 }
 .address-field {
