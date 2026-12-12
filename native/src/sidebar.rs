@@ -1,4 +1,4 @@
-//! Native sidebar input. Resize the live page controllers on pointer movement.
+//! Native sidebar input. Standard resizes live pages, Full animates previews.
 //! Only model notifications are batched. Preferences are saved on release.
 use crate::{layout::Viewport, model::Rect, split::Pane};
 use std::{
@@ -30,12 +30,17 @@ pub struct Config {
     pub handle: Rect,
     pub preferred: Option<f64>,
     pub split_ratio: f64,
+    pub full_animation: bool,
     pub viewport: Viewport,
     pub scale: f64,
     pub left: Option<Pane>,
     pub right: Option<Pane>,
 }
 impl Config {
+    fn panes(&self) -> impl Iterator<Item = (&Pane, Rect)> {
+        self.left.iter().map(|pane| (pane, self.primary))
+            .chain(self.right.as_ref().zip(self.secondary))
+    }
     pub fn width(&self) -> f64 {
         self.handle.x + self.handle.width
     }
@@ -239,7 +244,7 @@ fn flush(s: &State) {
         report(s, c, true, false, None);
     }
 }
-fn cursor_x(s: &State, lparam: LPARAM, scale: f64) -> f64 {
+fn cursor(s: &State, lparam: LPARAM) -> POINT {
     let mut point = [POINT {
         x: lparam.0 as u16 as i16 as i32,
         y: (lparam.0 >> 16) as u16 as i16 as i32,
@@ -247,7 +252,7 @@ fn cursor_x(s: &State, lparam: LPARAM, scale: f64) -> f64 {
     unsafe {
         MapWindowPoints(Some(s.hwnd.get()), Some(s.root), &mut point);
     }
-    point[0].x as f64 / scale
+    point[0]
 }
 fn move_to(s: &State, x: f64) {
     if s.busy.replace(true) {
@@ -294,7 +299,17 @@ fn finish(s: &State, cancelled: bool) {
     }
     let config = s.config.borrow().clone();
     if let Some(c) = config {
-        let error = move_windows(s, &c).err().map(|e| e.to_string());
+        let mut error = move_windows(s, &c).err();
+        // Always release both panes, even if one controller failed to resize.
+        for (pane, rect) in c.panes() {
+            if pane.surface.dragging() {
+                if let Err(e) = pane.end_preview(!cancelled)
+                    .and_then(|_| pane.clip.apply(pane.hwnd, rect.corners, c.scale)) {
+                    error.get_or_insert(e);
+                }
+            }
+        }
+        let error = error.map(|e| e.to_string());
         report(s, c, false, true, error);
     }
 }
@@ -325,7 +340,8 @@ unsafe extern "system" fn procedure(
             let config = s.config.borrow().clone();
             if let Some(c) = config {
                 *s.original.borrow_mut() = Some(c.clone());
-                s.grab_offset.set(cursor_x(s, lparam, c.scale) - c.width());
+                let point = cursor(s, lparam);
+                s.grab_offset.set(point.x as f64 / c.scale - c.width());
                 s.dragging.set(true);
                 s.previous_focus.set(GetFocus());
                 let _ = SetFocus(Some(hwnd));
@@ -334,11 +350,15 @@ unsafe extern "system" fn procedure(
                 // bounds so the preview cannot suppress live WebView2 reflow.
                 present(s, &c, true);
                 let mut error = None;
-                for pane in [&c.left, &c.right].into_iter().flatten() {
+                for (pane, rect) in c.panes() {
                     if pane.surface.active() {
                         if let Err(e) = pane.end_preview(false) {
                             error = Some(e.to_string());
                         }
+                    }
+                    if c.full_animation && !pane.surface.reduced_motion() {
+                        pane.begin_preview(rect, c.scale);
+                        pane.surface.pointer(point.x as f32, point.y as f32);
                     }
                 }
                 s.timer
@@ -353,9 +373,17 @@ unsafe extern "system" fn procedure(
             if wparam.0 & MK_LBUTTON == 0 {
                 return LRESULT(0);
             }
-            let scale = s.config.borrow().as_ref().map(|c| c.scale);
+            let point = cursor(s, lparam);
+            let scale = s.config.borrow().as_ref().map(|c| {
+                if c.full_animation {
+                    for (pane, _) in c.panes() {
+                        pane.surface.pointer(point.x as f32, point.y as f32);
+                    }
+                }
+                c.scale
+            });
             if let Some(scale) = scale {
-                move_to(s, cursor_x(s, lparam, scale));
+                move_to(s, point.x as f64 / scale);
             }
             return LRESULT(0);
         }
@@ -371,7 +399,7 @@ unsafe extern "system" fn procedure(
             let scale = s.config.borrow().as_ref().map(|c| c.scale);
             if s.dragging.get() {
                 if let Some(scale) = scale {
-                    move_to(s, cursor_x(s, lparam, scale));
+                    move_to(s, cursor(s, lparam).x as f64 / scale);
                 }
             }
             finish(s, false);
@@ -438,6 +466,7 @@ mod tests {
             scale,
             preferred: None,
             split_ratio: 0.5,
+            full_animation: false,
             viewport: Viewport {
                 width: 1280.,
                 height: 820.,

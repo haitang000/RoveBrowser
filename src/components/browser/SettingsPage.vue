@@ -272,6 +272,15 @@ const groups = computed<Group[]>(() => [
         ],
         keywords: "theme appearance 深色模式 浅色模式",
       },
+      {
+        id: "sidebar-resize-animation",
+        title: b.t("动画"),
+        detail: b.t("拖动侧栏时，标准模式实时调整网页宽度。完整模式会缩放并倾斜网页预览，松手后回弹。"),
+        kind: "select",
+        setting: "sidebarResizeAnimation",
+        options: [["standard", b.t("标准")], ["full", b.t("完整")]],
+        keywords: "animation sidebar resize 侧栏 拖动 回弹 完整",
+      },
     ],
   },
   {

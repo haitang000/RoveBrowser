@@ -92,6 +92,14 @@ pub enum NewTabPosition {
     AfterCurrent,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SidebarResizeAnimation {
+    #[default]
+    Standard,
+    Full,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
@@ -107,6 +115,7 @@ pub struct Settings {
     pub read_aloud_enabled: bool,
     pub read_aloud_rate: i32,
     pub reduce_motion: bool,
+    pub sidebar_resize_animation: SidebarResizeAnimation,
     pub ask_before_quit: bool,
     pub save_passwords: bool,
     pub autofill: bool,
@@ -146,6 +155,7 @@ impl Default for Settings {
             read_aloud_enabled: false,
             read_aloud_rate: 0,
             reduce_motion: false,
+            sidebar_resize_animation: SidebarResizeAnimation::Standard,
             ask_before_quit: true,
             save_passwords: true,
             autofill: true,
@@ -491,6 +501,7 @@ mod tests {
             .unwrap();
         state.settings.search_engine = "baidu".into();
         state.settings.reduce_motion = true;
+        state.settings.sidebar_resize_animation = SidebarResizeAnimation::Full;
         assert_eq!(
             crate::model::normalize("era://settings/privacy").unwrap(),
             "rove://settings/privacy"
@@ -511,6 +522,7 @@ mod tests {
         );
         assert_eq!(restored.settings.search_engine, "baidu");
         assert!(restored.settings.reduce_motion);
+        assert_eq!(restored.settings.sidebar_resize_animation, SidebarResizeAnimation::Full);
     }
     #[test]
     fn workspace_number_hints_default_to_off_and_round_trip() {

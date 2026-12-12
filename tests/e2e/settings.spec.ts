@@ -341,6 +341,20 @@ test("Languages groups preferences, spell check and translation without replacin
   await expect(page.getByRole("region", { name: "拼写检查" })).toBeVisible();
 });
 
+test("sidebar animation defaults to Standard and remembers Full", async ({ page }) => {
+  const appearance = page.getByRole("button", { name: "外观", exact: true });
+  const animation = page.getByRole("combobox", { name: "动画", exact: true });
+  await appearance.click();
+  await expect(animation).toHaveValue("standard");
+  await animation.selectOption({ label: "完整" });
+  await page.reload();
+  await chooseBrowserMenuItem(page, "设置");
+  await appearance.click();
+  await expect(animation).toHaveValue("full");
+  await animation.selectOption({ label: "标准" });
+  await expect(animation).toHaveValue("standard");
+});
+
 test("settings are a reusable tab with searchable sections and live preferences", async ({
   page,
 }) => {

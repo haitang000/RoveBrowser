@@ -214,6 +214,9 @@ impl Surface {
     pub fn set_appearance(&self, appearance: Appearance) {
         self.appearance.set(appearance);
     }
+    pub fn reduced_motion(&self) -> bool {
+        self.appearance.get().reduce_motion
+    }
     pub fn active(&self) -> bool {
         self.frame
             .borrow()

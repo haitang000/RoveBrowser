@@ -189,6 +189,7 @@ export interface Settings {
   readAloudEnabled: boolean;
   readAloudRate: number;
   reduceMotion: boolean;
+  sidebarResizeAnimation: "standard" | "full";
   askBeforeQuit: boolean;
   savePasswords: boolean;
   autofill: boolean;
@@ -225,6 +226,7 @@ export const defaultSettings = (): Settings => ({
   readAloudEnabled: false,
   readAloudRate: 0,
   reduceMotion: false,
+  sidebarResizeAnimation: "standard",
   askBeforeQuit: true,
   savePasswords: true,
   autofill: true,
@@ -289,6 +291,7 @@ export function settingsFor(value?: Partial<Settings>): Settings {
   settings.language = interfaceLanguage(settings.language);
   if (!WEBSITE_LANGUAGES.some(([id]) => id === settings.websiteLanguage)) settings.websiteLanguage = "";
   settings.sidebarDensity = sidebarDensityFor(settings.sidebarDensity);
+  if (settings.sidebarResizeAnimation !== "full") settings.sidebarResizeAnimation = "standard";
   settings.secureDns = settings.secureDns !== false;
   if (!PAGE_ZOOM_STEPS.includes(settings.defaultPageZoom)) settings.defaultPageZoom = 1;
   settings.readAloudEnabled = settings.readAloudEnabled === true;

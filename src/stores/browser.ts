@@ -134,6 +134,7 @@ export const useBrowser = defineStore("browser", () => {
     });
   }
   const websiteLanguageKey = "rove:website-language";
+  const sidebarAnimationKey = "rove:sidebar-resize-animation";
   // Native preferences live in the session database. The standalone preview
   // stores its supported preferences locally.
   if (!native && !popupWindow) {
@@ -153,6 +154,10 @@ export const useBrowser = defineStore("browser", () => {
       const saved = localStorage.getItem(SIDEBAR_DENSITY_STORAGE_KEY);
       if (saved) state.value.settings = settingsFor({ ...state.value.settings, sidebarDensity: sidebarDensityFor(saved) });
     } catch { /* Keep the default sidebar density. */ }
+    try {
+      if (localStorage.getItem(sidebarAnimationKey) === "full")
+        state.value.settings = settingsFor({ ...state.value.settings, sidebarResizeAnimation: "full" });
+    } catch { /* Keep live resizing. */ }
     try {
       const enabled = localStorage.getItem(WORKSPACE_HINTS_STORAGE_KEY) === "true";
       if (enabled) state.value.settings = settingsFor({ ...state.value.settings, workspaceNumberHints: true });
@@ -335,6 +340,9 @@ export const useBrowser = defineStore("browser", () => {
     document.documentElement.lang = value;
   }, { immediate: true });
   if (!native && !popupWindow) {
+    watch(() => settings.value.sidebarResizeAnimation, value => {
+      try { localStorage.setItem(sidebarAnimationKey, value); } catch { /* Keep the preference in memory. */ }
+    });
     watch(() => settings.value.websiteLanguage, (value) => {
       try { localStorage.setItem(websiteLanguageKey, JSON.stringify(value)); } catch { /* Keep the preference in memory. */ }
     });

@@ -3587,6 +3587,8 @@ impl App {
                     id: self.state.active_tab.clone(), other: second.cloned(),
                     primary: self.primary, secondary: self.secondary, handle: rect,
                     preferred: self.state.sidebar_width, split_ratio: self.state.active_split_ratio(),
+                    full_animation: self.state.settings.sidebar_resize_animation == crate::settings::SidebarResizeAnimation::Full
+                        && !self.state.settings.reduce_motion,
                     viewport, scale: window.scale_factor(),
                     left: self.pages.get(&self.state.active_tab).map(Page::split_pane),
                     right: second.and_then(|id| self.pages.get(id)).map(Page::split_pane),
