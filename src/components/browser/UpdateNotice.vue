@@ -81,6 +81,7 @@ const label = computed(() => {
   font-size: 14px;
   line-height: 18px;
 }
+.update-content > svg { color: var(--accent); }
 .copy { flex: 1; min-width: 0; }
 .copy > div { overflow-wrap: anywhere; }
 small { display: block; opacity: .68; font-size: 11px; line-height: 14px; }
@@ -88,16 +89,16 @@ button {
   flex: none;
   padding: 5px 10px;
   border-radius: 6px;
-  color: white;
-  background: #666fb0;
+  color: var(--surface);
+  background: var(--accent);
 }
-button:hover { background: #555e9e; }
+button:hover { background: color-mix(in srgb, var(--accent) 90%, var(--ink)); }
 .update-ring {
   flex: none;
   width: 18px;
   height: 18px;
   fill: none;
-  stroke: var(--accent);
+  stroke: currentColor;
   stroke-width: 1.6;
 }
 @media (prefers-reduced-motion: no-preference) {
