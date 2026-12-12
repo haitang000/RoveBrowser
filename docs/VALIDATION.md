@@ -540,3 +540,32 @@ computer-use 在 Windows 11 26200 上点击隔离 Release 窗口中的默认浏�
 真实 WebView2 退场专项六组通过：解除分屏、关闭右侧、关闭左侧、入场途中退出、退场中切换标签和减少动态效果。核对离开侧完成后保留侧才开始扩宽、连续中间尺寸、最终视口匹配、保留网页只重排一次及离开网页不重排，结果位于 `test-results/native-split-exit/result.json`。现有入场专项五组复测通过，位于 `test-results/native-split-entry-exit-regression/result.json`；脚本已适配异步退场完成条件。前端源码未修改，未重跑界面全量 E2E。
 
 computer-use 检查隔离窗口中的左右退场中间画面，以及两种保留侧恢复全宽后的清晰画面。真实点击关闭分屏后截图刷新遇到已销毁的过渡窗口，重新观察确认操作完成；随后中间画面通过测试 IPC 触发并用桌面截图检查，未将其计为连续 OS 鼠标操作或逐帧录像。没有关闭或修改用户正在使用的浏览器会话。仅本次退场差异进入提交，工作区已有合成缓存优化保留未提交。
+
+
+## 真实网页的热切换基准（Windows / WebView2）
+
+`npm run test:native:tab-switch` 使用单独的临时用户目录，在回环地址加载真实的 HTML 页面。先逐个打开所有页面，再测已加载的普通标签。它不会读取日常用户资料，也不需要公网。首次创建 WebView、休眠唤醒、跨工作区和分屏不在这项基准的计时范围内。
+
+分别构建修改前后的 Windows Debug 版本，保存为两个不同的文件。保持相同显示刷新率和系统负载，依次运行，勿并行：
+
+```powershell
+$env:ERA_PERF_EXE = 'C:\path\to\rove-baseline.exe'
+$env:ERA_PERF_TABS = '80' # 也可用 20
+$env:ERA_PERF_OUTPUT = 'test-results/native-tab-switch/baseline-80'
+npm run test:native:tab-switch
+$env:ERA_PERF_EXE = 'C:\path\to\rove-optimized.exe'
+$env:ERA_PERF_OUTPUT = 'test-results/native-tab-switch/optimized-80'
+npm run test:native:tab-switch
+````
+
+`result.json` 包含状态到达、侧栏经过两次动画帧、网页报告可见及其后两次动画帧的中位数和 P95，以及侧栏超过 25 毫秒的帧间隔数。网页动画帧是渲染时序的近似，不等于屏幕物理呈现时间。脚本还验证了切换不会重载网页、正常退出会保存最后的活动标签。
+
+本机 Windows Debug 比较：每组先预热，再取 60 次；80 标签按相反的顺序复测一次。基线为 `3bb7f36`，对照版仅包含原生切换优化，不混入二维码拆包。
+
+| 已加载标签 | 侧栏两帧 P95（基线 → 优化） | 网页两帧 P95（基线 → 优化） |
+| --- | ---: | ---: |
+| 20 | 80.5 → 72.8 ms | 72.3 → 69.2 ms |
+| 80，首轮 | 82.5 → 51.5 ms | 67.7 → 64.0 ms |
+| 80，复测 | 68.0 → 46.5 ms | 82.5 → 46.5 ms |
+
+所有运行均未重载页面，退出时均保存了最后的活动标签。80 标签的侧栏指标在两轮都改善；网页指标的改善幅度不稳定，不能用复测的最大降幅代表日常网页。
