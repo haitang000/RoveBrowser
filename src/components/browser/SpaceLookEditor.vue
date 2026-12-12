@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Color wheel, shade, presets and effects, from Zigzag/Sidebar/SpaceEditor.swift.
 // Copyright 2026 Zigao Wang, Apache-2.0. Modified for Rove.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import { useBrowser } from "../../stores/browser";
 import Icon from "../common/Icon.vue";
 import type { SpaceColor } from "../../lib/types";
@@ -35,6 +35,7 @@ const emit = defineEmits<{ preview: [LookFields]; commit: [LookFields] }>();
 
 const original = lookOf(props.space);
 const draft = ref<LookDraft>(openDraft(props.space, props.dark));
+const effectsId = useId();
 const effects = ref(props.space.hue2 != null || (props.space.translucency ?? 0) > 0.005 || (props.space.grain ?? 0) > 0.01);
 const wheel = ref<HTMLElement>();
 const canvas = ref<HTMLCanvasElement>();
@@ -312,80 +313,82 @@ watch(
       </span>
     </label>
     <div class="look-fold">
-      <button type="button" class="look-disclosure" :aria-expanded="effects" @click="effects = !effects">
+      <button type="button" class="look-disclosure" :aria-controls="effectsId" :aria-expanded="effects" @click="effects = !effects">
         <span>{{ b.t('效果') }}</span><Icon name="chevronDown" :size="12" />
       </button>
       <button type="button" class="look-reset" :disabled="!canReset" @click="resetColors">{{ b.t('恢复默认颜色') }}</button>
     </div>
-    <div v-show="effects" class="look-effects">
-      <div class="look-row look-gradient">
-        <span>{{ b.t('渐变') }}</span>
-        <button
-          type="button"
-          class="color-chip"
-          :class="{ selected: two && draft.selected === 0 }"
-          :aria-label="b.t('颜色')"
-          :style="{ background: frameColors.first }"
-          @click="draft.selected = 0"
-        />
-        <button
-          v-if="two"
-          type="button"
-          class="color-chip second"
-          :class="{ selected: draft.selected === 1 }"
-          :aria-label="b.t('第二种颜色')"
-          :style="{ background: frameColors.second }"
-          @click="draft.selected = 1"
-        >
-          <span class="chip-remove" :aria-label="b.t('去掉第二种颜色')" @click.stop="second" @keydown.enter.stop="second">×</span>
-        </button>
-        <button v-else type="button" class="color-chip add" :aria-label="b.t('添加第二种颜色')" @click="second">+</button>
-        <button
-          v-show="two"
-          type="button"
-          class="direction-dial"
-          role="slider"
-          :aria-label="b.t('渐变方向')"
-          :aria-valuemin="0"
-          :aria-valuemax="360"
-          :aria-valuenow="Math.round(draft.angle ?? 45)"
-          :style="{ '--dial': `linear-gradient(${(draft.angle ?? 45) + 90}deg, ${frameColors.first}, ${frameColors.second})` }"
-          @pointerdown.prevent="dragDial"
-        >
-          <span class="dial-ticks" />
-          <span class="dial-needle" :style="{ transform: `rotate(${draft.angle ?? 45}deg)` }" />
-        </button>
+    <div :id="effectsId" class="look-effects-fold" :class="{ 'is-open': effects }" :aria-hidden="!effects" :inert="!effects">
+      <div class="look-effects">
+        <div class="look-row look-gradient">
+          <span>{{ b.t('渐变') }}</span>
+          <button
+            type="button"
+            class="color-chip"
+            :class="{ selected: two && draft.selected === 0 }"
+            :aria-label="b.t('颜色')"
+            :style="{ background: frameColors.first }"
+            @click="draft.selected = 0"
+          />
+          <button
+            v-if="two"
+            type="button"
+            class="color-chip second"
+            :class="{ selected: draft.selected === 1 }"
+            :aria-label="b.t('第二种颜色')"
+            :style="{ background: frameColors.second }"
+            @click="draft.selected = 1"
+          >
+            <span class="chip-remove" :aria-label="b.t('去掉第二种颜色')" @click.stop="second" @keydown.enter.stop="second">×</span>
+          </button>
+          <button v-else type="button" class="color-chip add" :aria-label="b.t('添加第二种颜色')" @click="second">+</button>
+          <button
+            v-show="two"
+            type="button"
+            class="direction-dial"
+            role="slider"
+            :aria-label="b.t('渐变方向')"
+            :aria-valuemin="0"
+            :aria-valuemax="360"
+            :aria-valuenow="Math.round(draft.angle ?? 45)"
+            :style="{ '--dial': `linear-gradient(${(draft.angle ?? 45) + 90}deg, ${frameColors.first}, ${frameColors.second})` }"
+            @pointerdown.prevent="dragDial"
+          >
+            <span class="dial-ticks" />
+            <span class="dial-needle" :style="{ transform: `rotate(${draft.angle ?? 45}deg)` }" />
+          </button>
+        </div>
+        <label class="look-row">
+          <span>{{ b.t('清透') }}</span>
+          <span class="look-slider through" :style="{ '--track': clearStops }">
+            <input
+              :value="draft.translucency ?? 0"
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              :aria-label="b.t('清透')"
+              @input="setAmount('translucency', Number(($event.target as HTMLInputElement).value), false)"
+              @change="setAmount('translucency', Number(($event.target as HTMLInputElement).value), true)"
+            />
+          </span>
+        </label>
+        <label class="look-row">
+          <span>{{ b.t('颗粒') }}</span>
+          <span class="look-slider grain" :style="{ '--track': `linear-gradient(90deg, ${frameColors.first}, ${frameColors.second})` }">
+            <input
+              :value="draft.grain ?? 0"
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              :aria-label="b.t('颗粒')"
+              @input="setAmount('grain', Number(($event.target as HTMLInputElement).value), false)"
+              @change="setAmount('grain', Number(($event.target as HTMLInputElement).value), true)"
+            />
+          </span>
+        </label>
       </div>
-      <label class="look-row">
-        <span>{{ b.t('清透') }}</span>
-        <span class="look-slider through" :style="{ '--track': clearStops }">
-          <input
-            :value="draft.translucency ?? 0"
-            type="range"
-            min="0"
-            max="1"
-            step="0.01"
-            :aria-label="b.t('清透')"
-            @input="setAmount('translucency', Number(($event.target as HTMLInputElement).value), false)"
-            @change="setAmount('translucency', Number(($event.target as HTMLInputElement).value), true)"
-          />
-        </span>
-      </label>
-      <label class="look-row">
-        <span>{{ b.t('颗粒') }}</span>
-        <span class="look-slider grain" :style="{ '--track': `linear-gradient(90deg, ${frameColors.first}, ${frameColors.second})` }">
-          <input
-            :value="draft.grain ?? 0"
-            type="range"
-            min="0"
-            max="1"
-            step="0.01"
-            :aria-label="b.t('颗粒')"
-            @input="setAmount('grain', Number(($event.target as HTMLInputElement).value), false)"
-            @change="setAmount('grain', Number(($event.target as HTMLInputElement).value), true)"
-          />
-        </span>
-      </label>
     </div>
   </div>
 </template>

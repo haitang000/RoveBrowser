@@ -90,6 +90,93 @@ test("the color wheel repaints for depth changes but keeps its dots when moving 
   expect(draws.depthDots).toBeGreaterThan(0);
 });
 
+test("Space effects animate the whole theme card and keep slider thumbs inset", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await currentName(page).click();
+  await page.getByRole("button", { name: "主题…", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Space 主题" });
+  const toggle = panel.getByRole("button", { name: "效果" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  const sample = () => toggle.evaluate(async (button) => {
+    const fold = document.getElementById(button.getAttribute("aria-controls")!)!;
+    const card = button.closest<HTMLElement>(".space-form-theme")!;
+    const start = card.offsetHeight;
+    button.click();
+    await Promise.resolve();
+    getComputedStyle(fold).gridTemplateRows;
+    const transitions = fold.getAnimations();
+    const height = transitions.find((animation) =>
+      animation instanceof CSSTransition && animation.transitionProperty === "grid-template-rows",
+    );
+    if (!height) throw Error("Expected a row-height transition");
+    for (const transition of transitions) transition.currentTime = 60;
+    const middle = card.offsetHeight;
+    for (const transition of transitions) transition.finish();
+    return { start, middle, end: card.offsetHeight };
+  });
+  const opened = await sample();
+  expect(opened.middle).toBeGreaterThan(opened.start);
+  expect(opened.middle).toBeLessThan(opened.end);
+  for (const name of ["明暗", "清透", "颗粒"]) {
+    const slider = panel.getByRole("slider", { name, exact: true });
+    await expect(slider).toHaveCSS("padding-left", "4px");
+    await expect(slider).toHaveCSS("padding-right", "4px");
+    await slider.focus();
+    await slider.press("End");
+    await expect(slider).toHaveValue("1");
+    await slider.press("Home");
+    await expect(slider).toHaveValue("0");
+  }
+  const closed = await sample();
+  expect(closed.middle).toBeLessThan(closed.start);
+  expect(closed.middle).toBeGreaterThan(closed.end);
+  expect(closed.end).toBe(opened.start);
+  await expect(panel.getByRole("slider", { name: "清透" })).toHaveCount(0);
+});
+
+test("Space theme buttons smoothly enter and leave hover", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await currentName(page).click();
+  await page.getByRole("button", { name: "主题…", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Space 主题" });
+  const swatch = panel.locator(".look-swatch").first();
+  const disclosure = panel.getByRole("button", { name: "效果" });
+  for (const { button, property } of [{ button: swatch, property: "transform" },
+    { button: disclosure, property: "background-color" }]) {
+    await button.evaluate((element, property) => {
+      const button = element as HTMLElement;
+      button.dataset.hoverTransitions = "0";
+      button.addEventListener("transitionend", (event) => {
+        if (event.target === button && event.propertyName === property)
+          button.dataset.hoverTransitions = String(Number(button.dataset.hoverTransitions) + 1);
+      });
+    }, property);
+    await button.hover();
+    await expect(button).toHaveAttribute("data-hover-transitions", "1");
+    await page.mouse.move(2, 2);
+    await expect(button).toHaveAttribute("data-hover-transitions", "2");
+  }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await swatch.hover();
+  await expect(swatch).toHaveCSS("transform", "none");
+});
+
+test("Space effects open and close immediately when motion is reduced", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await currentName(page).click();
+  await page.getByRole("button", { name: "主题…", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Space 主题" });
+  const toggle = panel.getByRole("button", { name: "效果" });
+  const fold = panel.locator(".look-effects-fold");
+  await expect(fold).toHaveCSS("grid-template-rows", "0px");
+  await toggle.click();
+  await expect(panel.getByRole("slider", { name: "清透" })).toBeVisible();
+  expect(await fold.evaluate(el => parseFloat(getComputedStyle(el).transitionDuration))).toBeLessThan(0.001);
+  await toggle.click();
+  await expect(fold).toHaveCSS("grid-template-rows", "0px");
+  await expect(fold).toHaveAttribute("inert", "");
+});
+
 test("a right swipe drags the editor and exits without switching Spaces", async ({ page }) => {
   await chooseBrowserMenuItem(page, "工作区 Work");
   await settled(page);
