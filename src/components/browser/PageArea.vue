@@ -35,6 +35,18 @@ const b = useBrowser(),
   swapping = ref(false),
   sidebarMotion = ref(false);
 const other = computed(() => b.splitPartner);
+// WebView2 paints outside Vue. Put a snapshot under the glass in each native
+// slot so the blur samples the same part of the page as the live viewport.
+const lastDropSide = ref<"left" | "right">();
+const showBackdrop = computed(() => b.native && !!lastDropSide.value);
+watch(() => b.tabSplitGuide, (side) => {
+  if (!side) return;
+  if (b.native && !lastDropSide.value) b.send({ type: "thumbnails" });
+  lastDropSide.value = side;
+});
+watch(() => b.dragging, (dragging) => {
+  if (!dragging) lastDropSide.value = undefined;
+});
 let ro: ResizeObserver;
 let finishResize: ((commit?: boolean) => void) | undefined;
 let paneAnimations: Animation[] = [];
@@ -332,6 +344,8 @@ function resize(e: PointerEvent) {
           <p>{{ b.t('在 Windows 应用中打开真实网页') }}</p>
           <small>{{ b.active.url }}</small>
         </div>
+        <img v-else-if="showBackdrop && b.thumbnails[b.active.id]" class="split-drop-backdrop"
+          :src="b.thumbnails[b.active.id]" alt="" draggable="false" />
         </Transition>
       </div>
     </div>
@@ -377,14 +391,18 @@ function resize(e: PointerEvent) {
             <h2>{{ other.title }}</h2>
             <small>{{ other.url }}</small>
           </div>
+          <img v-else-if="showBackdrop && b.thumbnails[other.id]" class="split-drop-backdrop"
+            :src="b.thumbnails[other.id]" alt="" draggable="false" />
           </Transition>
         </div>
       </div></template
     >
     <SplitControls v-if="!b.nativePopup" />
-    <div v-if="b.tabSplitGuide" class="split-drop-target">
-      <Icon name="split" :size="24" /><span>{{ b.t('拖到这里，打开左右分屏') }}</span>
-    </div>
+    <Transition v-if="b.dragging" :key="lastDropSide" name="split-drop" appear>
+      <div v-if="b.tabSplitGuide" class="split-drop-target" :data-side="b.tabSplitGuide">
+        <Icon name="split" :size="24" /><span>{{ b.t('拖到这里，打开左右分屏') }}</span>
+      </div>
+    </Transition>
     <Peek v-if="!b.native" />
     <slot />
   </main>

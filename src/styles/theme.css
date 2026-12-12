@@ -1127,18 +1127,38 @@ kbd {
   margin: 8px 6px;
   flex-shrink: 0;
 }
+.split-drop-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
 .split-drop-target {
   position: absolute;
-  inset: 8px 8px 8px 50%;
-  border: 1.5px solid var(--accent);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--frame) 85%, transparent);
+  inset-block: 0;
+  width: 50%;
+  z-index: 95;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--surface) 62%, transparent);
+  backdrop-filter: blur(24px) saturate(135%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 22%);
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 12px;
+  white-space: nowrap;
   color: var(--ink);
   pointer-events: none;
+}
+.split-drop-target[data-side="left"] { left: 0; }
+.split-drop-target[data-side="right"] { right: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .split-drop-enter-active { transition: width var(--motion-standard) var(--ease-out); }
+  .split-drop-leave-active { transition: width 140ms var(--ease-out); }
+  .split-drop-enter-from, .split-drop-leave-to { width: 0; }
+  .split-drop-target > * { transition: opacity 100ms var(--ease-out); }
+  .split-drop-enter-from > *, .split-drop-leave-to > * { opacity: 0; }
 }
 html[data-popup], html[data-popup] body, html[data-popup] #app { background: transparent; }
 .popup-page-area { position: fixed; overflow: hidden; border-radius: 7px; }

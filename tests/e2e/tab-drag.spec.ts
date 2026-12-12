@@ -155,6 +155,28 @@ test("the wheel and the list edge scroll during a drag and dropping uses the scr
   expect(await order(page)).toEqual(previewOrder);
 });
 
+test("the glass guide follows the pointer across the midpoint and drops the tab on the left", async ({ page }) => {
+  await setup(page);
+  await row(page, "alpha").click();
+  const area = page.locator(".page-area");
+  const bounds = (await area.boundingBox())!;
+  const guide = area.locator(".split-drop-target");
+  await start(page, "beta");
+  for (const side of ["right", "left"] as const) {
+    const fraction = side === "left" ? 0.25 : 0.75;
+    await page.mouse.move(bounds.x + bounds.width * fraction, bounds.y + bounds.height / 2);
+    await expect(guide).toHaveAttribute("data-side", side);
+    await expect(guide).toHaveCSS("backdrop-filter", /blur/);
+    await expect(guide).toHaveCSS("width", await area.evaluate(el => el.clientWidth / 2 + "px"));
+    const rect = (await guide.boundingBox())!;
+    expect(Math.abs(rect.x + rect.width / 2 - (bounds.x + bounds.width * fraction))).toBeLessThan(1);
+  }
+  await page.mouse.up();
+  await expect(page.getByRole("region", { name: "左侧窗格" }).locator(".address-field")).toHaveText("beta.example");
+  await expect(page.getByRole("region", { name: "右侧窗格" }).locator(".address-field")).toHaveText("alpha.example");
+  await expect(page.locator(".split-drop-target, .tab-drag-item")).toHaveCount(0);
+});
+
 test("dragging a tab to the page creates a split and removes the drag affordances", async ({ page }) => {
   await setup(page);
   await row(page, "alpha").click();

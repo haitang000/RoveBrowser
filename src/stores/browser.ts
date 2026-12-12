@@ -196,7 +196,7 @@ export const useBrowser = defineStore("browser", () => {
     spaceEditor = ref<string>(),
     spacePreview = ref<{ id: string; look: LookFields }>(),
     dragging = ref(false),
-    tabSplitGuide = ref(false),
+    tabSplitGuide = ref<"left" | "right">(),
     findOpen = ref(false),
     findQuery = ref(""),
     findCount = ref(0),

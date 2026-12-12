@@ -63,8 +63,11 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     if (!b.native) return;
     const page = pageArea?.getBoundingClientRect();
     const bounds = item?.getBoundingClientRect();
-    const guide = b.tabSplitGuide && pageArea?.querySelector<HTMLElement>(".split-drop-target");
-    const rect = guide ? previewRect(guide.getBoundingClientRect(), 8) : null;
+    const guide = item && pageArea?.querySelector<HTMLElement>(".split-drop-target");
+    const guideBounds = guide?.getBoundingClientRect();
+    // The WebView cutout must follow the animation even when the pointer stops.
+    if (guide?.matches(".split-drop-enter-active, .split-drop-leave-active")) scheduleFrame();
+    const rect = guideBounds?.width ? previewRect(guideBounds, 0) : null;
     const preview = bounds && page && bounds.right > page.left && bounds.left < page.right &&
       bounds.bottom > page.top && bounds.top < page.bottom ? previewRect(bounds, itemRadius) : null;
     const regions = JSON.stringify([rect, preview]);
@@ -84,7 +87,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     document.removeEventListener("wheel", wheel, true);
     item?.remove();
     item = undefined;
-    b.tabSplitGuide = false;
+    b.tabSplitGuide = undefined;
     menuOpen.value = false;
     b.dragging = false;
     if (lastRegions) syncNativeRegions();
@@ -176,9 +179,10 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     const edge = sidebar.value?.getBoundingClientRect().right ?? Infinity;
     // Enter the page decisively from the sidebar. Once shown, keep the guide
     // until the pointer leaves the page so small adjustments near its edge are stable.
-    b.tabSplitGuide = Boolean(canSplit && pageArea?.contains(hit) && (
+    const area = canSplit && pageArea?.contains(hit) && (
       b.tabSplitGuide || (x >= edge + splitInset && x - (pressed?.x ?? x) >= splitTravel)
-    ));
+    ) ? pageArea.getBoundingClientRect() : undefined;
+    b.tabSplitGuide = area ? (x < area.left + area.width / 2 ? "left" : "right") : undefined;
   }
 
   function scheduleFrame() {
@@ -260,7 +264,8 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     const space = hit?.closest<HTMLElement>("[data-tab-drop-space]")?.dataset.tabDropSpace;
     const favorites = hit?.closest(".favorites");
     const favorite = hit?.closest<HTMLElement>(".favorite-tile")?.dataset.bookmarkId;
-    const active = b.tabSplitGuide ? b.active : undefined;
+    const side = b.tabSplitGuide;
+    const active = side && b.active;
     reset();
     if (drag.folder) return;
     if (space) {
@@ -269,7 +274,8 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
       b.send({ type: "favoriteTab", id: drag.id, before: favorite });
     } else if (active) {
       // Restore the live page region before the host captures its split entrance.
-      void nextTick(() => b.send({ type: "split", id: active.id, other: drag.id }));
+      const [id, other] = side === "left" ? [drag.id, active.id] : [active.id, drag.id];
+      void nextTick(() => b.send({ type: "split", id, other }));
     }
   }
 
