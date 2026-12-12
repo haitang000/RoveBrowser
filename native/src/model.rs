@@ -1294,6 +1294,17 @@ impl State {
         ClearPlan { ids, faded: false }
     }
     pub fn close(&mut self, id: &str) {
+        self.close_many(std::iter::once(id));
+    }
+    pub fn close_many<'a>(&mut self, ids: impl IntoIterator<Item = &'a str>) {
+        for id in ids {
+            self.close_tab(id);
+        }
+        self.retain_split_ratios();
+    }
+
+    // Batch commands prune split ratios once at the end of apply().
+    fn close_tab(&mut self, id: &str) {
         if let Some(i) = self.tabs.iter().position(|t| t.id == id) {
             let mut t = self.tabs.remove(i);
             t.loading = false;
@@ -1332,7 +1343,6 @@ impl State {
                 }
             }
         }
-        self.retain_split_ratios();
         self.remember_active();
     }
     pub fn repair(&mut self) {
@@ -1518,16 +1528,16 @@ impl State {
                     return Ok(());
                 }
             }
-            Command::Close { id } => self.close(&id.clone().unwrap_or(self.active_tab.clone())),
+            Command::Close { id } => self.close_tab(&id.clone().unwrap_or(self.active_tab.clone())),
             Command::CloseOthers { id } => {
                 let base = id.clone().or_else(|| Some(self.active_tab.clone()));
                 let targets = self.tabs_to_dismiss(false, base.as_deref());
-                for id in targets { self.close(&id); }
+                for id in targets { self.close_tab(&id); }
             }
             Command::CloseBelow { id } => {
                 let base = id.clone().or_else(|| Some(self.active_tab.clone()));
                 let targets = self.tabs_to_dismiss(true, base.as_deref());
-                for id in targets { self.close(&id); }
+                for id in targets { self.close_tab(&id); }
             }
             Command::RenameTab { id, title } => {
                 let value = title.clone().unwrap_or_default().trim().to_string();
@@ -2000,6 +2010,24 @@ mod tests {
             ..Rect::default()
         }
         .valid());
+    }
+    #[test]
+    fn batch_close_prunes_only_the_removed_split_and_preserves_history_order() {
+        let mut state = State::default();
+        let ids: Vec<_> = (0..4).map(|_| {
+            state.new_tab("https://example.com").unwrap();
+            state.active_tab.clone()
+        }).collect();
+        for pair in ids.chunks_exact(2) {
+            let left = state.tabs.iter_mut().find(|tab| tab.id == pair[0]).unwrap();
+            left.split_with = Some(pair[1].clone());
+            assert!(state.set_split_ratio(&pair[0], &pair[1], 0.4));
+        }
+        state.close_many(ids[2..].iter().map(String::as_str));
+        assert_eq!(state.split_ratios.len(), 1);
+        assert_eq!(state.split_ratio(&ids[0], &ids[1]), 0.4);
+        assert_eq!(state.closed.iter().map(|tab| &tab.id).collect::<Vec<_>>(), vec![&ids[2], &ids[3]]);
+        assert!(state.active().is_some());
     }
     #[test]
     fn close_others_and_below_keep_pins_and_the_current_page() {

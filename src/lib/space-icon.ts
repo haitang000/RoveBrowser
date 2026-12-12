@@ -143,12 +143,7 @@ const KEYWORDS: Record<string, string[]> = {
   "🎂": ["birthday", "cake"],
 };
 
-const EMOJI = (rawEmoji as [string, string][]).map(([emoji, name]): EmojiEntry => ({
-  emoji,
-  name,
-  words: name.split(/[\s-]+/).filter(Boolean),
-  keywords: KEYWORDS[emoji] ?? [],
-}));
+let index: EmojiEntry[] | undefined;
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
@@ -171,11 +166,11 @@ function rank(entry: EmojiEntry, query: string, words: string[]): number | undef
 }
 
 /** Matches, best first. Shorter names win ties, then Unicode order. */
-export function searchEmoji(text: string, entries: EmojiEntry[] = EMOJI): EmojiEntry[] {
+export function searchEmoji(text: string, entries?: EmojiEntry[]): EmojiEntry[] {
   const query = normalized(text);
   if (!query) return [];
   const words = query.split(" ");
-  return entries
+  return (entries ?? emojiIndex())
     .map((entry, offset) => {
       const score = rank(entry, query, words);
       return score === undefined ? undefined : { score, offset, entry };
@@ -186,7 +181,12 @@ export function searchEmoji(text: string, entries: EmojiEntry[] = EMOJI): EmojiE
 }
 
 export function emojiIndex(): EmojiEntry[] {
-  return EMOJI;
+  return index ??= (rawEmoji as [string, string][]).map(([emoji, name]) => ({
+    emoji,
+    name,
+    words: name.split(/[\s-]+/).filter(Boolean),
+    keywords: KEYWORDS[emoji] ?? [],
+  }));
 }
 
 function isEmojiPresentation(char: string): boolean {

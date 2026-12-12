@@ -684,6 +684,15 @@ const visibleGroups = computed(() =>
     return rows.length ? [{ ...group, rows, key: group.rows[0]!.id }] : [];
   }),
 );
+function countBySpace(items: { spaceId?: string }[]) {
+  const counts = new Map<string, number>();
+  for (const { spaceId } of items) {
+    if (spaceId) counts.set(spaceId, (counts.get(spaceId) ?? 0) + 1);
+  }
+  return counts;
+}
+const tabCounts = computed(() => countBySpace(b.state.tabs.filter(tab => !tab.pinned)));
+const pinCounts = computed(() => countBySpace(b.state.pins ?? []));
 const visibleSpaces = computed(() =>
   b.state.spaces.filter(
     (space) => !searching.value || matches(b.t("工作区"), b.t("你的工作区"), "spaces", space.name),
@@ -1164,8 +1173,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", record, true));
                 <div class="setting-description">
                   <strong><SearchHighlight :text="space.name" :words="words" /></strong>
                   <p>
-                    {{ b.t('{count} 个标签页', { count: b.state.tabs.filter((t) => t.spaceId === space.id && !t.pinned).length }) }} ·
-                    {{ b.t('{count} 个固定项', { count: b.state.pins?.filter((p) => p.spaceId === space.id).length ?? 0 }) }}
+                    {{ b.t('{count} 个标签页', { count: tabCounts.get(space.id) ?? 0 }) }} ·
+                    {{ b.t('{count} 个固定项', { count: pinCounts.get(space.id) ?? 0 }) }}
                   </p>
                 </div>
                 <div class="setting-inline-actions">

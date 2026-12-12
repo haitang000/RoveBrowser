@@ -33,21 +33,38 @@ impl Snapshot {
     }
 }
 
-fn list_patch<T: PartialEq + Serialize>(
+// Move only the Vec headers while serializing the other fields with State's
+// serde rules. Restore the live rows before handling the result.
+fn snapshot_fields(state: &mut State) -> Value {
+    let tabs = take(&mut state.tabs);
+    let spaces = take(&mut state.spaces);
+    let pins = take(&mut state.pins);
+    let favorites = take(&mut state.favorites);
+    let fields = serde_json::to_value(&*state);
+    state.tabs = tabs;
+    state.spaces = spaces;
+    state.pins = pins;
+    state.favorites = favorites;
+    fields.expect("browser state is JSON")
+}
+
+fn list_patch<T: Clone + PartialEq + Serialize>(
     lists: &mut Map<String, Value>,
     key: &str,
-    before: &[T],
+    before: &mut Vec<T>,
     after: &[T],
     id: fn(&T) -> &str,
 ) {
     // Activation, navigation and title changes normally keep the same order.
     // Only build an index and send the surviving IDs on a structural change.
     let patch = if before.len() == after.len() && before.iter().map(id).eq(after.iter().map(id)) {
-        let upsert: Vec<_> = before
-            .iter()
-            .zip(after)
-            .filter_map(|(old, new)| (old != new).then_some(new))
-            .collect();
+        let mut upsert = Vec::new();
+        for (old, new) in before.iter_mut().zip(after) {
+            if old != new {
+                old.clone_from(new);
+                upsert.push(new);
+            }
+        }
         if upsert.is_empty() {
             return;
         }
@@ -59,6 +76,7 @@ fn list_patch<T: PartialEq + Serialize>(
             .filter(|row| by_id.get(id(row)).copied() != Some(*row))
             .collect();
         let order: Vec<_> = after.iter().map(id).collect();
+        *before = after.to_vec();
         json!({"upsert": upsert, "order": order})
     };
     lists.insert(key.to_owned(), patch);
@@ -83,49 +101,52 @@ impl Publisher {
         }
     }
 
-    pub fn message(&mut self, state: &State) -> Value {
-        let next = Snapshot::capture(state.clone());
-        let Some(previous) = self.previous.replace(next) else {
+    pub fn message(&mut self, state: &mut State) -> Value {
+        let Some(previous) = self.previous.as_mut() else {
+            self.previous = Some(Snapshot::capture(state.clone()));
             self.sent_changes = true;
             return json!({"type": "state", "state": state});
         };
-        let next = self.previous.as_ref().unwrap();
+        let next_fields = snapshot_fields(state);
         let removed: Vec<_> = previous
             .fields
             .as_object()
             .unwrap()
             .keys()
-            .filter(|key| next.fields.get(*key).is_none())
+            .filter(|key| next_fields.get(*key).is_none())
             .collect();
         let mut fields = Map::new();
-        for (key, value) in next.fields.as_object().unwrap() {
+        for (key, value) in next_fields.as_object().unwrap() {
             if previous.fields.get(key) != Some(value) {
                 fields.insert(key.clone(), value.clone());
             }
         }
         let mut lists = Map::new();
-        list_patch(&mut lists, "tabs", &previous.tabs, &next.tabs, |row| {
+        list_patch(&mut lists, "tabs", &mut previous.tabs, &state.tabs, |row| {
             &row.id
         });
         list_patch(
             &mut lists,
             "spaces",
-            &previous.spaces,
-            &next.spaces,
+            &mut previous.spaces,
+            &state.spaces,
             |row| &row.id,
         );
-        list_patch(&mut lists, "pins", &previous.pins, &next.pins, |row| {
+        list_patch(&mut lists, "pins", &mut previous.pins, &state.pins, |row| {
             &row.id
         });
         list_patch(
             &mut lists,
             "favorites",
-            &previous.favorites,
-            &next.favorites,
+            &mut previous.favorites,
+            &state.favorites,
             |row| &row.id,
         );
         self.sent_changes |= !fields.is_empty() || !removed.is_empty() || !lists.is_empty();
-        json!({"type": "statePatch", "fields": fields, "removed": removed, "lists": lists})
+        let message =
+            json!({"type": "statePatch", "fields": fields, "removed": removed, "lists": lists});
+        previous.fields = next_fields;
+        message
     }
 }
 
@@ -134,34 +155,55 @@ mod tests {
     use super::*;
 
     #[test]
+    fn unchanged_rows_keep_their_cached_icons_and_leave_live_state_intact() {
+        let mut state = State::default();
+        state.tabs[0].favicon = Some("x".repeat(32_000));
+        let mut publisher = Publisher::initialized(&state);
+        let cached_icon = |p: &Publisher| {
+            p.previous.as_ref().unwrap().tabs[0]
+                .favicon
+                .as_ref()
+                .unwrap()
+                .as_ptr()
+        };
+        let icon = cached_icon(&publisher);
+        state.tabs[1].title = "Changed".into();
+        let expected = json!(state);
+        publisher.message(&mut state);
+        assert_eq!(cached_icon(&publisher), icon);
+        assert_eq!(json!(state), expected);
+        assert_eq!(publisher.message(&mut state)["lists"], json!({}));
+    }
+
+    #[test]
     fn startup_reuses_the_injected_state_and_resyncs_a_late_receiver() {
         let mut state = State::default();
         let mut publisher = Publisher::initialized(&state);
         publisher.receiver_ready();
         let empty = json!({"type":"statePatch", "fields":{}, "removed":[], "lists":{}});
-        assert_eq!(publisher.message(&state), empty);
+        assert_eq!(publisher.message(&mut state), empty);
         publisher.receiver_ready();
-        assert_eq!(publisher.message(&state), empty);
+        assert_eq!(publisher.message(&mut state), empty);
 
         state.tabs[0].title = "Changed before popup ready".into();
         assert_eq!(
-            publisher.message(&state)["lists"]["tabs"]["upsert"],
+            publisher.message(&mut state)["lists"]["tabs"]["upsert"],
             json!([state.tabs[0]])
         );
         publisher.receiver_ready();
         state.sidebar_width = Some(300.);
         assert_eq!(
-            publisher.message(&state),
+            publisher.message(&mut state),
             json!({"type":"state", "state":state})
         );
-        assert_eq!(publisher.message(&state), empty);
+        assert_eq!(publisher.message(&mut state), empty);
     }
 
     #[test]
     fn mixed_updates_send_only_changed_rows_and_keep_serde_field_names() {
         let mut state = State::default();
         let mut publisher = Publisher::default();
-        assert_eq!(publisher.message(&state)["state"], json!(state));
+        assert_eq!(publisher.message(&mut state)["state"], json!(state));
 
         state.spaces[0].paint.hue2 = Some(0.4);
         state.favorites[0].favicon = Some("updated".into());
@@ -170,7 +212,7 @@ mod tests {
         state.tabs[0].custom_title = Some("Renamed".into());
         state.tabs[1].muted = true;
         state.sidebar_width = Some(328.);
-        let patch = publisher.message(&state);
+        let patch = publisher.message(&mut state);
         assert_eq!(patch["fields"], json!({"sidebarWidth": 328.}));
         assert_eq!(patch["lists"]["tabs"], json!({"upsert": &state.tabs[..2]}));
         assert_eq!(
@@ -183,7 +225,7 @@ mod tests {
             json!([state.favorites[0]])
         );
         assert_eq!(
-            publisher.message(&state),
+            publisher.message(&mut state),
             json!({
                 "type": "statePatch", "fields": {}, "removed": [], "lists": {}
             })
@@ -197,10 +239,10 @@ mod tests {
             tab.favicon = Some("x".repeat(32_000));
         }
         let mut publisher = Publisher::default();
-        assert_eq!(publisher.message(&state)["type"], "state");
+        assert_eq!(publisher.message(&mut state)["type"], "state");
         state.active_tab = state.tabs[1].id.clone();
         state.tabs[1].last_activated += 1;
-        let patch = publisher.message(&state);
+        let patch = publisher.message(&mut state);
         assert_eq!(patch["fields"]["activeTab"], state.active_tab);
         assert_eq!(
             patch["lists"]["tabs"]["upsert"].as_array().unwrap().len(),
@@ -211,7 +253,7 @@ mod tests {
         assert!(patch.to_string().len() < serde_json::to_string(&state).unwrap().len() / 2);
         state.tabs.swap(0, 1);
         state.tabs.pop();
-        let patch = publisher.message(&state);
+        let patch = publisher.message(&mut state);
         assert_eq!(patch["lists"]["tabs"]["upsert"], json!([]));
         assert_eq!(
             patch["lists"]["tabs"]["order"],
@@ -226,10 +268,10 @@ mod tests {
             ..State::default()
         };
         let mut publisher = Publisher::default();
-        publisher.message(&state);
+        publisher.message(&mut state);
         state.sidebar_width = None;
         state.tabs.clear();
-        let patch = publisher.message(&state);
+        let patch = publisher.message(&mut state);
         assert!(patch["removed"]
             .as_array()
             .unwrap()

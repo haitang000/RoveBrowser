@@ -20,11 +20,27 @@ function fixture() {
   const send = vi.fn<(command: Command) => void>();
   const scope = effectScope();
   scopes.push(scope);
-  const controls = scope.run(() => useNowPlaying(() => tabs, (id) => audio.has(id), () => selected.value, send))!;
-  return { tabs, audio, selected, controls, send, ids: () => controls.cards.value.map((tab) => tab.id) };
+  const readTabs = vi.fn(() => tabs);
+  const controls = scope.run(() => useNowPlaying(readTabs, () => audio, () => selected.value, send))!;
+  return { tabs, readTabs, audio, selected, controls, send, ids: () => controls.cards.value.map((tab) => tab.id) };
 }
 
 describe("Now Playing", () => {
+  it("stops reading tab snapshots when playback ends", async () => {
+    const { tabs, readTabs, audio, ids } = fixture();
+    expect(readTabs).not.toHaveBeenCalled();
+    audio.add("a");
+    await nextTick();
+    expect(ids()).toEqual(["a"]);
+    audio.clear();
+    await nextTick();
+    expect(ids()).toEqual([]);
+    readTabs.mockClear();
+    tabs[0] = { ...tabs[0], title: "Updated" };
+    await nextTick();
+    expect(readTabs).not.toHaveBeenCalled();
+  });
+
   it("keeps start order and fills the three slots with background tabs", async () => {
     const { audio, ids, selected } = fixture();
     for (const id of ["a", "b", "c", "d", "e"]) {

@@ -265,7 +265,7 @@ impl App {
     }
 
     fn publish(&mut self) {
-        let message = self.publisher.message(&self.state);
+        let message = self.publisher.message(&mut self.state);
         self.emit(message);
     }
 
@@ -664,9 +664,7 @@ impl App {
                     let targets = self
                         .state
                         .clear_targets(&self.pages.playing(), model::now_secs());
-                    for id in targets.ids {
-                        self.state.close(&id);
-                    }
+                    self.state.close_many(targets.ids.iter().map(String::as_str));
                 } else {
                     self.state.apply(&command)?;
                 }

@@ -169,13 +169,13 @@ function run(index = selected.value) {
     else if (kind.type === "action") runAction(kind.id);
   } catch (error) { b.error = String(error); }
 }
-function rowUrl(item: CommandRow) {
+const rowUrls = computed(() => results.value.map((item) => {
   const kind = item.kind;
   if (kind.type === "open" || kind.type === "history" || kind.type === "searchOn") return kind.url;
   if (kind.type === "switchTo") return b.state.tabs.find((tab) => tab.id === kind.id)?.url || "";
-  if (kind.type === "bookmark") return [...b.state.favorites, ...(b.state.pins || [])].find((mark) => mark.id === kind.id)?.url || "";
+  if (kind.type === "bookmark") return b.savedBookmarks.get(kind.id)?.url || "";
   return "";
-}
+}));
 function point(event: PointerEvent, index: number) {
   if (!pointer) { pointer = { x: event.clientX, y: event.clientY }; return; }
   if (event.clientX !== pointer.x || event.clientY !== pointer.y) selected.value = index;
@@ -285,7 +285,7 @@ onBeforeUnmount(() => {
             @pointermove="point($event, index)"
             @click="run(index)"
           >
-            <SpaceGlyph v-if="item.glyph" :icon="item.glyph" :size="16" /><Favicon v-else-if="rowUrl(item)" :url="rowUrl(item)" /><Icon v-else :name="item.icon" :size="18" />
+            <SpaceGlyph v-if="item.glyph" :icon="item.glyph" :size="16" /><Favicon v-else-if="rowUrls[index]" :url="rowUrls[index]" /><Icon v-else :name="item.icon" :size="18" />
             <span class="result-title">{{ item.kind.type === 'action' && item.kind.id === 'history-open' ? b.t(item.title) : item.title }}</span>
             <span class="result-detail">{{ item.kind.type === 'note' ? b.t(item.detail) : item.detail }}</span>
             <span v-if="index === selected && item.action" class="result-action">{{ item.action }} <kbd>↵</kbd></span>

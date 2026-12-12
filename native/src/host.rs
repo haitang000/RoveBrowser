@@ -2162,8 +2162,8 @@ impl App {
             return;
         }
         let count = entries.len();
+        self.state.close_many(entries.iter().map(|(_, _, tab)| tab.id.as_str()));
         for (_, _, tab) in &entries {
-            self.state.close(&tab.id);
             self.playing.remove(&tab.id);
         }
         let auto_created = self
@@ -7135,7 +7135,7 @@ impl ApplicationHandler<Event> for App {
         self.reconcile_codex_share();
         // Publish the latest state once after draining this turn's events.
         if self.pending_publish.replace(false) {
-            let message = self.state_publisher.message(&self.state);
+            let message = self.state_publisher.message(&mut self.state);
             self.emit(message);
         }
         if self.next_session_save.is_some_and(|due| Instant::now() >= due) {

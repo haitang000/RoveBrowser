@@ -299,9 +299,10 @@ export const useBrowser = defineStore("browser", () => {
     const id = active.value?.splitWith;
     return id ? state.value.tabs.find(tab => tab.id === id) : undefined;
   });
+  const audibleTabs = computed(() => new Set(Object.keys(audio.value).filter(id => audio.value[id])));
   const nowPlaying = useNowPlaying(
     () => state.value.tabs,
-    (id) => Boolean(audio.value[id]),
+    () => audibleTabs.value,
     () => [state.value.activeTab || undefined, splitPartner.value?.id, peek.value?.id],
     send,
   );

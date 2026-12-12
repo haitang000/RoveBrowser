@@ -28,7 +28,7 @@ const pageOf = (url: string) => url.split("#", 1)[0];
 
 export function useNowPlaying(
   tabs: () => Tab[],
-  audible: (id: string) => boolean,
+  audible: () => ReadonlySet<string>,
   selected: () => (string | undefined)[],
   send: (command: Command) => void,
 ) {
@@ -46,13 +46,19 @@ export function useNowPlaying(
   }
   onScopeDispose(() => { for (const id of actions.keys()) clear(id); });
 
-  const candidates = computed(() => tabs().map((tab) => ({
-    tab,
-    page: pageOf(tab.url),
-    audible: audible(tab.id),
-    loaded: !tab.unloaded,
-    loading: Boolean(tab.loading),
-  })));
+  const candidates = computed(() => {
+    const playing = audible();
+    // Stay unsubscribed from tab snapshots while idle. Paused and hidden
+    // cards still need navigation updates even when all audio has stopped.
+    if (!playing.size && !actions.size && !hidden.size) return [];
+    return tabs().map((tab) => ({
+      tab,
+      page: pageOf(tab.url),
+      audible: playing.has(tab.id),
+      loaded: !tab.unloaded,
+      loading: Boolean(tab.loading),
+    }));
+  });
   watch(candidates, (current, previous) => {
     const byId = new Map(current.map((item) => [item.tab.id, item]));
     const before = new Map(previous?.map((item) => [item.tab.id, item]));
@@ -106,8 +112,8 @@ export function useNowPlaying(
   function complete(id: string, ticket: number, outcome: MediaOutcome) {
     const pending = actions.get(id);
     if (pending?.phase !== "pending" || pending.ticket !== ticket) return;
-    clear(id);
     const item = candidates.value.find(({ tab }) => tab.id === id);
+    clear(id);
     if (!item?.loaded || item.page !== pending.page || outcome === "cancelled") return;
     if (outcome === "applied") {
       if (!pending.previous) {
