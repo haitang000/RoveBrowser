@@ -2,7 +2,7 @@
 import { useBrowser } from "../../stores/browser";
 import { titlebarDragRegions } from "../../lib/window-chrome";
 import Icon from "../common/Icon.vue";
-import ExtensionIcon from "./ExtensionIcon.vue";
+import PinnedExtensions from "./PinnedExtensions.vue";
 import PageToolbar from "./PageToolbar.vue";
 import { nextTick, onMounted, onBeforeUnmount, ref, watch } from "vue";
 const props = defineProps<{ split: boolean }>();
@@ -47,7 +47,7 @@ function report() {
     palette = { background: color(frame), hover: color(hover), foreground: color(foreground) };
     paletteKey = nextPalette;
   }
-  const caption = maximize.value.parentElement!.getBoundingClientRect();
+  const caption = maximize.value.closest(".titlebar-actions")!.getBoundingClientRect();
   const dragRegions = dragSurfaces().flatMap(surface => {
     const bounds = surface.getBoundingClientRect();
     if (surface.matches(".split-sidebar-top")) {
@@ -64,7 +64,7 @@ function report() {
     type: "windowChrome",
     maximize: { x: r.x, y: r.y, width: r.width, height: r.height },
     viewportWidth: innerWidth,
-    anchorLeft: props.split && !b.state.sidebarCollapsed && !b.pinnedExtensions.length,
+    anchorLeft: props.split && !b.state.sidebarCollapsed,
     dragRegions,
     ...palette,
   });
@@ -73,6 +73,7 @@ function observeChrome() {
   if (!observer || !maximize.value) return;
   observer.disconnect();
   observer.observe(maximize.value);
+  observer.observe(maximize.value.closest(".titlebar-actions")!);
   for (const surface of dragSurfaces()) {
     observer.observe(surface);
     surface.querySelectorAll(`.titlebar-identity, ${controls}`).forEach(element => observer.observe(element));
@@ -107,22 +108,11 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <header ref="header" class="window-chrome" :class="split ? 'split-window-chrome' : 'titlebar'"
-    :data-window-drag="split && b.pinnedExtensions.length ? '' : undefined">
+  <header ref="header" class="window-chrome" :class="split ? 'split-window-chrome' : 'titlebar'">
     <div v-if="!split" class="titlebar-identity" data-chrome-motion="app-name"><span class="app-name">Rove</span></div>
     <PageToolbar v-if="!split && !b.onboardingOpen" data-chrome-motion="titlebar" />
     <div class="titlebar-actions">
-      <div v-if="!b.onboardingOpen && b.pinnedExtensions.length" class="pinned-extensions"
-        role="group" :aria-label="b.t('已固定的扩展')" data-window-control>
-        <button v-for="item in b.pinnedExtensions" :key="item.id" type="button" class="icon-button pinned-extension"
-          :aria-label="item.name"
-          :title="item.name + (!item.enabled ? ' · ' + b.t('已停用') : !item.hasPage ? ' · ' + b.t('此扩展没有可打开的页面') : '')"
-          :disabled="!item.enabled || !item.hasPage" aria-haspopup="dialog"
-          :aria-expanded="b.extensionMenuAnchor?.extensionId === item.id"
-          @click="b.toggleExtensionMenu($event.currentTarget as HTMLElement, b.active?.id, item.id)">
-          <ExtensionIcon :src="item.icon" :size="16" />
-        </button>
-      </div>
+      <PinnedExtensions v-if="!split || !b.state.sidebarCollapsed" />
       <div class="window-controls">
         <button :aria-label="b.t('最小化')" :title="b.t('最小化')"
           @click="b.send({ type: 'window', action: 'minimize' })">

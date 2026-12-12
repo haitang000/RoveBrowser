@@ -334,26 +334,36 @@ kbd {
   right: calc(var(--card-inset) + 5px);
 }
 .split-window-chrome .window-controls {
+  flex-shrink: 0;
   height: var(--titlebar-height);
 }
 .split-window-chrome .window-controls button {
   width: var(--split-caption-button);
   padding: 0;
 }
-.split-with-pinned-extensions .browser-body {
-  padding-top: calc(var(--split-top) + var(--titlebar-height) + 2px);
+.split-with-pinned-extensions:not(.collapsed) .split-window-chrome {
+  --split-caption-button: clamp(22px, calc((var(--sidebar-width) - 120px) / 3), 28px);
+  left: calc(var(--sidebar-edge) + 30px);
+  max-width: calc(var(--sidebar-width) - var(--sidebar-edge) - 38px);
 }
-.split-with-pinned-extensions .split-window-chrome {
-  left: var(--card-inset);
-  right: var(--card-inset);
-  display: flex;
-  justify-content: flex-end;
-}
-.split-with-pinned-extensions .pinned-extensions {
+.split-shell .pinned-extensions {
   margin-top: 0;
+  padding-inline: 0 4px;
+  min-width: 0;
+}
+.split-window-chrome .pinned-extension {
+  flex-shrink: 1;
+  min-width: 0;
 }
 .split-with-pinned-extensions .split-sidebar-top {
   padding-left: 0;
+}
+/* Leave room for navigation and the address when the sidebar is closed. */
+.split-with-pinned-extensions.collapsed .page-pane:first-child {
+  container-type: inline-size;
+}
+@container (width < 360px) {
+  .pane-header .pinned-extensions { display: none; }
 }
 .chrome-outgoing {
   position: absolute;
@@ -981,9 +991,6 @@ kbd {
 }
 .collapsed .split-divider + .page-pane .pane-header {
   padding-right: calc(var(--split-caption-width) + 6px);
-}
-.split-with-pinned-extensions.collapsed .split-divider + .page-pane .pane-header {
-  padding-right: 4px;
 }
 .pane-header .browser-navigation {
   gap: 0;

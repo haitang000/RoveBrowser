@@ -492,6 +492,53 @@ test("split chrome aligns the panes and relocates native window buttons when the
   expect((await right.getByRole("button", { name: "关闭分屏" }).boundingBox())!.x).toBeLessThan(buttons.x);
 });
 
+test("pinned extensions share the split sidebar row without reducing pane height", async ({ page }) => {
+  const state = initialState();
+  state.activeTab = "github";
+  state.tabs.find(t => t.id === "github")!.splitWith = "wiki";
+  state.extensionPins = ["one", "two", "three", "four"];
+  state.sidebarWidth = 192;
+  await page.setViewportSize({ width: 1440, height: 852 });
+  await nativeShell(page, state);
+  const panes = page.locator(".page-pane");
+  const before = await panes.first().boundingBox();
+  await page.evaluate(ids => window.__ERA_RECEIVE__!({
+    type: "extensionsState",
+    extensions: {
+      items: ids.map(id => ({ id, name: id, enabled: true, hasPage: true, version: "1", source: "local" as const })),
+      review: null, removal: null, popup: true, busy: false, progress: null, error: null,
+    },
+  }), state.extensionPins);
+  await expect(page.locator(".split-window-chrome .pinned-extension")).toHaveCount(4);
+  const row = (await page.locator(".titlebar-actions").boundingBox())!;
+  const toggle = (await page.locator(".split-sidebar-top button").boundingBox())!;
+  expect(row.x).toBeGreaterThanOrEqual(toggle.x + toggle.width);
+  expect(row.x + row.width).toBeLessThan(before!.x);
+  expect(await page.locator(".titlebar-actions button").evaluateAll(buttons => buttons.every(button => {
+    const box = button.getBoundingClientRect();
+    return box.width >= 16 && button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  }))).toBe(true);
+  for (const pane of await panes.all()) {
+    const box = (await pane.boundingBox())!;
+    expect(box.y).toBe(row.y);
+    expect(box.height).toBe(before!.height);
+    expect(box.y).toBe(852 - box.y - box.height);
+  }
+  await expect.poll(() => page.evaluate(() => window.__windowTest.chrome?.anchorLeft)).toBe(true);
+  await expect.poll(() => page.evaluate(() => {
+    const actions = document.querySelector(".titlebar-actions")!.getBoundingClientRect();
+    return window.__windowTest.chrome?.dragRegions.every(r => r.x >= actions.right || r.x + r.width <= actions.left
+      || r.y >= actions.bottom || r.y + r.height <= actions.top);
+  })).toBe(true);
+  await page.evaluate(state => window.__ERA_RECEIVE__!({ type: "state", state }), { ...state, sidebarCollapsed: true });
+  await expect(panes.first().locator(".pinned-extensions")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__windowTest.chrome?.anchorLeft)).toBe(false);
+  expect((await panes.first().boundingBox())!.height).toBe(before!.height);
+  await page.setViewportSize({ width: 600, height: 480 });
+  await expect(panes.first().locator(".pinned-extensions")).toBeHidden();
+  await expect(panes.first().locator(".address-field")).toBeVisible();
+});
+
 test("split chrome crossfades through a quick reversal while native bounds settle immediately", async ({ page }) => {
   const single = initialState();
   single.activeTab = "github";

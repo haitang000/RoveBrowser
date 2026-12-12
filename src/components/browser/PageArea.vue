@@ -15,6 +15,7 @@ import Icon from "../common/Icon.vue";
 import Peek from "./Peek.vue";
 import NewTabPage from "./NewTabPage.vue";
 import PageToolbar from "./PageToolbar.vue";
+import PinnedExtensions from "./PinnedExtensions.vue";
 import SplitControls from "./SplitControls.vue";
 import { isSettingsUrl } from "../../lib/settings";
 import { isHistoryUrl } from "../../lib/address";
@@ -320,6 +321,7 @@ function resize(e: PointerEvent) {
   >
     <div ref="leftPane" class="page-pane" :role="other ? 'region' : undefined" :aria-label="other ? b.t('左侧窗格') : undefined">
       <PageToolbar v-if="other && b.active" :pane="b.active" data-chrome-motion="left-pane">
+        <PinnedExtensions v-if="b.state.sidebarCollapsed" />
         <button
           class="icon-button"
           :title="b.t('固定分屏组合')"
