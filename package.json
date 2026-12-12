@@ -1,6 +1,6 @@
 {
   "name": "rove",
-  "version": "0.1.5",
+  "version": "0.1.6-beta1",
   "private": true,
   "type": "module",
   "scripts": {
