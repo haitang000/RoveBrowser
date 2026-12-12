@@ -769,7 +769,7 @@ pub fn is_web(url: &str) -> bool {
         .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
 }
 
-fn local_file(input: &str) -> Option<url::Url> {
+pub(crate) fn local_file(input: &str) -> Option<url::Url> {
     if !input.get(..5).is_some_and(|prefix| prefix.eq_ignore_ascii_case("file:")) {
         return None;
     }

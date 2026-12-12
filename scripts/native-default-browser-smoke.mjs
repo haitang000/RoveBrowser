@@ -3,6 +3,7 @@
 import { chromium } from '@playwright/test';
 import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -39,7 +40,7 @@ async function send(command) { await ui.evaluate(c => window.ipc.postMessage(JSO
 async function state() { return ui.evaluate(() => window.__defaultTest.state); }
 async function launch(args) {
   port += 4;
-  child = spawn(exe,args,{env:env(),windowsHide:true,stdio:'pipe'});
+  child = spawn(exe,args,{cwd:profile,env:env(),windowsHide:true,stdio:'pipe'});
   child.stderr.on('data',data => process.stderr.write(data));
   browser = await waitFor(() => chromium.connectOverCDP(`http://127.0.0.1:${port}`),'UI debugger');
   ui = await waitFor(() => browser.contexts().flatMap(c=>c.pages()).find(p=>p.url()==='https://era.ui/index.html'),'UI page');
@@ -79,6 +80,11 @@ try {
   await forward(['--',`${base}/warm`]);
   await waitFor(async()=>(await state()).tabs.some(t=>t.url===`${base}/warm`),'warm external URL');
   checks.push('Warm link launch and shortcut activation exit without creating another profile owner');
+  const local = join(profile, '本地 页面 #100%.html');
+  await writeFile(local, '<title>Local HTML opened</title>');
+  await forward(['--', local]);
+  await waitFor(async() => (await state()).tabs.some(t => t.url === pathToFileURL(local).href && t.title === 'Local HTML opened'), 'local HTML title');
+  checks.push('Forwarded HTML path loads in WebView2 with its original filename');
   const popup = await waitFor(() => ui.context().pages().find(p => p.url().endsWith('?popup')), 'popup renderer');
   await ui.getByRole('button', { name: '浏览器菜单', exact: true }).click();
   await popup.getByRole('menuitem', { name: '设置', exact: true }).click();
@@ -94,7 +100,11 @@ try {
   checks.push('Settings registers the quoted executable and both protocols; reports Windows default status');
   await ui.screenshot({path:join(output,'settings.png')});
   const tabsBefore=(await state()).tabs.map(t=>t.id);
-  await stop(); await launch(['--',third]);
+  await stop();
+  await writeFile(join(profile, 'start.htm'), '<title>Cold HTML opened</title>');
+  await launch(['--',third,'./start.htm']);
+  await waitFor(async() => (await state()).tabs.some(t => t.url === pathToFileURL(join(profile, 'start.htm')).href && t.title === 'Cold HTML opened'), 'cold HTML title');
+  checks.push('Cold launch resolves a relative HTM path alongside an HTTP URL');
   await waitFor(async()=>(await state()).tabs.some(t=>t.url===third),'restart external URL');
   const restored=await state(); assert(tabsBefore.every(id=>restored.tabs.some(t=>t.id===id)));
   assert.deepEqual(await userChoice(),defaultsBefore);

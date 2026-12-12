@@ -14,6 +14,7 @@ use windows::{
 use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
 const CLIENT: &str = "Software\\Clients\\StartMenuInternet\\Rove";
+const HTML_ID: &str = "RoveHTML";
 const PROG_ID: &str = "RoveURL";
 
 #[derive(Serialize)]
@@ -47,29 +48,22 @@ pub fn register_at(root: &RegKey, executable: &Path) -> std::io::Result<()> {
         .ok_or_else(|| std::io::Error::other("无效的应用路径"))?;
     let command = format!("\"{path}\" -- \"%1\"");
     let icon = format!("\"{path}\",0");
-    set(
-        root,
-        &format!("Software\\Classes\\{PROG_ID}"),
-        "",
-        "Rove 网页链接",
-    )?;
+    for (id, label) in [(PROG_ID, "Rove 网页链接"), (HTML_ID, "Rove HTML 文档")] {
+        let class = format!("Software\\Classes\\{id}");
+        set(root, &class, "", label)?;
+        set(root, &format!("{class}\\DefaultIcon"), "", &icon)?;
+        set(
+            root,
+            &format!("{class}\\shell\\open\\command"),
+            "",
+            &command,
+        )?;
+    }
     set(
         root,
         &format!("Software\\Classes\\{PROG_ID}"),
         "URL Protocol",
         "",
-    )?;
-    set(
-        root,
-        &format!("Software\\Classes\\{PROG_ID}\\DefaultIcon"),
-        "",
-        &icon,
-    )?;
-    set(
-        root,
-        &format!("Software\\Classes\\{PROG_ID}\\shell\\open\\command"),
-        "",
-        &command,
     )?;
     set(root, CLIENT, "", "Rove")?;
     set(root, &format!("{CLIENT}\\DefaultIcon"), "", &icon)?;
@@ -88,6 +82,20 @@ pub fn register_at(root: &RegKey, executable: &Path) -> std::io::Result<()> {
         "Rove 网页浏览器",
     )?;
     set(root, &capabilities, "ApplicationIcon", &icon)?;
+    for ext in [".html", ".htm"] {
+        set(
+            root,
+            &format!("{capabilities}\\FileAssociations"),
+            ext,
+            HTML_ID,
+        )?;
+        set(
+            root,
+            &format!("Software\\Classes\\{ext}\\OpenWithProgids"),
+            HTML_ID,
+            "",
+        )?;
+    }
     for protocol in ["http", "https"] {
         set(
             root,
@@ -193,6 +201,28 @@ mod tests {
                 .unwrap()
                 .get_value("Rove")
                 .unwrap();
+            let html = root.open_subkey("Software\\Classes\\RoveHTML").unwrap();
+            assert!(html.get_value::<String, _>("URL Protocol").is_err());
+            assert_eq!(
+                html.open_subkey("shell\\open\\command")
+                    .unwrap()
+                    .get_value::<String, _>("")
+                    .unwrap(),
+                command
+            );
+            for ext in [".html", ".htm"] {
+                assert_eq!(
+                    root.open_subkey(format!("{app}\\FileAssociations"))
+                        .unwrap()
+                        .get_value::<String, _>(ext)
+                        .unwrap(),
+                    HTML_ID
+                );
+                root.open_subkey(format!("Software\\Classes\\{ext}\\OpenWithProgids"))
+                    .unwrap()
+                    .get_value::<String, _>(HTML_ID)
+                    .unwrap();
+            }
             for scheme in ["http", "https"] {
                 assert_eq!(
                     root.open_subkey(format!("{app}\\URLAssociations"))

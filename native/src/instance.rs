@@ -84,6 +84,29 @@ pub fn wait_for_exit(pid: u32) -> io::Result<()> {
     }
 }
 
+fn html_url(raw: &str) -> Option<String> {
+    let url = if let Some(url) = crate::model::local_file(raw) {
+        url
+    } else {
+        // Resolve relative paths before handing off to the profile owner.
+        let path = Path::new(raw);
+        if raw.starts_with('-') || (!path.is_absolute() && raw.contains(':')) {
+            return None;
+        }
+        let url = url::Url::from_file_path(std::path::absolute(path).ok()?).ok()?;
+        crate::model::local_file(url.as_str())?
+    };
+    let path = url.to_file_path().ok()?;
+    let ext = path.extension()?;
+    if !(ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm"))
+        || path.to_str()?.chars().skip(2).any(|c| c == ':')
+        || !path.is_file()
+    {
+        return None;
+    }
+    Some(url.into())
+}
+
 pub fn urls(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Vec<String>, String> {
     let mut urls = vec![];
     for arg in args {
@@ -94,7 +117,11 @@ pub fn urls(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Vec<St
         if raw.chars().any(char::is_control) {
             return Err("链接包含无效字符".into());
         }
-        urls.push(crate::import::web_url(raw).ok_or("Rove 只接受 HTTP 或 HTTPS 网页链接")?);
+        urls.push(
+            crate::import::web_url(raw)
+                .or_else(|| html_url(raw))
+                .ok_or("请提供 HTTP、HTTPS 链接或本地 HTML 文件")?,
+        );
         if urls.len() > 16 {
             return Err("一次最多打开 16 个链接".into());
         }
@@ -236,6 +263,29 @@ mod tests {
         assert!(decode(b"[\"file:///c:/secret\"]").is_none());
         assert!(decode(&vec![b' '; MAX_MESSAGE + 1]).is_none());
     }
+    #[test]
+    fn accepts_local_html_paths_and_revalidates_file_urls() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir(&dir).unwrap();
+        let page = dir.join("页面 #100%.HTML");
+        std::fs::write(&page, "").unwrap();
+        let target = url::Url::from_file_path(&page).unwrap().to_string();
+        let links = urls([page.into_os_string()]).unwrap();
+        assert_eq!(links, [target]);
+        assert_eq!(decode(&serde_json::to_vec(&links).unwrap()), Some(links));
+        let other = dir.join("page.html.txt");
+        std::fs::write(&other, "").unwrap();
+        assert!(urls([other.into_os_string()]).is_err());
+        for raw in [
+            r"\\server\share\a.html",
+            "file://server/share/a.html",
+            "javascript:a.html",
+        ] {
+            assert!(urls([raw.into()]).is_err());
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn forwards_unicode_urls_and_activation_to_profile_owner() {
         let path = std::env::temp_dir().join(format!("rove-instance-{}", uuid::Uuid::new_v4()));

@@ -72,13 +72,20 @@ Name: "{autodesktop}\Rove"; Filename: "{app}\Rove.exe"; WorkingDir: "{app}"; Tas
 [Run]
 Filename: "{app}\Rove.exe"; Description: "{cm:LaunchProgram,Rove}"; Flags: nowait postinstall skipifsilent
 
-; Offer HTTP/HTTPS handling for this user. Never overwrite UserChoice or
+; Offer HTML and HTTP/HTTPS handling for this user. Never overwrite UserChoice or
 ; Software\Classes\http(s): Windows Default Apps owns the final decision.
 [Registry]
 Root: HKCU; Subkey: "Software\Classes\{#AppRegistrationName}URL"; ValueType: string; ValueName: ""; ValueData: "Rove 网页链接"
 Root: HKCU; Subkey: "Software\Classes\{#AppRegistrationName}URL"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKCU; Subkey: "Software\Classes\{#AppRegistrationName}URL\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\Rove.exe"",0"
 Root: HKCU; Subkey: "Software\Classes\{#AppRegistrationName}URL\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Rove.exe"" -- ""%1"""
+Root: HKCU; Subkey: "Software\Classes\{#AppRegistrationName}HTML"; ValueType: string; ValueName: ""; ValueData: "Rove HTML 文档"
+Root: HKCU; Subkey: "Software\Classes\{#AppRegistrationName}HTML\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\Rove.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\{#AppRegistrationName}HTML\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Rove.exe"" -- ""%1"""
+Root: HKCU; Subkey: "Software\Classes\.html\OpenWithProgids"; ValueType: string; ValueName: "{#AppRegistrationName}HTML"; ValueData: ""
+Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\{#AppRegistrationName}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".html"; ValueData: "{#AppRegistrationName}HTML"
+Root: HKCU; Subkey: "Software\Classes\.htm\OpenWithProgids"; ValueType: string; ValueName: "{#AppRegistrationName}HTML"; ValueData: ""
+Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\{#AppRegistrationName}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".htm"; ValueData: "{#AppRegistrationName}HTML"
 Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\{#AppRegistrationName}"; ValueType: string; ValueName: ""; ValueData: "Rove"
 Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\{#AppRegistrationName}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\Rove.exe"",0"
 Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\{#AppRegistrationName}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Rove.exe"""
@@ -110,6 +117,14 @@ begin
   if CurUninstallStep <> usUninstall then Exit;
   Expected := '"' + ExpandConstant('{app}\Rove.exe') + '" -- "%1"';
   { Preserve a registration subsequently claimed by another portable copy. }
+  if RegQueryStringValue(HKCU, 'Software\Classes\{#AppRegistrationName}HTML\shell\open\command', '', Command) and
+    (CompareText(Command, Expected) = 0) then
+  begin
+    RegDeleteValue(HKCU, 'Software\Classes\.html\OpenWithProgids', '{#AppRegistrationName}HTML');
+    RegDeleteValue(HKCU, 'Software\Classes\.htm\OpenWithProgids', '{#AppRegistrationName}HTML');
+    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\{#AppRegistrationName}HTML');
+    SHChangeNotify($08000000, 0, 0, 0);
+  end;
   if RegQueryStringValue(HKCU, 'Software\Classes\{#AppRegistrationName}URL\shell\open\command', '', Command) and
     (CompareText(Command, Expected) = 0) then
   begin
