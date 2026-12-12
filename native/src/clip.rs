@@ -1,12 +1,15 @@
 //! Clip native windows, including the root frame and wry/WebView2 descendants.
 //! Regions use physical window coordinates; CSS only describes the desired shape.
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use windows::Win32::Graphics::DirectComposition::{
+    IDCompositionDevice, IDCompositionTarget, IDCompositionVisual,
+};
 use windows::{
     core::{Error, Result},
     Win32::{
-        Foundation::{HWND, RECT},
+        Foundation::{HWND, POINT, RECT},
         Graphics::Gdi::{
-            CombineRgn, CreateEllipticRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject,
+            ALTERNATE, CombineRgn, CreateEllipticRgn, CreatePolygonRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject,
             SetWindowRgn, HRGN, RGN_DIFF, RGN_OR,
         },
         UI::WindowsAndMessaging::{GetClientRect, GetWindowRect},
@@ -57,6 +60,9 @@ impl Shape {
         }
     }
     fn region(self) -> Result<Region> {
+        self.region_for_edges(false)
+    }
+    fn region_for_edges(self, smooth: bool) -> Result<Region> {
         // SAFETY: all coordinates come from bounded dimensions/radii; temporary
         // GDI handles are cleaned by Region even when an operation fails.
         unsafe {
@@ -64,27 +70,42 @@ impl Shape {
             for (corner, r) in self.radii.into_iter().enumerate().filter(|(_, r)| *r > 0) {
                 let right = corner == 1 || corner == 2;
                 let bottom = corner >= 2;
-                let x = if right { self.width - r } else { 0 };
-                let y = if bottom { self.height - r } else { 0 };
-                let ex = if right { self.width - r * 2 } else { 0 };
-                let ey = if bottom { self.height - r * 2 } else { 0 };
-                let cut = Region::new(CreateRectRgn(x, y, x + r, y + r))?;
-                let circle = Region::new(CreateEllipticRgn(ex, ey, ex + r * 2, ey + r * 2))?;
-                // Remove only the part of each corner square outside its circle.
+                let cut = if smooth {
+                    // GDI ellipses round asymmetrically. Trace the outer edge
+                    // of the partially covered pixels, mirrored on each side.
+                    let point = |x, y| POINT {
+                        x: if right { self.width - x } else { x },
+                        y: if bottom { self.height - y } else { y },
+                    };
+                    let mut points = vec![point(0, 0)];
+                    let mut x = r;
+                    for y in 0..r {
+                        while x > 0 && edge_alpha(r, r - x, r - y - 1) < 1. {
+                            x -= 1;
+                        }
+                        if x == 0 { break; }
+                        points.extend([point(x, y), point(x, y + 1)]);
+                    }
+                    if points.len() == 1 { continue; }
+                    points.push(POINT { x: points[0].x, y: points.last().unwrap().y });
+                    Region::new(CreatePolygonRgn(&points, ALTERNATE))?
+                } else {
+                    let x = if right { self.width - r } else { 0 };
+                    let y = if bottom { self.height - r } else { 0 };
+                    let ex = if right { self.width - r * 2 } else { 0 };
+                    let ey = if bottom { self.height - r * 2 } else { 0 };
+                    let cut = Region::new(CreateRectRgn(x, y, x + r, y + r))?;
+                    let circle = Region::new(CreateEllipticRgn(ex, ey, ex + r * 2, ey + r * 2))?;
+                    if CombineRgn(
+                        Some(cut.handle()), Some(cut.handle()), Some(circle.handle()), RGN_DIFF,
+                    ).0 == 0 {
+                        return Err(Error::from_thread());
+                    }
+                    cut
+                };
                 if CombineRgn(
-                    Some(cut.handle()),
-                    Some(cut.handle()),
-                    Some(circle.handle()),
-                    RGN_DIFF,
-                )
-                .0 == 0
-                    || CombineRgn(
-                        Some(result.handle()),
-                        Some(result.handle()),
-                        Some(cut.handle()),
-                        RGN_DIFF,
-                    )
-                    .0 == 0
+                    Some(result.handle()), Some(result.handle()), Some(cut.handle()), RGN_DIFF,
+                ).0 == 0
                 {
                     return Err(Error::from_thread());
                 }
@@ -114,13 +135,105 @@ impl Shape {
     }
 }
 
+// USER32 regions have binary coverage. Leave the boundary pixels in the
+// page and composite the card's surface colour above them, including above
+// the WebView2 child HWND. Only the tiny corner textures need alpha.
+fn edge_alpha(radius: i32, dx: i32, dy: i32) -> f32 {
+    let distance = (dx as f32 + 0.5).hypot(dy as f32 + 0.5);
+    (distance - radius as f32 + 0.5).clamp(0., 1.)
+}
+
+fn corner_pixels(radius: i32, corner: usize, color: [u8; 3]) -> Vec<u8> {
+    let [red, green, blue] = color;
+    let mut pixels = Vec::with_capacity((radius * radius * 4) as usize);
+    for y in 0..radius {
+        for x in 0..radius {
+            let dx = if matches!(corner, 1 | 2) { x } else { radius - x - 1 };
+            let dy = if corner >= 2 { y } else { radius - y - 1 };
+            let alpha = edge_alpha(radius, dx, dy);
+            pixels.extend([blue, green, red, 255].map(|v| (v as f32 * alpha).round() as u8));
+        }
+    }
+    pixels
+}
+
+struct Edges {
+    device: IDCompositionDevice,
+    _target: IDCompositionTarget,
+    visuals: Vec<(usize, IDCompositionVisual)>,
+    radii: [i32; 4],
+    dark: bool,
+}
+impl Edges {
+    unsafe fn new(hwnd: HWND, radii: [i32; 4], dark: bool) -> Result<Self> {
+        let device = crate::resize_surface::composition_device()?;
+        let target = device.CreateTargetForHwnd(hwnd, true)?;
+        let root = device.CreateVisual()?;
+        // The single card paints --separator (8% ink) over --surface.
+        // Split panes have a header at the top and no separator around them.
+        let (red, green, blue, _) = crate::host::surface_color(dark);
+        let mut color = [red, green, blue];
+        if radii.iter().all(|r| *r > 0) {
+            let ink = if dark { 255. } else { 0. };
+            color = color.map(|c| (c as f32 * 0.92 + ink * 0.08).round() as u8);
+        }
+        let mut visuals = Vec::new();
+        for (i, r) in radii.into_iter().enumerate().filter(|(_, r)| *r > 0) {
+            let visual = device.CreateVisual()?;
+            let pixels = corner_pixels(r, i, color);
+            visual.SetContent(&crate::resize_surface::bitmap(
+                &device, r as u32, r as u32, Some(&pixels), None,
+            )?)?;
+            root.AddVisual(&visual, false, None)?;
+            visuals.push((i, visual));
+        }
+        target.SetRoot(&root)?;
+        Ok(Self { device, _target: target, visuals, radii, dark })
+    }
+
+    unsafe fn position(&self, shape: Shape) -> Result<()> {
+        for &(i, ref visual) in &self.visuals {
+            let r = self.radii[i];
+            if matches!(i, 1 | 2) {
+                visual.SetOffsetX2((shape.width - r) as f32)?;
+            }
+            if i >= 2 {
+                visual.SetOffsetY2((shape.height - r) as f32)?;
+            }
+        }
+        self.device.Commit()
+    }
+}
+
 #[derive(Default)]
 pub struct WindowClip {
     last: Cell<Option<Shape>>,
+    page_dark: Cell<Option<bool>>,
+    edges: RefCell<Option<Edges>>,
 }
 impl WindowClip {
-    /// During a live resize, let the rectangular HWND follow its bounds without
-    /// allocating a new GDI region and invalidating the whole WebView each frame.
+    pub fn page(dark: bool) -> Self {
+        Self { page_dark: Cell::new(Some(dark)), ..Self::default() }
+    }
+    pub fn set_dark(&self, dark: bool) {
+        if self.page_dark.get().is_some() {
+            self.page_dark.set(Some(dark));
+        }
+    }
+
+    fn smooth(&self, hwnd: HWND, shape: Shape, dark: bool) -> Result<()> {
+        let mut edges = self.edges.borrow_mut();
+        // SAFETY: each page owns a clip for one live HWND on the UI thread.
+        unsafe {
+            if edges.as_ref().is_none_or(|e| e.radii != shape.radii || e.dark != dark) {
+                edges.take();
+                *edges = Some(Edges::new(hwnd, shape.radii, dark)?);
+            }
+            edges.as_ref().unwrap().position(shape)
+        }
+    }
+
+    /// Fullscreen pages have no card around them.
     pub fn clear(&self, hwnd: HWND) -> Result<()> {
         if self.last.get().is_some() {
             // SAFETY: USER32 releases the installed region. The following bounds
@@ -128,6 +241,7 @@ impl WindowClip {
             if unsafe { SetWindowRgn(hwnd, None, false) } == 0 {
                 return Err(Error::from_thread());
             }
+            self.edges.borrow_mut().take();
             self.last.set(None);
         }
         Ok(())
@@ -243,10 +357,20 @@ impl WindowClip {
     }
 
     fn apply_shape(&self, hwnd: HWND, shape: Shape) -> Result<()> {
-        if shape.width <= 0 || shape.height <= 0 || self.last.get() == Some(shape) {
+        if shape.width <= 0 || shape.height <= 0 {
             return Ok(());
         }
-        let mut region = shape.region()?;
+        let dark = self.page_dark.get().filter(|_| shape.radii != [0; 4]);
+        if self.last.get() == Some(shape) && self.edges.borrow().as_ref().map(|e| e.dark) == dark {
+            return Ok(());
+        }
+        let mut region = if dark.is_some_and(|d| self.smooth(hwnd, shape, d).is_ok()) {
+            shape.region_for_edges(true)?
+        } else {
+            // Keep the ordinary rounded region if composition is unavailable.
+            self.edges.borrow_mut().take();
+            shape.region()?
+        };
         // SAFETY: ownership transfers only on success. On failure the RAII guard
         // still deletes it; never delete a region installed on a window.
         if unsafe { SetWindowRgn(hwnd, Some(region.handle()), true) } == 0 {
@@ -265,6 +389,35 @@ mod tests {
     fn contains(region: &Region, x: i32, y: i32) -> bool {
         unsafe { PtInRegion(region.handle(), x, y).as_bool() }
     }
+    #[test]
+    fn page_edges_blend_only_the_arc_and_mirror_at_every_corner() {
+        for r in [7, 11, 14] {
+            let pixels = corner_pixels(r, 0, [255; 3]);
+            assert_eq!(&pixels[..4], &[255; 4]);
+            assert_eq!(&pixels[pixels.len() - 4..], &[0; 4]);
+            assert!(pixels.chunks_exact(4).any(|p| (1..255).contains(&p[3])));
+            for corner in 0..4 {
+                let dark = corner_pixels(r, corner, [30, 30, 32]);
+                let region = Shape::new(100, 60, [r as f64; 4], 1.)
+                    .region_for_edges(true).unwrap();
+                for y in 0..r {
+                    for x in 0..r {
+                        let right = corner == 1 || corner == 2;
+                        let bottom = corner >= 2;
+                        let u = if right { r - x - 1 } else { x };
+                        let v = if bottom { r - y - 1 } else { y };
+                        let alpha = pixels[((y * r + x) * 4 + 3) as usize];
+                        assert_eq!(dark[((v * r + u) * 4 + 3) as usize], alpha);
+                        if alpha < 255 {
+                            assert!(contains(&region, if right { 99 - x } else { x },
+                                if bottom { 59 - y } else { y }));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn single_page_clips_all_four_real_gdi_corners() {
         let r = Shape::new(100, 60, [7.; 4], 1.).region().unwrap();
@@ -365,7 +518,7 @@ mod tests {
             assert_ne!(unsafe { GetWindowRgn(window.0, actual.handle()) }.0, 0);
             let expected = Shape::new(width, height, corners, scale).region().unwrap();
             assert!(unsafe { EqualRgn(actual.handle(), expected.handle()) }.as_bool());
-            // Live resize removes the old width-dependent region once. Restoring
+            // Fullscreen removes the old width-dependent region once. Restoring
             // at the same dimensions must recreate it instead of hitting a cache.
             clip.clear(window.0).unwrap();
             clip.clear(window.0).unwrap();

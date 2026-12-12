@@ -158,6 +158,10 @@ function adjustSplitRatio(direction: -1 | 1) {
   const next = clampSplitRatio(current + direction * 0.05, width);
   if (next !== current) commitSplitRatio(id, partner, next);
 }
+function slotRect(e: HTMLElement) {
+  const frame = other.value ? e.parentElement! : container.value!;
+  return pageClip(e.getBoundingClientRect(), frame.getBoundingClientRect(), getComputedStyle(frame));
+}
 function layout() {
   // Native sidebar capture owns the HWNDs and renderer viewports. Feedback
   // changes only the shell; sending its intermediate bounds back creates a loop.
@@ -172,10 +176,7 @@ function layout() {
   const popup = { x: card.x + container.value.clientLeft, y: card.y + container.value.clientTop, width: container.value.clientWidth, height: container.value.clientHeight };
   if (popup.x !== b.popupArea.x || popup.y !== b.popupArea.y || popup.width !== b.popupArea.width || popup.height !== b.popupArea.height)
     b.popupArea = popup;
-  const rect = (e: HTMLElement) => {
-    const frame = other.value ? e.parentElement! : container.value!;
-    return pageClip(e.getBoundingClientRect(), frame.getBoundingClientRect(), getComputedStyle(frame));
-  };
+
   // ResizeObserver runs after layout and before paint. Report this frame's
   // geometry now; another rAF leaves native pages one frame behind the sidebar.
   reported = {
@@ -183,8 +184,8 @@ function layout() {
       const r = !b.state.sidebarCollapsed && document.querySelector('.sidebar-resize-handle')?.getBoundingClientRect();
       return r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
     })(),
-    primary: rect(primary.value),
-    secondary: secondary.value ? rect(secondary.value) : null,
+    primary: slotRect(primary.value),
+    secondary: secondary.value ? slotRect(secondary.value) : null,
   };
   b.send({
     type: "layout",
@@ -203,10 +204,9 @@ function resizeSidebar(delta: number) {
     const gap = secondary.x - reported.primary.x - primary.width;
     const width = Math.max(0, total - delta);
     primary.width = Math.floor(width * clampSplitRatio(preferredRatio.value, width));
+    if (width > 0) displayRatio(primary.width / width);
     secondary = { ...secondary, x: primary.x + primary.width + gap, width: width - primary.width };
   } else primary.width = Math.max(0, primary.width - delta);
-  primary.corners = [0, 0, 0, 0];
-  if (secondary) secondary.corners = [0, 0, 0, 0];
   reported = { primary, secondary, sidebar: reported.sidebar ? { ...reported.sidebar, x: reported.sidebar.x + delta } : null };
   b.send({ type: 'layout', ...reported, liveResize: true, viewport: { width: innerWidth, height: innerHeight } });
 }
@@ -261,12 +261,11 @@ function resize(e: PointerEvent) {
   const grabOffset = e.clientX - handle.getBoundingClientRect().x;
   const area = container.value!;
   const card = area.getBoundingClientRect();
-  const primaryRect = primary.value!.getBoundingClientRect();
-  const secondaryRect = secondary.value!.getBoundingClientRect();
+  const primaryRect = slotRect(primary.value!);
+  const secondaryRect = slotRect(secondary.value!);
   const gap = handle.offsetWidth;
   const width = availableSplitWidth();
   let draggedRatio: number | undefined;
-  const rect = (r: DOMRect) => ({ x: r.x, y: r.y, width: r.width, height: r.height, corners: [0, 0, 0, 0] });
   handle.setPointerCapture(e.pointerId);
   // Pointer capture keeps dragging over native pages without covering them.
   // Only the live viewport bounds change; no overlay or thumbnail is needed.
@@ -287,8 +286,8 @@ function resize(e: PointerEvent) {
     // or a paint callback. Native keeps only the latest pending dimensions.
     b.send({ type: 'layout', liveResize: true,
       viewport: { width: innerWidth, height: innerHeight },
-      primary: { ...rect(primaryRect), width: leftWidth },
-      secondary: { ...rect(secondaryRect), x: primaryRect.x + leftWidth + gap, width: width - leftWidth },
+      primary: { ...primaryRect, width: leftWidth },
+      secondary: { ...secondaryRect, x: primaryRect.x + leftWidth + gap, width: width - leftWidth },
     });
   };
   const finish = (commit = false) => {

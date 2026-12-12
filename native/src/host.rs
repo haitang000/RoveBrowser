@@ -109,7 +109,7 @@ fn app_icon() -> Result<Icon, Box<dyn std::error::Error>> {
     let (width, height) = image.dimensions();
     Ok(Icon::from_rgba(image.into_raw(), width, height)?)
 }
-fn surface_color(dark: bool) -> wry::RGBA {
+pub(crate) fn surface_color(dark: bool) -> wry::RGBA {
     if dark {
         (30, 30, 32, 255)
     } else {
@@ -358,6 +358,7 @@ impl Page {
                 wry::Theme::Light
             })?;
             self.view.set_background_color(if self.transparent { (0, 0, 0, 0) } else { surface_color(dark) })?;
+            self.clip.set_dark(dark);
             self.dark.set(dark);
             self.error_page.set_theme(&self.view, dark);
         }
@@ -2556,7 +2557,7 @@ impl App {
             view,
             save_path,
             url: tab.url.clone(),
-            clip: Rc::new(WindowClip::default()),
+            clip: Rc::new(WindowClip::page(self.state.theme == "dark")),
             thumbnail_version: 0,
             thumbnail_attempt: None,
             visible: Cell::new(false),
@@ -3469,13 +3470,11 @@ impl App {
                     && page.visible.get() && !page.resize_surface.dragging()
                     && !page.resize_surface.relocating() && !self.resize_appearance.reduce_motion {
                     if let Some(bounds) = page.bounds.get() {
-                        page.clip.clear(page.view.hwnd())?;
                         page.resize_surface.begin_blur(bounds, r.corners, window.scale_factor())?;
                     }
                 }
-                if self.live_resize { page.clip.clear(page.view.hwnd())?; }
                 page.set_window_bounds(self.bounds(r), window.scale_factor())?;
-                if !self.live_resize && !page.resize_surface.dragging() {
+                if !page.resize_surface.dragging() {
                     page.clip.apply_with_cutouts(page.view.hwnd(), r.corners, window.scale_factor(), page_cutouts(r))?;
                 }
                 visibility_changed |= !page.visible.get();
@@ -6942,7 +6941,6 @@ impl ApplicationHandler<Event> for App {
                         }
                         self.layout_viewport = Some(current);
                         // The pages reflow now, even if the shell's JS is busy.
-                        // Its next layout restores the rounded card decoration.
                         self.live_resize = true;
                         if let Err(e) = self.sync_page_bounds() { self.error(e); }
                     }

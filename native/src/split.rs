@@ -40,7 +40,6 @@ pub struct Pane {
 impl Pane {
     pub(crate) fn begin_preview(&self, rect: Rect, scale: f64) {
         if let Some(bounds) = self.bounds.get() {
-            let _ = self.clip.clear(self.hwnd);
             if let Err(error) = self.surface.begin(bounds, rect.corners, scale) {
                 eprintln!("Rove resize surface unavailable: {error}");
             }
@@ -81,7 +80,6 @@ impl Pane {
         Ok(())
     }
     pub(crate) fn move_window(&self, rect: Rect, scale: f64) -> Result<()> {
-        self.clip.clear(self.hwnd)?;
         let next = [
             (rect.x * scale).round() as i32,
             (rect.y * scale).round() as i32,
@@ -110,7 +108,7 @@ impl Pane {
             }
             self.bounds.set(Some(next));
         }
-        Ok(())
+        self.clip.apply(self.hwnd, rect.corners, scale)
     }
     pub(crate) fn reflow(&self) -> Result<()> {
         if self.surface.dragging() {

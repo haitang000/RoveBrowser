@@ -156,7 +156,10 @@ for (const split of [false, true]) test(`native ${split ? "split" : "single"} pa
         return Math.max(Math.abs(actual.x - reported.x), Math.abs(actual.width - reported.width));
       }));
     })).toBeLessThan(0.1);
-    expect(await page.evaluate(() => window.__sidebarTest.layout!.liveResize)).toBe(true);
+    const layout = await page.evaluate(() => window.__sidebarTest.layout!);
+    expect(layout.liveResize).toBe(true);
+    expect(layout.primary.corners).toEqual(split ? [0, 0, 8, 8] : [7, 7, 7, 7]);
+    if (split) expect(layout.secondary?.corners).toEqual([0, 0, 8, 8]);
     expect(await page.evaluate(() => window.__sidebarTest.writes)).toEqual([]);
   }
   await page.mouse.up();

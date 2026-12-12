@@ -650,7 +650,8 @@ test("split dragging updates both live pane bounds without opening an overlay", 
   await page.mouse.move(start.x + 2, start.y + 100);
   await expect(page.locator('.page-area')).toHaveCSS('border-radius', '8px');
   await page.mouse.move(start.x + 8, start.y + 100);
-  await expect(page.locator('.page-area')).toHaveCSS('border-radius', '0px');
+  await expect(page.locator('.page-area')).toHaveCSS('border-radius', '8px');
+  await expect(page.locator('.split .page-pane').first()).toHaveCSS('border-radius', '8px');
   await expect(page.locator('.page-area')).toHaveCSS('box-shadow', 'none');
   await expect.poll(() => page.evaluate(() => (window.__windowTest.layout as Layout & { liveResize: boolean })?.liveResize)).toBe(true);
   for (const delta of [7, 160, -220, 1200, -1200, 80]) {
@@ -733,7 +734,8 @@ test("native split feedback updates the shell without sending a resize back whil
   });
   await expect(divider).toHaveAttribute('aria-valuenow', '60');
   await expect.poll(guideOpacity).toBe('1');
-  await expect(page.locator('.page-area')).toHaveCSS('border-radius', '0px');
+  await expect(page.locator('.page-area')).toHaveCSS('border-radius', '8px');
+  await expect(page.locator('.split .page-pane').first()).toHaveCSS('border-radius', '8px');
   expect(await page.evaluate(() => window.__windowTest.layoutCount)).toBe(0);
   await page.evaluate(() => window.__ERA_RECEIVE__!({ type: 'splitResize', id: 'github', other: 'wiki', ratio: 0.6, resizing: false, preferredRatio: 0.6 }));
   await expect.poll(guideOpacity).toBe('0');
