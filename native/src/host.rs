@@ -305,10 +305,15 @@ impl Page {
         let size = bounds.size.to_physical::<i32>(scale);
         let next = [position.x, position.y, size.width, size.height];
         if self.bounds.get() != Some(next) {
-            if self.resize_surface.relocating() {
-                // Keep the original renderer frozen until its snapshot arrives.
-                self.bounds.set(Some(next));
-                return Ok(());
+            if let Some(target) = self.resize_surface.relocation_target() {
+                if target == next {
+                    // Keep the original renderer frozen until its snapshot arrives.
+                    self.bounds.set(Some(next));
+                    return Ok(());
+                }
+                // The completion commits a fixed destination. Finish it before
+                // applying newer geometry so it cannot overwrite this layout.
+                self.resize_surface.end();
             }
             if self.resize_surface.dragging() {
                 self.resize_surface.resize(next)?;
@@ -721,7 +726,9 @@ pub fn run(update_message: Option<String>) -> Result<(), Box<dyn std::error::Err
         split_handle: None,
         sidebar_handle: None,
         resize_appearance: crate::resize_surface::Appearance::default(),
-        presented_split: None,
+        // A restored pair has no single-pane presentation to animate from.
+        presented_split: state.active().and_then(|tab| tab.split_with.as_ref())
+            .map(|other| (state.active_tab.clone(), other.clone())),
         split_entry_pending: false,
         split_exit: None,
         split_exit_ticket: 0,

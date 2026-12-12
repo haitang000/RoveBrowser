@@ -227,10 +227,14 @@ impl Surface {
             .is_some_and(|f| !f.restored.get() && f.motion.borrow().dragging())
     }
     pub fn relocating(&self) -> bool {
+        self.relocation_target().is_some()
+    }
+    pub fn relocation_target(&self) -> Option<[i32; 4]> {
         self.frame
             .borrow()
             .as_ref()
-            .is_some_and(|f| !f.restored.get() && f.relocation.borrow().is_some())
+            .filter(|f| !f.restored.get())
+            .and_then(|f| f.relocation.borrow().as_ref().map(|moving| moving.to))
     }
     pub fn relocate(
         &self,

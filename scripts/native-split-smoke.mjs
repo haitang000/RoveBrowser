@@ -191,14 +191,21 @@ try {
   await send({ type: 'swapSplit', id: leftId, other: rightId });
   await waitFor(async () => (await ui.getByRole('tab', { selected: true }).getAttribute('data-tab-id')) === rightId, 'split swapped');
   await waitFor(() => savedState().activeTab === rightId, 'swapped order written to SQLite');
+  await send({ type: 'sidebarWidth', width: 312 });
+  await waitFor(() => savedState().sidebarWidth === 312, 'custom sidebar width persisted');
   await stop();
   await launch();
   pageBrowser = await connectPages();
   const restoredPanes = await Promise.all([site('/right-next'), site('/left')]);
   await ui.locator('.split-divider').waitFor();
+  await ui.waitForFunction(() => document.querySelector('.sidebar-track').offsetWidth === 312);
   const verifyPaneRatio = label => waitFor(async () => {
     const slots = await ui.locator('.webview-slot').evaluateAll(slots => slots.map(slot => slot.getBoundingClientRect().width));
-    if (Math.abs(slots[0] / (slots[0] + slots[1]) - (1 - expected)) >= 0.003) return false;
+    // A narrow window can temporarily constrain the saved ratio to a 260px pane.
+    const available = slots[0] + slots[1];
+    const minimum = Math.min(available / 2, Math.max(260, available * 0.2));
+    const target = Math.max(minimum, Math.min(available - minimum, available * (1 - expected)));
+    if (Math.abs(slots[0] - target) > 1) return false;
     const widths = await Promise.all(restoredPanes.map(page => page.evaluate(() => innerWidth)));
     return widths.every((width, index) => Math.abs(width - slots[index]) <= 1);
   }, label);
@@ -207,6 +214,9 @@ try {
   await waitFor(async () => await ui.locator('.sidebar-track').evaluate(track =>
     track.getBoundingClientRect().width) === 420, 'sidebar adjusted');
   await verifyPaneRatio('sidebar width changes preserve the restored WebView2 proportions');
+  await send({ type: 'sidebarWidth', width: 312 });
+  await ui.waitForFunction(() => document.querySelector('.sidebar-track').offsetWidth === 312);
+  await verifyPaneRatio('preferred proportions return when the sidebar shrinks');
   await ui.getByRole('button', { name: '关闭分屏' }).click();
   await ui.locator('.titlebar').waitFor();
   const report = { passed: true, profile, hits, ...metrics };

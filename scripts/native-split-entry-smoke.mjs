@@ -148,6 +148,21 @@ try {
 
   await unsplit(); mark = events.length;
   await split();
+  await waitFor(() => since(mark, 'split-move').length === 1, 'entry before sidebar preference settles');
+  await ui.locator('.sidebar-track').evaluate(track => { track.style.transition = 'none'; });
+  await send({ type: 'sidebarWidth', width: 312 });
+  await ui.waitForFunction(() => document.querySelector('.sidebar-track').offsetWidth === 312);
+  await finished(mark);
+  // Cancellation releases the previews before WebView2 processes SetBounds.
+  const updatedSlots = await ui.locator('.webview-slot').evaluateAll(nodes => nodes.map(node => node.clientWidth));
+  await Promise.all([left, right].map((page, i) =>
+    page.waitForFunction(width => Math.abs(innerWidth - width) <= 1, updatedSlots[i], { timeout: 3000 })));
+  await geometry();
+  checks.push('a late sidebar width supersedes the original split destination');
+  await ui.locator('.sidebar-track').evaluate(track => track.style.removeProperty('transition'));
+
+  await unsplit(); mark = events.length;
+  await split();
   await waitFor(() => since(mark, 'split-move').length === 1, 'original starts moving');
   await unsplit();
   await finished(mark);
