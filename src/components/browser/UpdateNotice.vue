@@ -23,21 +23,23 @@ const label = computed(() => {
 </script>
 
 <template>
-  <Transition name="update">
-    <div v-if="label" class="update-notice" aria-live="polite" :title="b.message(b.updateStatus.message)">
-      <Icon v-if="offer" name="reload" :size="20" />
-      <svg v-else class="update-ring" viewBox="0 0 20 20"
-        :role="percent == null ? undefined : 'progressbar'" :aria-hidden="percent == null"
-        :aria-label="b.t('正在下载更新')" :aria-valuenow="percent">
-        <circle cx="10" cy="10" r="9" :opacity="percent == null ? 0 : 0.2" />
-        <circle cx="10" cy="10" r="9" pathLength="100" stroke-dasharray="100"
-          stroke-linecap="round" :stroke-dashoffset="100 - (percent ?? 75)" />
-      </svg>
-      <div class="copy">
-        <div>{{ label }}</div>
-        <small v-if="offer">{{ b.t("重启以应用更新") }}</small>
+  <Transition name="sidebar-card">
+    <div v-if="label" class="sidebar-card-slot">
+      <div class="update-notice" aria-live="polite" :title="b.message(b.updateStatus.message)">
+        <Icon v-if="offer" name="reload" :size="20" />
+        <svg v-else class="update-ring" viewBox="0 0 20 20"
+          :role="percent == null ? undefined : 'progressbar'" :aria-hidden="percent == null"
+          :aria-label="b.t('正在下载更新')" :aria-valuenow="percent">
+          <circle cx="10" cy="10" r="9" :opacity="percent == null ? 0 : 0.2" />
+          <circle cx="10" cy="10" r="9" pathLength="100" stroke-dasharray="100"
+            stroke-linecap="round" :stroke-dashoffset="100 - (percent ?? 75)" />
+        </svg>
+        <div class="copy">
+          <div>{{ label }}</div>
+          <small v-if="offer">{{ b.t("重启以应用更新") }}</small>
+        </div>
+        <button v-if="offer" type="button" @click="b.installUpdate(offer)">{{ b.t("重启") }}</button>
       </div>
-      <button v-if="offer" type="button" @click="b.installUpdate(offer)">{{ b.t("重启") }}</button>
     </div>
   </Transition>
 </template>
@@ -48,7 +50,6 @@ const label = computed(() => {
   flex: none;
   align-items: center;
   gap: 10px;
-  margin: 4px 0;
   padding: 11px 14px;
   border-radius: var(--radius-field);
   background: color-mix(in srgb, var(--panel) 96%, var(--frame));
@@ -78,8 +79,6 @@ button:hover { background: #555e9e; }
 @media (prefers-reduced-motion: no-preference) {
   .update-ring { animation: spin .85s linear infinite; }
   .update-ring circle { transition: stroke-dashoffset 280ms var(--ease-out), opacity 200ms ease-out; }
-  .update-enter-active, .update-leave-active { transition: opacity 150ms, transform 150ms var(--ease-out); }
-  .update-enter-from, .update-leave-to { opacity: 0; transform: translateY(5px); }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 </style>

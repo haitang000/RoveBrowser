@@ -13,7 +13,34 @@ html[data-reduce-motion="true"] :is(.bubble-enter-active, .bubble-leave-active) 
   :is(.bubble-enter-active, .bubble-leave-active) .bubble-surface { transition: none !important; transform: none; }
 }
 
+/* Keep the content at its natural height while the sidebar makes room for it. */
+.sidebar-card-slot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: start;
+  flex: none;
+  margin-block: var(--card-margin, 4px);
+}
+.sidebar-card-leave-active { pointer-events: none; }
+
 @media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion="true"]) .now-playing-stack {
+    transition: margin-block var(--motion-standard) var(--ease-out);
+  }
+  :root:not([data-reduce-motion="true"]) :is(.sidebar-card-enter-active, .sidebar-card-leave-active) {
+    overflow: clip;
+    transition: grid-template-rows var(--motion-standard) var(--ease-out),
+      margin-block var(--motion-standard) var(--ease-out), opacity var(--motion-selection) ease;
+  }
+  :root:not([data-reduce-motion="true"]) :is(.sidebar-card-enter-from, .sidebar-card-leave-to) {
+    grid-template-rows: minmax(0, 0fr);
+    margin-block: 0;
+    opacity: 0;
+  }
+  :root:not([data-reduce-motion="true"]) .sidebar-card-move {
+    transition: transform var(--motion-standard) var(--ease-out);
+  }
   :root:not([data-reduce-motion="true"]) .sidebar {
     transition-property: transform, opacity, --row-height, --row-gap, --row-padding-block,
       --row-padding-inline, --sidebar-list-inset, --favorite-gap;

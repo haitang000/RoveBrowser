@@ -66,7 +66,7 @@ async function hide(tab: Tab, event: MouseEvent) {
   if (event.detail !== 0) return;
   const stack = (event.currentTarget as HTMLButtonElement).closest(".now-playing-stack")!;
   await nextTick();
-  const sources = stack.querySelectorAll<HTMLButtonElement>(".now-playing-card:not(.now-playing-leave-active) .now-playing-source");
+  const sources = stack.querySelectorAll<HTMLButtonElement>(".sidebar-card-slot:not(.sidebar-card-leave-active) .now-playing-source");
   const next = sources[Math.min(index, sources.length - 1)];
   (next ?? stack.closest(".sidebar")?.querySelector<HTMLButtonElement>(".browser-menu-trigger"))?.focus();
 }
@@ -74,81 +74,85 @@ async function hide(tab: Tab, event: MouseEvent) {
 
 <template>
   <TransitionGroup
-    name="now-playing"
+    name="sidebar-card"
     tag="section"
     class="now-playing-stack"
     :aria-label="b.t('正在播放')"
     :aria-hidden="cards.length === 0 || undefined"
   >
-    <article
+    <div
       v-for="{ tab, title, paused, pending, playing, playback, glow } in cards"
       :key="tab.id"
-      class="now-playing-card"
-      :class="{
-        'has-artwork': glow,
-        'artwork-playing': glow && playing,
-        'artwork-dark': b.state.theme === 'dark',
-        'motion-reduced': b.settings.reduceMotion,
-      }"
-      role="group"
-      :aria-label="title"
+      class="sidebar-card-slot"
     >
-      <span class="now-playing-glow" :style="glow" aria-hidden="true" />
-      <div class="now-playing-controls">
-        <button
-          type="button"
-          class="now-playing-action now-playing-source"
-          :aria-label="b.t('转到正在播放的标签页：{name}', { name: title })"
-          :title="title + ' · ' + tab.url"
-          @click="b.send({ type: 'activate', id: tab.id })"
-        >
-          <Favicon :url="tab.url" :favicon="tab.favicon" />
-          <span v-if="playing" class="now-playing-notes" aria-hidden="true">
-            <Icon name="musicNotes" :size="13" />
-            <Icon name="musicNote" :size="10" />
-            <Icon name="musicNotes" :size="9" />
-          </span>
-        </button>
-        <button type="button" class="now-playing-action" :disabled="!playback?.previous"
-          :aria-label="b.t('上一首')" :title="b.t('上一首')" @click="b.controlMedia(tab, 'previous')"
-        ><Icon name="mediaPrevious" :size="17" /></button>
-        <button type="button" class="now-playing-action now-playing-toggle" :aria-disabled="pending || undefined"
-          :aria-label="b.t(paused ? '继续播放' : '暂停播放')" :title="b.t(paused ? '继续播放' : '暂停播放')"
-          @click="b.toggleMedia(tab)"
-        ><Icon :name="paused ? 'mediaPlay' : 'mediaPause'" :size="17" /></button>
-        <button type="button" class="now-playing-action" :disabled="!playback?.next"
-          :aria-label="b.t('下一首')" :title="b.t('下一首')" @click="b.controlMedia(tab, 'next')"
-        ><Icon name="mediaNext" :size="17" /></button>
-        <button type="button" class="now-playing-action"
-          :aria-label="b.t(tab.muted ? '取消静音标签页' : '静音标签页')"
-          :title="b.t(tab.muted ? '取消静音标签页' : '静音标签页')" @click="b.toggleMute(tab)"
-        ><Icon :name="tab.muted ? 'mediaMuted' : 'mediaVolume'" :size="17" /></button>
-      </div>
-      <div class="now-playing-expansion">
-        <div class="now-playing-details">
-          <div class="now-playing-header">
-            <NowPlayingTitle :title="title" :reduced="b.settings.reduceMotion || b.state.sidebarCollapsed" />
-            <button type="button" class="now-playing-action" :disabled="!playback?.pictureInPicture"
-              :aria-label="b.t('画中画')" :title="b.t('画中画')" @click="b.controlMedia(tab, 'pictureInPicture')"
-            ><Icon name="mediaPictureInPicture" :size="16" /></button>
-            <button type="button" class="now-playing-action"
-              :aria-label="b.t('隐藏播放卡片')" :title="b.t('隐藏播放卡片')" @click="hide(tab, $event)"
-            ><Icon name="close" :size="16" /></button>
-          </div>
-          <div class="now-playing-timeline">
-            <span>{{ formatTime(playback?.position) }}</span>
-            <input type="range" class="now-playing-progress" min="0" :max="playback?.duration ?? 1" step="any"
-              :value="playback?.position ?? 0" :aria-label="b.t('播放进度')"
-              :aria-valuetext="formatTime(playback?.position)" :disabled="!playback?.seekable"
-              :style="{ '--progress': `${playback?.duration ? (playback.position ?? 0) / playback.duration * 100 : 0}%` }"
-              @input="previewSeek"
-              @change="seek(tab, $event)"
-            />
-            <span>{{ formatTime(playback?.duration) }}</span>
+      <article
+        class="now-playing-card"
+        :class="{
+          'has-artwork': glow,
+          'artwork-playing': glow && playing,
+          'artwork-dark': b.state.theme === 'dark',
+          'motion-reduced': b.settings.reduceMotion,
+        }"
+        role="group"
+        :aria-label="title"
+      >
+        <span class="now-playing-glow" :style="glow" aria-hidden="true" />
+        <div class="now-playing-controls">
+          <button
+            type="button"
+            class="now-playing-action now-playing-source"
+            :aria-label="b.t('转到正在播放的标签页：{name}', { name: title })"
+            :title="title + ' · ' + tab.url"
+            @click="b.send({ type: 'activate', id: tab.id })"
+          >
+            <Favicon :url="tab.url" :favicon="tab.favicon" />
+            <span v-if="playing" class="now-playing-notes" aria-hidden="true">
+              <Icon name="musicNotes" :size="13" />
+              <Icon name="musicNote" :size="10" />
+              <Icon name="musicNotes" :size="9" />
+            </span>
+          </button>
+          <button type="button" class="now-playing-action" :disabled="!playback?.previous"
+            :aria-label="b.t('上一首')" :title="b.t('上一首')" @click="b.controlMedia(tab, 'previous')"
+          ><Icon name="mediaPrevious" :size="17" /></button>
+          <button type="button" class="now-playing-action now-playing-toggle" :aria-disabled="pending || undefined"
+            :aria-label="b.t(paused ? '继续播放' : '暂停播放')" :title="b.t(paused ? '继续播放' : '暂停播放')"
+            @click="b.toggleMedia(tab)"
+          ><Icon :name="paused ? 'mediaPlay' : 'mediaPause'" :size="17" /></button>
+          <button type="button" class="now-playing-action" :disabled="!playback?.next"
+            :aria-label="b.t('下一首')" :title="b.t('下一首')" @click="b.controlMedia(tab, 'next')"
+          ><Icon name="mediaNext" :size="17" /></button>
+          <button type="button" class="now-playing-action"
+            :aria-label="b.t(tab.muted ? '取消静音标签页' : '静音标签页')"
+            :title="b.t(tab.muted ? '取消静音标签页' : '静音标签页')" @click="b.toggleMute(tab)"
+          ><Icon :name="tab.muted ? 'mediaMuted' : 'mediaVolume'" :size="17" /></button>
+        </div>
+        <div class="now-playing-expansion">
+          <div class="now-playing-details">
+            <div class="now-playing-header">
+              <NowPlayingTitle :title="title" :reduced="b.settings.reduceMotion || b.state.sidebarCollapsed" />
+              <button type="button" class="now-playing-action" :disabled="!playback?.pictureInPicture"
+                :aria-label="b.t('画中画')" :title="b.t('画中画')" @click="b.controlMedia(tab, 'pictureInPicture')"
+              ><Icon name="mediaPictureInPicture" :size="16" /></button>
+              <button type="button" class="now-playing-action"
+                :aria-label="b.t('隐藏播放卡片')" :title="b.t('隐藏播放卡片')" @click="hide(tab, $event)"
+              ><Icon name="close" :size="16" /></button>
+            </div>
+            <div class="now-playing-timeline">
+              <span>{{ formatTime(playback?.position) }}</span>
+              <input type="range" class="now-playing-progress" min="0" :max="playback?.duration ?? 1" step="any"
+                :value="playback?.position ?? 0" :aria-label="b.t('播放进度')"
+                :aria-valuetext="formatTime(playback?.position)" :disabled="!playback?.seekable"
+                :style="{ '--progress': `${playback?.duration ? (playback.position ?? 0) / playback.duration * 100 : 0}%` }"
+                @input="previewSeek"
+                @change="seek(tab, $event)"
+              />
+              <span>{{ formatTime(playback?.duration) }}</span>
+            </div>
           </div>
         </div>
-      </div>
-    </article>
+      </article>
+    </div>
   </TransitionGroup>
 </template>
 
@@ -157,9 +161,9 @@ async function hide(tab: Tab, event: MouseEvent) {
   position: relative;
   display: grid;
   flex: 0 0 auto;
-  gap: 4px;
 }
-.now-playing-stack:not(:empty) { margin: 4px 0; }
+.now-playing-stack:not([aria-hidden="true"]) { margin-block: 2px; }
+.now-playing-stack .sidebar-card-slot { --card-margin: 2px; }
 .now-playing-card {
   --playing-reveal: var(--motion-standard);
   position: relative;
@@ -350,19 +354,6 @@ async function hide(tab: Tab, event: MouseEvent) {
   transition: opacity var(--motion-quick) ease;
 }
 .now-playing-progress:not(:disabled):is(:hover, :focus-visible)::-webkit-slider-thumb { opacity: 1; }
-.now-playing-move,
-.now-playing-enter-active,
-.now-playing-leave-active {
-  transition: grid-template-rows var(--playing-reveal) var(--ease-out),
-    opacity var(--motion-selection) var(--ease-out), transform var(--motion-selection) var(--ease-out);
-}
-.now-playing-enter-from,
-.now-playing-leave-to { opacity: 0; transform: translateY(3px); }
-.now-playing-leave-active {
-  position: absolute;
-  inset-inline: 0;
-  pointer-events: none;
-}
 .now-playing-card.motion-reduced { --playing-reveal: 0ms; transition: none; }
 .motion-reduced .now-playing-action { transition-property: background-color; }
 .motion-reduced .now-playing-action:active { transform: none; }
