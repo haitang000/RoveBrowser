@@ -761,6 +761,34 @@ test("Preview and Canary each remember a download source", async ({ page }) => {
   await expect(source).toHaveValue("gitlab");
 });
 
+test("startup update stays in the sidebar until restart is requested", async ({ page }) => {
+  type StartupWindow = Window & { updateCommands: Command[] };
+  await page.addInitScript(() => {
+    const w = window as StartupWindow;
+    w.__ERA_NATIVE__ = true;
+    w.__ERA_INITIAL_STATE__ = {
+      spaces: [{ id: "personal", name: "Personal", color: "sky" }],
+      activeSpace: "personal", activeTab: "home",
+      tabs: [{ id: "home", spaceId: "personal", title: "Home", url: "rove://newtab", pinned: false }],
+      favorites: [], pins: [], theme: "light", sidebarCollapsed: false, closed: [],
+    };
+    w.updateCommands = [];
+    w.ipc = { postMessage(text) { w.updateCommands.push(JSON.parse(text)); } };
+  });
+  await page.reload();
+  const commands = () => page.evaluate(() => (window as StartupWindow).updateCommands.filter(c => c.type.startsWith("update")));
+  await expect.poll(commands).toEqual([{ type: "updateCheck" }]);
+  await page.evaluate(() => window.__ERA_RECEIVE__?.({
+    type: "updateStatus", phase: "ready", channel: "preview", message: "更新已下载", offerId: "verified",
+  }));
+  const notice = page.locator(".sidebar .update-notice");
+  await expect(notice).toContainText("重启以应用更新");
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  expect(await commands()).toEqual([{ type: "updateCheck" }]);
+  await notice.getByRole("button", { name: "重启" }).click();
+  expect(await commands()).toEqual([{ type: "updateCheck" }, { type: "updateInstall", offerId: "verified" }]);
+});
+
 test("updates download first, then prompt once and require explicit restart confirmation", async ({ page }) => {
   type UpdateTestWindow = Window & { updateCommands: Command[] };
   await page.addInitScript(() => {
@@ -785,14 +813,18 @@ test("updates download first, then prompt once and require explicit restart conf
   const check = page.getByRole("button", { name: "检查更新", exact: true });
   const channel = page.getByRole("combobox", { name: "更新通道" });
   const source = page.getByRole("combobox", { name: "更新来源" });
-  await check.click();
+  await expect(check).toBeVisible();
+  expect(await commands()).toEqual([{ type: "updateCheck" }]);
   await status("checking", "正在检查更新…");
+  const notice = page.locator(".update-notice");
+  await expect(notice).toHaveText("正在检查更新…");
   await expect(check).toBeDisabled();
   await expect(channel).toBeDisabled();
   await expect(source).toBeDisabled();
   const update = page.getByRole("button", { name: "更新并重启…", exact: true });
   const dialog = page.getByRole("alertdialog", { name: "更新并重启 Rove？" });
   await status("downloading", "正在下载并校验更新包（42%）。");
+  await expect(notice).toContainText("42%");
   await expect(page.getByRole("status")).toHaveText("正在下载并校验更新包（42%）。");
   await expect(dialog).toHaveCount(0);
   await expect(update).toHaveCount(0);
@@ -800,6 +832,7 @@ test("updates download first, then prompt once and require explicit restart conf
   expect(await commands()).toEqual([{ type: "updateCheck" }]);
 
   await status("error", "更新包校验失败，已取消安装。");
+  await expect(notice).toHaveCount(0);
   await expect(page.getByRole("status")).toHaveText("更新包校验失败，已取消安装。");
   await expect(dialog).toHaveCount(0);
   await expect(check).toBeEnabled();
@@ -859,7 +892,7 @@ test("Canary keeps the manual Google Drive fallback when automatic download fail
   await drive.click();
   await expect(dialog).toHaveCount(0);
   const commands = () => page.evaluate(() => (window as CanaryWindow).updateCommands.filter((c) => c.type.startsWith("update")));
-  expect(await commands()).toEqual([{ type: "updateOpenDrive", offerId }]);
+  expect(await commands()).toEqual([{ type: "updateCheck" }, { type: "updateOpenDrive", offerId }]);
 });
 
 test("settings keep search aligned and visible while the content scrolls", async ({ page }) => {

@@ -6308,7 +6308,7 @@ impl ApplicationHandler<Event> for App {
                         let report = update.report.clone();
                         self.downloaded_update = Some(update);
                         self.publish_update(report);
-                        if !self.state.active().is_some_and(|tab| tab.url == "rove://settings/about") {
+                        if self.state.sidebar_collapsed && !self.state.active().is_some_and(|tab| tab.url == "rove://settings/about") {
                             self.toast("更新已下载并校验，确认后重启安装。", Some("updateReady"));
                         }
                     }

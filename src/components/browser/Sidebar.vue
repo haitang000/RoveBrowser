@@ -6,6 +6,7 @@ import Icon from "../common/Icon.vue";
 import SpaceGlyph from "../common/SpaceGlyph.vue";
 import Favorites from "./Favorites.vue";
 import NowPlaying from "./NowPlaying.vue";
+import UpdateNotice from "./UpdateNotice.vue";
 import TabMenu from "./TabMenu.vue";
 import PinFolderMenu from "./PinFolderMenu.vue";
 import SpaceDeck from "./SpaceDeck.vue";
@@ -149,6 +150,7 @@ function showMenu(e: MouseEvent, tab: Tab) {
           <Favorites />
           <SpaceDeck ref="spaceDeck" :blocked="b.overlay || Boolean(b.peek) || Boolean(b.contextMenu)" @menu="showMenu" />
           <NowPlaying />
+          <UpdateNotice />
         </div>
         <div v-if="editorSession" class="sidebar-editor-page" :inert="!b.spaceEditor" :aria-hidden="!b.spaceEditor">
           <SpaceEditor :key="editorSession" :inactive="!b.spaceEditor" @dismiss="dismissEditor" />

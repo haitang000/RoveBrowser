@@ -1208,6 +1208,10 @@ export const useBrowser = defineStore("browser", () => {
     }
   }
   send({ type: popupWindow ? "popupReady" : "ready" });
+  if (native && !popupWindow) {
+    if (onboardingOpen.value) watch(onboardingOpen, checkUpdates, { once: true });
+    else checkUpdates();
+  }
   return {
     canOutputPage, pageOutputShortcut, outputPage,
     canScreenshot, screenshot, screenshotPreview,

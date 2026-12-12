@@ -21,7 +21,7 @@ test("Linux About downloads first and installs only after confirmation", async (
   const check = page.getByRole("button", { name: "检查更新", exact: true });
   await expect(page.getByText("Linux / WebKitGTK", { exact: false })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "更新来源" })).toHaveCount(0);
-  await check.click();
+  await expect(check).toBeVisible();
   const offerId = "ae6821ea1f994111943d7f999b5b63f6";
   const status = (phase: string, message: string) => page.evaluate(
     data => window.dispatchEvent(new MessageEvent("message", { data })),
