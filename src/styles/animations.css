@@ -57,16 +57,23 @@ html[data-reduce-motion="true"] :is(.bubble-enter-active, .bubble-leave-active) 
 .tab-surface,
 .favorites button,
 .icon-button,
+.space-menu-item,
 .address-field {
   transition: background var(--motion-quick) var(--ease-out);
 }
+.browser-menu .space-menu-item:active:enabled,
+.workspace-switcher > .icon-button:active {
+  background: var(--pressed);
+}
 @media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion="true"]) :is(.workspace-switcher > .icon-button, .space-menu-item),
   :root:not([data-reduce-motion="true"]) .tab-surface {
     transition:
       background var(--motion-quick) var(--ease-out),
       scale var(--motion-selection) var(--ease-out);
   }
   /* Scale the surface so hit testing and drag measurements use the full row. */
+  :root:not([data-reduce-motion="true"]) :is(.workspace-switcher > .icon-button, .space-menu-item):active,
   :root:not([data-reduce-motion="true"]) .tab-row:active:not(.tab-drag-source, :has(button:active)) > .tab-surface {
     scale: 0.97;
     transition-duration: var(--motion-quick);

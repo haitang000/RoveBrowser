@@ -175,7 +175,7 @@ onBeforeUnmount(() => {
           </template>
           <div role="group" :aria-labelledby="dropTargetsOnly ? 'browser-menu-move-label' : 'browser-menu-spaces-label'">
             <div :id="dropTargetsOnly ? 'browser-menu-move-label' : 'browser-menu-spaces-label'" class="browser-menu-label">{{ dropTargetsOnly ? b.t('移动到工作区') : b.t('工作区') }}</div>
-            <button v-for="(space, index) in b.state.spaces" :key="space.id" role="menuitem" tabindex="-1"
+            <button v-for="(space, index) in b.state.spaces" :key="space.id" class="space-menu-item" role="menuitem" tabindex="-1"
               :aria-label="b.t('工作区 {name}', { name: space.name })" :aria-current="space.id === b.state.activeSpace ? 'true' : undefined"
               :title="space.id === b.state.activeSpace && !dropTargetsOnly ? b.t('编辑 {name}', { name: space.name }) : space.name"
               :data-tab-drop-space="dropTargetsOnly ? space.id : undefined"
