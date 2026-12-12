@@ -3723,14 +3723,13 @@ impl App {
             self.sync_layout()?;
             if let Some((page, rect)) = self.pages.get(right).zip(self.secondary) {
                 if let Some(bounds) = page.bounds.get() {
-                    if outgoing.is_some() {
-                        page.resize_surface.stage_entry(bounds, rect.corners, scale)?;
+                    if let Some(surface) = outgoing.as_ref() {
+                        page.resize_surface.stage_entry(surface, bounds, rect.corners, scale)?;
                     } else {
                         page.resize_surface.enter(bounds, rect.corners, scale, -1.)?;
                     }
                 }
             }
-            if let Some(surface) = outgoing { surface.raise()?; }
             Ok(())
         })();
         if let Err(error) = result {

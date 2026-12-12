@@ -108,7 +108,7 @@ enum Start {
     Drag(Option<crate::resize_motion::Pose>),
     Blur(f32),
     Enter(f32),
-    Staged(f32),
+    Staged(HWND),
     Swap,
 }
 type Completion = Box<dyn FnOnce() -> Result<()>>;
@@ -276,22 +276,6 @@ impl Surface {
         }
         Ok(())
     }
-    pub fn raise(&self) -> Result<()> {
-        if let Some(f) = self.frame.borrow().as_ref().filter(|f| !f.restored.get()) {
-            unsafe {
-                SetWindowPos(
-                    f.preview,
-                    Some(HWND_TOP),
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
-                )?;
-            }
-        }
-        Ok(())
-    }
     pub fn begin(&self, bounds: [i32; 4], corners: [f64; 4], scale: f64) -> Result<()> {
         let pose = self
             .frame
@@ -355,8 +339,12 @@ impl Surface {
     pub fn enter(&self, bounds: [i32; 4], corners: [f64; 4], scale: f64, edge: f32) -> Result<()> {
         self.enter_with(bounds, corners, scale, Start::Enter(edge))
     }
-    pub fn stage_entry(&self, bounds: [i32; 4], corners: [f64; 4], scale: f64) -> Result<()> {
-        self.enter_with(bounds, corners, scale, Start::Staged(-1.))
+    pub fn stage_entry(&self, outgoing: &Surface, bounds: [i32; 4], corners: [f64; 4], scale: f64) -> Result<()> {
+        let above = outgoing.frame.borrow().as_ref().filter(|f| !f.restored.get()).map(|f| f.preview);
+        match above {
+            Some(hwnd) => self.enter_with(bounds, corners, scale, Start::Staged(hwnd)),
+            None => self.enter(bounds, corners, scale, -1.),
+        }
     }
     pub fn reveal_entry(&self) -> Result<()> {
         if let Some(f) = self.frame.borrow().as_ref().filter(|f| !f.restored.get()) {
@@ -891,7 +879,7 @@ impl Frame {
             }
             Start::Enter(edge) => motion.enter(edge),
             Start::Blur(amount) => motion = Motion::blur_only(motion.reduced, amount),
-            Start::Staged(edge) => motion.stage(edge),
+            Start::Staged(_) => motion.stage(-1.),
             Start::Swap => (),
         }
         let frame = Box::new(Self {
@@ -942,7 +930,15 @@ impl Frame {
         // flight; its wrapper is replaced by immutable pixels as soon as ready.
         let wrapper = frame.device.CreateSurfaceFromHwnd(source)?;
         frame.old.visual.SetContent(&wrapper)?;
+        // Submit the first visual tree while hidden. The incoming backdrop
+        // must never cover the full-width preview, even for a single refresh.
         frame.resize(bounds)?;
+        let above = match start {
+            Start::Staged(hwnd) => hwnd,
+            _ => HWND_TOP,
+        };
+        SetWindowPos(preview, Some(above), 0, 0, 0, 0,
+            SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)?;
         // Entry already owns the final viewport. Keep it rendering under the
         // opaque snapshot, just as release() does after a resize.
         let cloak = BOOL((frame.motion.borrow().dragging() && !matches!(start, Start::Swap)) as i32);
@@ -978,16 +974,12 @@ impl Frame {
         if previous != Some(next) {
             // Preserve the compositor's previous pixels until the resized
             // visual tree arrives; discarding them can expose an empty target.
-            let mut flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+            let mut flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER;
             if let Some(previous) = previous {
-                // raise() owns explicit stacking changes, not width samples.
-                flags |= SWP_NOZORDER;
                 if previous[..2] == next[..2] { flags |= SWP_NOMOVE; }
                 if previous[2..] == next[2..] { flags |= SWP_NOSIZE; }
-            } else {
-                flags |= SWP_SHOWWINDOW;
             }
-            SetWindowPos(self.preview, Some(HWND_TOP), next[0], next[1], next[2], next[3], flags)?;
+            SetWindowPos(self.preview, None, next[0], next[1], next[2], next[3], flags)?;
             self.positioned.set(Some(next));
         }
         self.bounds.set(bounds);
@@ -1550,6 +1542,23 @@ mod tests {
             )?;
             let style = GetWindowLongPtrW(source, GWL_EXSTYLE);
             let surface = Surface::new(source, None, Appearance::default());
+            // Both previews overlap until the original page has shrunk.
+            // The staged backdrop must be below it from the first show.
+            let right = CreateWindowExW(
+                WINDOW_EX_STYLE::default(), w!("STATIC"), w!("right"), WS_CHILD,
+                130, 20, 90, 150, Some(root), None, None, None,
+            )?;
+            let incoming = Surface::new(right, None, Appearance::default());
+            surface.begin([20, 20, 200, 150], [8.; 4], 1.)?;
+            incoming.stage_entry(&surface, [130, 20, 90, 150], [8.; 4], 1.)?;
+            let front = surface.frame.borrow().as_ref().unwrap().preview;
+            let back = incoming.frame.borrow().as_ref().unwrap().preview;
+            assert_eq!(GetWindow(back, GW_HWNDPREV)?, front);
+            surface.resize([20, 20, 150, 150])?;
+            assert_eq!(GetWindow(back, GW_HWNDPREV)?, front);
+            incoming.end();
+            surface.end();
+            DestroyWindow(right)?;
             for _ in 0..3 {
                 surface.begin([20, 20, 200, 150], [8.; 4], 1.)?;
                 surface.resize([60, 20, 360, 150])?;
