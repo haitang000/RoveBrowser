@@ -76,6 +76,11 @@ function act(type: "back" | "forward" | "reload" | "reader") {
         <Icon :name="waiting ? 'spinner' : 'reader'" :size="14" />
       </button>
       <slot />
+      <button v-if="pane" class="icon-button"
+        :aria-label="b.t('关闭分屏')" :title="b.t('关闭分屏')"
+        @click="b.send({ type: 'unsplit', keepRight: pane.id === b.active?.id })">
+        <Icon name="close" :size="13" />
+      </button>
     </div>
   </div>
 </template>

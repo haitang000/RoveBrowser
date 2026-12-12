@@ -369,16 +369,7 @@ function resize(e: PointerEvent) {
         @keydown.right.prevent="adjustSplitRatio(1)"
       />
       <div ref="rightPane" class="page-pane" role="region" :aria-label="b.t('右侧窗格')">
-        <PageToolbar :pane="other" data-chrome-motion="right-pane">
-          <button
-            class="icon-button"
-            :aria-label="b.t('关闭分屏')"
-            :title="b.t('关闭分屏')"
-            @click="b.send({ type: 'unsplit' })"
-          >
-            <Icon name="close" :size="13" />
-          </button>
-        </PageToolbar>
+        <PageToolbar :pane="other" data-chrome-motion="right-pane" />
         <div ref="secondary" class="webview-slot" :data-page-dir="secondaryDir">
           <Transition name="page" :css="!swapping">
           <SettingsPage v-if="isSettingsUrl(other.url)" :key="`settings:${other.id}`" :tab-id="other.id" :url="other.url" />

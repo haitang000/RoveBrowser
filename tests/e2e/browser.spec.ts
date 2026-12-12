@@ -84,7 +84,8 @@ test("spaces, dark mode, pinning and split container", async ({ page }) => {
   await page.getByRole("button", { name: "固定分屏组合" }).click();
   await expect(page.locator(".pinned-tabs .tab-row.selected")).toHaveCount(1);
   await expect(page.locator("iframe")).toHaveCount(0);
-  await page.getByRole("button", { name: "关闭分屏" }).click();
+  await left.getByRole("button", { name: "关闭分屏" }).click();
+  await expect(page.locator(".titlebar .address-field")).toHaveText("example.org");
   await expect(page.locator(".page-pane")).toHaveCount(1);
   await expect(page.locator(".titlebar")).toBeVisible();
   await chooseBrowserMenuItem(page, "设置");
@@ -138,7 +139,7 @@ test("split swap shortcut is unbound until recorded and swaps an active split on
   await page.keyboard.up("Shift");
   await page.keyboard.up("Control");
 
-  await page.getByRole("button", { name: "关闭分屏" }).click();
+  await page.getByRole("region", { name: "右侧窗格" }).getByRole("button", { name: "关闭分屏" }).click();
   await page.keyboard.press("Control+Shift+y");
   await expect(page.locator(".page-pane")).toHaveCount(1);
 });

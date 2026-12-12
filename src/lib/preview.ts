@@ -365,11 +365,6 @@ export function reduce(s: BrowserState, c: Command): BrowserState {
         t.splitWith = other.id;
       break;
     }
-    case "unsplit": {
-      const t = tab();
-      if (t) delete t.splitWith;
-      break;
-    }
     case "closeOthers":
     case "closeBelow": {
       // The tab menu can target a background tab; the command bar uses the active one.

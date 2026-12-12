@@ -217,7 +217,7 @@ try {
   await send({ type: 'sidebarWidth', width: 312 });
   await ui.waitForFunction(() => document.querySelector('.sidebar-track').offsetWidth === 312);
   await verifyPaneRatio('preferred proportions return when the sidebar shrinks');
-  await ui.getByRole('button', { name: '关闭分屏' }).click();
+  await ui.getByRole('region', { name: '右侧窗格' }).getByRole('button', { name: '关闭分屏' }).click();
   await ui.locator('.titlebar').waitFor();
   const report = { passed: true, profile, hits, ...metrics };
   await mkdir(output, { recursive: true });

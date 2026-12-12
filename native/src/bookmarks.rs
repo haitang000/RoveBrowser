@@ -524,7 +524,7 @@ impl State {
                 }
                 self.activate(other);
             }
-            Command::Unsplit => {
+            Command::Unsplit { keep_right } => {
                 let active = self.active_tab.clone();
                 let other = self.active().and_then(|t| t.split_with.clone());
                 for t in &mut self.tabs {
@@ -534,6 +534,9 @@ impl State {
                     {
                         t.split_with = None;
                     }
+                }
+                if let Some(id) = other.filter(|_| *keep_right) {
+                    self.activate(&id);
                 }
             }
             Command::OpenBookmark { id } => self.open_bookmark(id)?,

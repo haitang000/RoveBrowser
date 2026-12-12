@@ -550,7 +550,10 @@ pub enum Command {
     #[serde(rename = "swapSplit")]
     SwapSplit { id: String, other: String },
     #[serde(rename = "unsplit")]
-    Unsplit,
+    Unsplit {
+        #[serde(default, rename = "keepRight")]
+        keep_right: bool,
+    },
     #[serde(rename = "back")]
     Back { id: Option<String> },
     #[serde(rename = "forward")]
@@ -1721,11 +1724,6 @@ impl State {
                     }
                 }
             }
-            Command::Unsplit => {
-                if let Some(t) = self.tabs.iter_mut().find(|t| t.id == self.active_tab) {
-                    t.split_with = None
-                }
-            }
             _ => {}
         }
         self.retain_split_ratios();
@@ -1845,6 +1843,25 @@ mod tests {
         })
         .unwrap();
         assert_eq!(s.favorites.len(), 7);
+    }
+    #[test]
+    fn unsplit_keeps_both_tabs_and_focuses_the_remaining_pane() {
+        let mut s = State::default();
+        s.new_tab("https://example.com/left").unwrap();
+        let left = s.active_tab.clone();
+        s.new_tab("https://example.com/right").unwrap();
+        let right = s.active_tab.clone();
+        for (json, expected) in [
+            (r#"{"type":"unsplit"}"#, &left),
+            (r#"{"type":"unsplit","keepRight":true}"#, &right),
+        ] {
+            s.apply(&Command::Split { id: left.clone(), other: right.clone() }).unwrap();
+            s.apply(&serde_json::from_str(json).unwrap()).unwrap();
+            assert_eq!(&s.active_tab, expected);
+            for id in [&left, &right] {
+                assert!(s.tabs.iter().any(|t| &t.id == id && t.split_with.is_none()));
+            }
+        }
     }
     #[test]
     fn split_close_restore() {

@@ -223,6 +223,8 @@ export function bookmarkCommand(s: BrowserState, c: Command, close: (id: string)
       const active = s.tabs.find((t) => t.id === s.activeTab);
       const other = active?.splitWith;
       s.tabs.forEach((t) => { if (t.id === s.activeTab || t.id === other || t.splitWith === s.activeTab) t.splitWith = undefined; });
+      const right = c.keepRight === true && other && s.tabs.find((t) => t.id === other);
+      if (right) activateTab(s, right);
       break;
     }
     case "bookmarkOpen": openBookmark(s, id); break;

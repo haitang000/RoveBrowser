@@ -127,7 +127,7 @@ mod tests {
             assert_eq!(state.active_split_ratio(), 0.375);
             assert_eq!(state.split_ratio(&left, &right), 0.625);
             assert_eq!(state.split_ratio(&other_left, &other_right), 0.375);
-            state.apply(&Command::Unsplit).unwrap();
+            state.apply(&Command::Unsplit { keep_right: false }).unwrap();
             state.apply(&Command::Split { id: right.clone(), other: left.clone() }).unwrap();
             assert_eq!(state.active_split_ratio(), 0.5);
             assert_eq!(state.split_ratio(&other_left, &other_right), 0.375);

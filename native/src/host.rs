@@ -3742,7 +3742,8 @@ impl App {
         let left = active.id.clone();
         let right = other.clone();
         let (keeper, departing, side) = match command {
-            Command::Unsplit => (left, right, 1.),
+            Command::Unsplit { keep_right: true } => (right, left, -1.),
+            Command::Unsplit { .. } => (left, right, 1.),
             Command::Close { id } if id.as_ref().unwrap_or(&left) == &left => (right, left, -1.),
             Command::Close { id: Some(id) } if id == &right => (left, right, 1.),
             _ => return Ok(false),
@@ -4891,7 +4892,7 @@ impl App {
                     | Command::OpenSettings { .. } | Command::OpenHistory
                     | Command::Split { .. }
                     | Command::SwapSplit { .. }
-                    | Command::Unsplit
+                    | Command::Unsplit { .. }
                     | Command::PeekOpen { .. }
                     | Command::PeekClose
                     | Command::PeekPromote
@@ -4906,7 +4907,7 @@ impl App {
             | Command::Activate { .. } | Command::OpenBookmark { .. } | Command::Navigate { .. }
             | Command::Close { .. } | Command::CloseOthers { .. } | Command::CloseBelow { .. }
             | Command::SwitchSpace { .. } | Command::CreateSpace { .. } | Command::Restore { .. } | Command::Move { .. }
-            | Command::OpenSettings { .. } | Command::OpenHistory | Command::Split { .. } | Command::SwapSplit { .. } | Command::Unsplit
+            | Command::OpenSettings { .. } | Command::OpenHistory | Command::Split { .. } | Command::SwapSplit { .. } | Command::Unsplit { .. }
         ) {
             self.close_extension_menu();
         }
@@ -4927,7 +4928,7 @@ impl App {
                         | Command::CloseOthers { .. }
                         | Command::CloseBelow { .. }
                 | Command::Split { .. }
-                | Command::Unsplit
+                | Command::Unsplit { .. }
         );
         let warm_switch = match &c {
             Command::Activate { id } => self.warm_switch_from(id),

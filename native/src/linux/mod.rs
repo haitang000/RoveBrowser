@@ -862,7 +862,7 @@ fn library_command(command: &Command) -> bool {
             | Command::Borderless
             | Command::ClearStep
             | Command::Split { .. }
-            | Command::Unsplit
+            | Command::Unsplit { .. }
             | Command::SplitRatio { .. }
             | Command::SwapSplit { .. }
             | Command::OpenHistory

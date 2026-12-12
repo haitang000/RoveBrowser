@@ -97,7 +97,7 @@ test("a split occupies one sidebar row and reopens both panes from either title"
   await split.getByText("alpha", { exact: true }).click({ button: "right" });
   await expect(page.getByRole("menu").locator(".menu-tab-title")).toHaveText("alpha");
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "关闭分屏", exact: true }).click();
+  await page.getByRole("region", { name: "右侧窗格" }).getByRole("button", { name: "关闭分屏", exact: true }).click();
   await expect(tabs.getByRole("tab", { name: "alpha" })).toBeVisible();
   await expect(tabs.getByRole("tab", { name: "gamma" })).toBeVisible();
 });
