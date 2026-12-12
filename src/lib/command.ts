@@ -403,20 +403,17 @@ function completionTarget(value: string, wholePage: boolean, hostPart?: string):
   next.pathname = url.pathname;
   return next.href;
 }
-function shortenedHosts(host: string): string[] {
+function shortenedHost(host: string, prefix: string): string | undefined {
   const labels = host.split(".");
   const suffix = labels.length >= 3 && MULTI_SUFFIX.has(labels.slice(-2).join(".")) ? 3 : 2;
-  if (labels.length <= suffix) return [];
-  const site = labels.slice(-suffix).join(".");
-  if (site === host) return [];
-  const hosts: string[] = [];
-  const rest = [...labels];
-  while (rest.length > suffix) { rest.shift(); hosts.push(rest.join(".")); }
-  return hosts;
+  // Prefer the shortest matching suffix that still includes the site name.
+  for (let i = labels.length - suffix; i > 0; i--) {
+    const candidate = labels.slice(i).join(".");
+    if (candidate.startsWith(prefix)) return candidate;
+  }
 }
 export function mergeSites(sites: CompletionSite[]): CompletionSite[] {
   const merged = new Map<string, CompletionSite>();
-  const order: string[] = [];
   for (const site of sites) {
     let address = "";
     try { address = completionAddress(new URL(site.url)); } catch { continue; }
@@ -425,9 +422,9 @@ export function mergeSites(sites: CompletionSite[]): CompletionSite[] {
     if (existing) {
       const longer = completionAddress(new URL(existing.url)).length >= address.length ? existing.url : site.url;
       merged.set(key, { url: longer, score: existing.score + site.score });
-    } else { merged.set(key, site); order.push(key); }
+    } else merged.set(key, site);
   }
-  return order.flatMap((key) => merged.get(key) || []);
+  return Array.from(merged.values());
 }
 export function bestCompletion(typed: string, sites: CompletionSite[]): CompletionMatch | undefined {
   const lower = typed.toLowerCase();
@@ -451,8 +448,7 @@ export function bestCompletion(typed: string, sites: CompletionSite[]): Completi
     if (host === bare && (!exact || site.score > exact.score)) exact = site;
     if (host.startsWith(bare)) consider(site, address, true);
     else {
-      const hosts = shortenedHosts(source.hostname.replace(/^www\./, ""));
-      const short = hosts.find((item, index) => item.startsWith(bare) && hosts.slice(index + 1).every((later) => !later.startsWith(bare)));
+      const short = shortenedHost(source.hostname.replace(/^www\./, ""), bare);
       if (!short) continue;
       const url = `${source.protocol}//${www ? "www." : ""}${short}${source.port ? `:${source.port}` : ""}/`;
       consider({ url, score: site.score }, short + (source.port ? `:${source.port}` : ""), false);
@@ -470,7 +466,25 @@ export function nextCompletion(previous: CompletionMatch | undefined, found: Com
   if (previous && previous.text.toLowerCase().startsWith(typed.toLowerCase())) return previous;
   return found;
 }
+interface KeptSite extends CompletionSite { hostname: string }
+
+// Tabs and bookmarks contribute one vote per URL, always for the site root.
+export function keptCompletionSites(urls: string[]): KeptSite[] {
+  const sites: KeptSite[] = [];
+  for (const value of urls) {
+    let url: URL;
+    try { url = new URL(value); } catch { continue; }
+    if ((url.protocol !== "https:" && url.protocol !== "http:") || !url.hostname) continue;
+    sites.push({ hostname: url.hostname.replace(/^www\./, ""), url: url.origin + "/", score: 1 });
+  }
+  return sites;
+}
+
 export function completionFor(typed: string, history: HistoryEntry[], kept: string[]): CompletionMatch | undefined {
+  return completionFromSites(typed, history, keptCompletionSites(kept));
+}
+
+export function completionFromSites(typed: string, history: HistoryEntry[], kept: KeptSite[]): CompletionMatch | undefined {
   const bare = typed.toLowerCase().replace(/^www\./, "");
   if (!bare || !looksLikeHost(typed)) return;
   const sites: CompletionSite[] = [];
@@ -478,9 +492,10 @@ export function completionFor(typed: string, history: HistoryEntry[], kept: stri
     const url = completionTarget(entry.url, true, bare);
     if (url) sites.push({ url, score: history.length - index });
   });
-  for (const value of kept) {
-    const url = completionTarget(value, false, bare);
-    if (url) sites.push({ url, score: 1 });
+  // bestCompletion only matches at the start of a host or a subdomain label.
+  const label = "." + bare;
+  for (const site of kept) {
+    if (site.hostname.startsWith(bare) || site.hostname.includes(label)) sites.push(site);
   }
   return bestCompletion(typed, mergeSites(sites));
 }

@@ -5,7 +5,9 @@ import {
   commandContext,
   completionAllowed,
   completionFor,
+  completionFromSites,
   contextActions,
+  keptCompletionSites,
   matchSite,
   parseSuggestions,
   rankCommands,
@@ -109,6 +111,22 @@ describe("command ranking", () => {
 });
 
 describe("inline completion", () => {
+  it("reuses saved sites without carrying history scores or paths across searches", () => {
+    const sites = keptCompletionSites([
+      "https://www.docs.example/private?x=1", "http://docs.example/other", "https://dog.example/",
+    ]);
+    const history = [{ title: "", url: "https://dog.example/guide" }, { title: "", url: "https://else.example/" }];
+    expect(completionFromSites("do", history, sites)?.url).toBe("https://dog.example/guide");
+    expect(completionFromSites("do", [], sites)?.url).toBe("https://www.docs.example/");
+    expect(completionFromSites("ocs", [], sites)).toBeUndefined();
+  });
+  it("matches the shortest valid subdomain suffix and preserves ports", () => {
+    const sites = keptCompletionSites(["https://en.docs.docs.example.co.uk:8443/private"]);
+    expect(completionFromSites("www.doc", [], sites)).toEqual({
+      text: "www.docs.example.co.uk:8443", url: "https://www.docs.example.co.uk:8443/",
+    });
+    expect(completionFromSites("co", [], sites)).toBeUndefined();
+  });
   it("keeps clean history paths but strips queries, fragments and saved page paths", () => {
     const match = (url: string) => completionFor("docs", [{ title: "", url }], [])?.url;
     expect(match("https://docs.example:8443/guide")).toBe("https://docs.example:8443/guide");

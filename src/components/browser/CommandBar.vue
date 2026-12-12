@@ -9,7 +9,8 @@ import { isHistoryUrl } from "../../lib/address";
 import {
   commandContext,
   completionAllowed,
-  completionFor,
+  completionFromSites,
+  keptCompletionSites,
   displayUrl,
   matchSite,
   nextCompletion,
@@ -41,8 +42,12 @@ const suffix = computed(() => {
   if (!match || match.text.length <= typed.value.length) return "";
   return match.text.toLowerCase().startsWith(typed.value.toLowerCase()) ? match.text.slice(typed.value.length) : "";
 });
-const kept = computed(() => [...b.state.tabs.map((tab) => tab.url), ...b.state.favorites.map((item) => item.url), ...(b.state.pins || []).map((item) => item.url)]);
-const foundCompletion = computed(() => completionFor(typed.value, b.commandHistory, kept.value));
+const kept = computed(() => keptCompletionSites([
+  ...b.state.tabs.map((tab) => tab.url),
+  ...b.state.favorites.map((item) => item.url),
+  ...(b.state.pins || []).map((item) => item.url),
+]));
+const foundCompletion = computed(() => completionFromSites(typed.value, b.commandHistory, kept.value));
 const results = computed(() => {
   if (scope.value) return scopedResults(scope.value, typed.value, b.suggestions, b.commandHistory);
   const editing = b.commandMode === "edit" && typed.value === currentUrl.value;
