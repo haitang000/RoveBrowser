@@ -129,13 +129,21 @@ try {
   await ui.locator('.sidebar-header .space-name').click();
   const editor = ui.getByRole('dialog', { name: '编辑空间', exact: true });
   await expect(editor.getByRole('textbox', { name: '工作区名称', exact: true })).toHaveValue('Personal');
-  assert.equal(await visibleWebviews(), visibleBefore - 1, 'editing hides the real website HWND');
+  assert.equal(await visibleWebviews(), visibleBefore, 'editing keeps the real website HWND visible');
   const themeButton = editor.getByRole('button', { name: '主题…', exact: true });
   const theme = ui.getByRole('region', { name: 'Space 主题', exact: true });
   await themeButton.click();
+  await waitFor(() => ui.evaluate(() => {
+    const rect = window.__spaceCreationPopup.spaceThemeRect;
+    const layer = document.querySelector('.space-form-theme-layer').getBoundingClientRect();
+    return rect?.width > 0 && rect.height > 0 && ['x', 'y', 'width', 'height'].every(key => rect[key] === layer[key]);
+  }), 'native cutout matches the theme picker');
+  assert.equal(await visibleWebviews(), visibleBefore, 'the theme picker keeps the website visible');
+  assert.equal(await source.evaluate(() => document.visibilityState), 'visible');
   await theme.getByRole('button', { name: '薄荷', exact: true }).click();
   await ui.keyboard.press('Escape');
   await expect(themeButton).toBeFocused();
+  await waitFor(() => ui.evaluate(() => !window.__spaceCreationPopup.spaceThemeRect), 'theme cutout removed');
   await ui.screenshot({ path: join(output, 'edit-page.png') });
   await editor.getByRole('button', { name: '完成', exact: true }).click();
   await waitFor(() => source.evaluate(() => document.visibilityState === 'visible'), 'source restored after editing');
@@ -146,7 +154,7 @@ try {
   await ui.keyboard.press('Escape');
   await ui.keyboard.press('Escape');
   await expect(editor).toHaveCount(0);
-  checks.push('编辑使用同一侧栏布局和主题面板；主题即时保存，完成后恢复原网页');
+  checks.push('编辑使用同一侧栏布局和主题面板；主题即时保存，编辑期间网页保持可见');
   console.log(checks.at(-1));
 
   await ui.keyboard.press('Control+t');

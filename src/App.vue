@@ -239,7 +239,7 @@ onBeforeUnmount(() => {
       glass: glassActive,
       'glass-neutral': glassActive && painted.neutralGlass,
       'custom-frame': painted.custom,
-      'space-form-open': b.spaceFormOpen,
+      'space-form-open': Boolean(b.spaceCreation),
       'split-shell': split,
       'split-with-pinned-extensions': split && b.pinnedExtensions.length > 0,
     }"

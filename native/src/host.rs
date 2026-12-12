@@ -3390,10 +3390,11 @@ impl App {
         }
         self.sync_layout()
     }
+    fn space_creation_open(&self) -> bool {
+        self.popup_state.get("spaceCreation").is_some_and(|v| !v.is_null())
+    }
     fn space_form_open(&self) -> bool {
-        ["spaceCreation", "spaceEditor"].iter().any(|key| {
-            self.popup_state.get(*key).is_some_and(|value| !value.is_null())
-        })
+        self.space_creation_open() || self.popup_state.get("spaceEditor").is_some_and(|v| !v.is_null())
     }
     // Layout messages arrive every frame during sidebar motion. They must not
     // create/navigate pages, touch profile settings, or repeat ShowWindow calls.
@@ -3424,7 +3425,7 @@ impl App {
         let Some(window) = &self.window else {
             return Ok(false);
         };
-        if !self.state.onboarding.completed || self.space_form_open() {
+        if !self.state.onboarding.completed || self.space_creation_open() {
             let changed = self.pages.values().chain(self.peek.iter().map(|peek| &peek.page)).any(|page| page.visible.get());
             for page in self.pages.values().chain(self.peek.iter().map(|peek| &peek.page)) { page.set_visible(false)?; }
             if let Some(reader) = &self.reader { reader.original.set_visible(false)?; }
@@ -3436,8 +3437,16 @@ impl App {
         let mut visibility = Vec::new();
         let mut focus_peek = false;
         let second = self.state.active().and_then(|t| t.split_with.as_ref());
-        // Expose the guide and dragged row without moving or resizing the live panes.
-        let drag_cutouts = |pane: Rect| self.tab_drag_cutouts.map(|cutout| {
+        // The sidebar theme picker and tab drag UI both sit below native page windows.
+        let cutouts = if self.popup_state.get("spaceEditor").is_some_and(|v| !v.is_null()) {
+            let theme = self.popup_state.get("spaceThemeRect")
+                .and_then(|value| serde_json::from_value::<Rect>(value.clone()).ok())
+                .filter(Rect::valid);
+            [theme, None]
+        } else {
+            self.tab_drag_cutouts
+        };
+        let page_cutouts = |pane: Rect| cutouts.map(|cutout| {
             cutout.filter(|r| r.x < pane.x + pane.width && r.x + r.width > pane.x
                 && r.y < pane.y + pane.height && r.y + r.height > pane.y)
                 .map(|r| Rect { x: r.x - pane.x, y: r.y - pane.y, ..r })
@@ -3467,7 +3476,7 @@ impl App {
                 if self.live_resize { page.clip.clear(page.view.hwnd())?; }
                 page.set_window_bounds(self.bounds(r), window.scale_factor())?;
                 if !self.live_resize && !page.resize_surface.dragging() {
-                    page.clip.apply_with_cutouts(page.view.hwnd(), r.corners, window.scale_factor(), drag_cutouts(r))?;
+                    page.clip.apply_with_cutouts(page.view.hwnd(), r.corners, window.scale_factor(), page_cutouts(r))?;
                 }
                 visibility_changed |= !page.visible.get();
                 visibility.push((Some(id), page, true));
@@ -3514,7 +3523,7 @@ impl App {
                 let original = &reader.original;
                 original.set_window_bounds(self.bounds(rect), window.scale_factor())?;
                 original.sync_viewport()?;
-                original.clip.apply_with_cutouts(original.view.hwnd(), rect.corners, window.scale_factor(), drag_cutouts(rect))?;
+                original.clip.apply_with_cutouts(original.view.hwnd(), rect.corners, window.scale_factor(), page_cutouts(rect))?;
                 original.set_visible(reader.transitioning)?;
                 if reader.transitioning {
                     if let Some(page) = self.pages.get(&reader.id) {
@@ -5415,18 +5424,21 @@ impl App {
             Command::PopupState { popup } => {
                 if let Some(patch) = popup.as_object() {
                     let was_open = self.space_form_open();
+                    let was_creating = self.space_creation_open();
                     if patch.get("extensionMenuAnchor").is_some() {
                         self.extension_view.take();
                     }
                     for (key, value) in patch { self.popup_state.insert(key.clone(), value.clone()); }
                     self.emit(json!({"type":"popupState","popup":patch}));
                     let form_open = self.space_form_open();
-                    if form_open != was_open {
+                    if form_open != was_open || was_creating != self.space_creation_open() {
                         self.finish_split_resize();
                         if let Err(e) = self.sync_layout() { self.error(e); }
                         if form_open {
                             if let Some(ui) = &self.ui { let _ = ui.focus(); }
                         }
+                    } else if patch.contains_key("spaceThemeRect") {
+                        if let Err(e) = self.sync_page_bounds() { self.error(e); }
                     }
                 }
                 return;

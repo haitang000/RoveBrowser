@@ -26,6 +26,27 @@ const themeOpen = ref(false);
 // Start each opening with a fresh draft and keep it mounted through the exit.
 const themeSession = ref(0);
 
+// Keep the native cutout until the theme panel finishes its exit animation.
+watch(themeSession, (session, _, cleanup) => {
+  const panel = themePanel.value;
+  const layer = panel?.parentElement;
+  if (!props.editing || !session || !layer || !b.native) return;
+  const update = () => {
+    const { x, y, width, height } = layer.getBoundingClientRect();
+    const radius = parseFloat(getComputedStyle(panel).borderTopLeftRadius);
+    b.spaceThemeRect = { x, y, width, height, corners: [radius, radius, radius, radius] };
+  };
+  const observer = new ResizeObserver(update);
+  observer.observe(layer);
+  window.addEventListener("resize", update);
+  update();
+  cleanup(() => {
+    observer.disconnect();
+    window.removeEventListener("resize", update);
+    b.spaceThemeRect = undefined;
+  });
+}, { flush: "post" });
+
 function closeTheme(restoreFocus = false) {
   if (!themeOpen.value) return;
   themeOpen.value = false;

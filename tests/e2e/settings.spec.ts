@@ -700,6 +700,7 @@ test("sidebar Space editor uses the shared form and preserves the theme on renam
   const dialog = page.locator(".sidebar").getByRole("dialog", { name: "编辑空间", exact: true });
   await expect(dialog.getByRole("heading", { name: "编辑 Space", exact: true })).toBeVisible();
   await expect(page.locator(".page-area")).toHaveAttribute("inert", "");
+  await expect(page.locator(".page-area > .page-pane").first()).toBeVisible();
   const field = dialog.getByRole("textbox", { name: "工作区名称", exact: true });
   await expect(field).toBeFocused();
   const themeButton = dialog.getByRole("button", { name: "主题…", exact: true });
