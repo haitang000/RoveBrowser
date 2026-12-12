@@ -6,8 +6,9 @@ const rows = (page: Page) => page.locator('[aria-label="标签页"] .tab-row');
 const row = (page: Page, id: string) => page.locator(`.tab-list [data-tab-id="${id}"]`);
 const order = (page: Page) => rows(page).evaluateAll((elements) => elements.map((element) => element.getAttribute("data-tab-id")));
 
-async function setup(page: Page, extraTabs = 0) {
+async function setup(page: Page, extraTabs = 0, animation: "standard" | "full" = "standard") {
   const state = initialState();
+  state.settings!.sidebarResizeAnimation = animation;
   for (const id of ["alpha", "beta", "gamma", ...Array.from({ length: extraTabs }, (_, i) => `extra-${i}`)]) {
     state.tabs.push({ id, title: id, url: `https://${id}.example`, spaceId: "personal", pinned: false });
   }
@@ -84,6 +85,23 @@ test("real mouse drags keep a solid row under the pointer and insert after the l
   await row(page, "github").dragTo(row(page, "wiki"), { targetPosition: { x: 60, y: 27 } });
   await expect(page.locator(".pinned-tabs .tab-row").last()).toHaveAttribute("data-tab-id", "github");
   await expect(page.locator(".tab-drag-item, .tab-drag-source, .tab-drag-gap")).toHaveCount(0);
+});
+
+test("full animation tilts around the grip, reverses direction and settles at rest", async ({ page }) => {
+  await setup(page, 0, "full");
+  const bounds = (await row(page, "alpha").boundingBox())!;
+  await start(page, "alpha");
+  const preview = page.locator("body > .tab-drag-item");
+  const angle = () => preview.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).b);
+  const y = bounds.y + 12;
+  await page.mouse.move(bounds.x + 150, y, { steps: 4 });
+  await expect.poll(angle, { intervals: [10, 16, 32] }).toBeGreaterThan(0.01);
+  await page.mouse.move(bounds.x + 40, y, { steps: 4 });
+  await expect.poll(angle, { intervals: [10, 16, 32] }).toBeLessThan(-0.01);
+  await expect.poll(angle).toBe(0);
+  await expect(preview).toHaveCSS("transform-origin", "40px 12px");
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
 });
 
 test("dragging between rows and favorites morphs the preview in both directions", async ({ page }) => {
@@ -252,9 +270,10 @@ test("holding a dragged tab over the browser menu reveals workspace drop targets
 
 test("reduced motion keeps the insertion preview without moving neighbouring rows", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await setup(page);
+  await setup(page, 0, "full");
   await start(page, "gamma");
   await over(page, "alpha");
+  await expect(page.locator(".tab-drag-item")).not.toHaveAttribute("style", /rotate\(/);
   expect(await order(page)).toEqual(["start", "gamma", "alpha", "beta"]);
   await expect(page.locator(".tab-move")).toHaveCount(0);
   await page.mouse.up();

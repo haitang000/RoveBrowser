@@ -165,7 +165,7 @@ export const english: Readonly<Record<string, string>> = {
   "标准": "Standard",
   "动画": "Animation",
   "完整": "Full",
-  "拖动侧栏时，标准模式实时调整网页宽度。完整模式会缩放并倾斜网页预览，松手后回弹。": "Standard resizes pages as you drag the sidebar. Full scales and tilts a preview that springs back when you release.",
+  "标准模式下，拖动侧栏会实时调整网页宽度。完整模式下，网页预览会缩放、倾斜并回弹，拖动标签页时标签也会随鼠标动作倾斜。": "Standard resizes pages as you drag the sidebar. Full scales and tilts a preview that springs back on release. Dragged tabs also tilt with your mouse movement.",
   "宽松": "Comfortable",
   "浅色": "Light",
   "深色": "Dark",

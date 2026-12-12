@@ -36,6 +36,35 @@ const splitTravel = 48;
 const scrollEdge = 36;
 const maxScrollSpeed = 480;
 
+// Sample once per paint so high-frequency pointer events don't amplify the tilt.
+function createDragTilt(press: Press) {
+  let previousX = press.x, previousY = press.y, previousTime = 0;
+  let speed = 0, angle = 0, angularSpeed = 0;
+  return (x: number, y: number, now: number) => {
+    const dt = previousTime ? Math.max(1, Math.min(48, now - previousTime)) : 16;
+    // Horizontal travel leads the rotation. Vertical reordering gives a softer swing.
+    const travel = x - previousX - (y - previousY) * 0.55;
+    previousX = x;
+    previousY = y;
+    previousTime = now;
+    const change = (travel / dt - speed) * (1 - Math.exp(-dt / 42));
+    speed += change;
+    const acceleration = change / dt;
+    const target = 6 * Math.tanh(speed * 0.62 + acceleration * 35);
+    // Integrate the damped spring in small steps even when a frame is late.
+    const steps = Math.ceil(dt / 8);
+    const seconds = dt / steps / 1000;
+    for (let i = 0; i < steps; i++) {
+      angularSpeed += ((target - angle) * 1100 - angularSpeed * 49) * seconds;
+      angle += angularSpeed * seconds;
+    }
+    if (Math.abs(speed) < 0.002 && Math.abs(angle) < 0.015 && Math.abs(angularSpeed) < 0.3) {
+      speed = angle = angularSpeed = previousTime = 0;
+    }
+    return { angle, moving: previousTime !== 0 };
+  };
+}
+
 function previewRect(rect: DOMRect, radius: number): Rect {
   return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, corners: [radius, radius, radius, radius] };
 }
@@ -73,6 +102,9 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
   let itemRadius = 0;
   let origin: DOMRect;
   let resizePreview = false;
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  let tilt: ReturnType<typeof createDragTilt> | undefined;
+  const tiltEnabled = () => b.settings.sidebarResizeAnimation === "full" && !b.settings.reduceMotion && !reducedMotion.matches;
   let pageArea: HTMLElement | null = null;
   let x = 0, y = 0;
   let frame = 0, lastFrame = 0;
@@ -106,6 +138,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     }
     cancelAnimationFrame(frame);
     frame = lastFrame = 0;
+    tilt = undefined;
     document.removeEventListener("wheel", wheel, true);
     item?.remove();
     item = undefined;
@@ -140,6 +173,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     const rect = row.getBoundingClientRect();
     const favorite = row.matches(".favorite-tile");
     const folder = Boolean(row.dataset.pinFolderHeader);
+    if (!folder && tiltEnabled()) tilt = createDragTilt(press);
     item = row.cloneNode(true) as HTMLElement;
     origin = rect;
     item.className = "tab-row tab-drag-item";
@@ -161,6 +195,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     Object.assign(item.style, {
       width: `${rect.width}px`, height: `${rect.height}px`,
       left: `${rect.left}px`, top: `${rect.top}px`,
+      transformOrigin: `${press.x - rect.left}px ${press.y - rect.top}px`,
     });
     document.body.append(item);
     resizePreview = true;
@@ -239,6 +274,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
       width: `${width}px`, height,
       left: `${centered ? press.x - width / 2 : origin.left}px`,
       top: centered ? `calc(${press.y}px - ${height} / 2)` : `${origin.top}px`,
+      transformOrigin: centered ? `${width / 2}px calc(${height} / 2)` : `${press.x - origin.left}px ${press.y - origin.top}px`,
     });
   }
 
@@ -246,7 +282,11 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     frame = 0;
     if (!item || !pressed) return;
     if (resizePreview) fitPreview(item, pressed, state.value!);
-    item.style.transform = `translate3d(${x - pressed.x}px, ${y - pressed.y}px, 0)`;
+    if (tilt && !tiltEnabled()) tilt = undefined;
+    const rotation = tilt?.(x, y, now);
+    if (rotation?.moving) scheduleFrame();
+    const translate = `translate3d(${x - pressed.x}px, ${y - pressed.y}px, 0)`;
+    item.style.transform = rotation?.angle ? `${translate} rotate(${rotation.angle}deg)` : translate;
     if (b.native) {
       itemRadius = parseFloat(getComputedStyle(item).borderTopLeftRadius);
       if (item.getAnimations().length) scheduleFrame();

@@ -152,7 +152,7 @@ body > .tab-drag-favorite .tab-surface { padding-inline: 0; gap: 0; }
 body > .tab-drag-favorite .tab-label > :not(.tab-picture) { opacity: 0 !important; }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-reduce-motion="true"]) body > .tab-drag-item:not(.tab-drag-folder) {
-    transition-property: width, height, left, top, border-radius;
+    transition-property: width, height, left, top, border-radius, transform-origin;
     transition-duration: var(--motion-standard);
     transition-timing-function: var(--ease-out);
   }
