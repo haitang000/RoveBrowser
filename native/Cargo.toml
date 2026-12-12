@@ -34,6 +34,9 @@ gtk = "0.18"
 webkit2gtk = { version = "=2.0.2", features = ["v2_40"] }
 futures-channel = "0.3"
 futures-util = "0.3"
+soup3 = "0.5"
+flate2 = "1"
+tar = { version = "0.4", default-features = false }
 
 [build-dependencies]
 # Compiles the icon resource. The image crate resizes the source PNG into the .ico.
