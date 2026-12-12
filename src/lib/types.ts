@@ -222,6 +222,8 @@ declare global {
       layer?: number;
       count?: number;
       active?: number;
+      canFindBoth?: boolean;
+      findPane?: import("./find").FindPane | null;
       /** Page zoom factor, and whether a page is playing sound. */
       factor?: number;
       playing?: boolean;

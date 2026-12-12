@@ -1210,6 +1210,25 @@ html[data-popup], html[data-popup] body, html[data-popup] #app { background: tra
   width: min(320px, calc(100% - 24px));
   height: 40px;
 }
+.find-bar-split { width: min(450px, calc(100% - 24px)); }
+.find-panes { display: flex; gap: 2px; flex-shrink: 0; }
+.find-scope {
+  flex-shrink: 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--quiet);
+  white-space: nowrap;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.find-scope[aria-pressed="true"], .find-scope:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--field-hover);
+}
+.find-scope:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.find-scope:disabled { opacity: 0.65; }
 .linux-find .webview-slot {
   margin-block-start: 58px;
 }

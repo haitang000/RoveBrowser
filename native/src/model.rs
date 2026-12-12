@@ -262,6 +262,13 @@ pub enum TabSwitcherInput {
     Cancel,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FindPane {
+    Left,
+    Right,
+}
+
 #[derive(Deserialize, Debug)]
 #[serde(tag = "type")]
 // Keep the same command schema across the hosts, including platform-specific variants.
@@ -677,9 +684,9 @@ pub enum Command {
     #[serde(rename = "findClose")]
     FindClose,
     #[serde(rename = "findStart")]
-    FindStart { query: String },
+    FindStart { query: String, #[serde(default)] both: bool },
     #[serde(rename = "findNext")]
-    FindNext { backwards: bool },
+    FindNext { backwards: bool, pane: Option<FindPane> },
     /// Page zoom on the current page: "in", "out", or "reset".
     #[serde(rename = "zoom")]
     Zoom { action: String },
@@ -1028,6 +1035,13 @@ impl State {
     fn retain_split_ratios(&mut self) {
         self.split_ratios.retain(|item| Self::has_split(&self.tabs, &item.left, &item.right));
     }
+    pub fn split_find_tabs(&self) -> Option<[&Tab; 2]> {
+        let left = self.active()?;
+        let right = self.tabs.iter().find(|tab| Some(&tab.id) == left.split_with.as_ref())?;
+        (left.id != right.id && left.space_id == right.space_id
+            && is_web(&left.url) && is_web(&right.url)).then_some([left, right])
+    }
+
     pub fn visible_tab(&self, id: &str) -> bool {
         self.active().is_some_and(|tab| tab.id == id || tab.split_with.as_deref() == Some(id))
     }

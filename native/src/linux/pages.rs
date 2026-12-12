@@ -1,6 +1,6 @@
 use super::{downloads, send, Result, Sender};
 use crate::{
-    model::{self, Command, Rect, State, Tab},
+    model::{self, Command, FindPane, Rect, State, Tab},
     session_writer::SessionWriter,
     settings::BrowsingDataKind,
 };
@@ -71,6 +71,8 @@ impl Page {
 
 struct Find {
     id: String,
+    pane: Option<FindPane>,
+    url: String,
     query: String,
     total: u32,
     active: u32,
@@ -83,7 +85,8 @@ pub struct Pages {
     sender: Sender,
     pages: HashMap<String, Page>,
     instance: u64,
-    find: Option<Find>,
+    find: Vec<Find>,
+    find_target: Option<(String, String)>,
     sidebar_menu: Rc<Cell<bool>>,
 }
 
@@ -118,7 +121,8 @@ impl Pages {
             sender,
             pages: HashMap::new(),
             instance: 0,
-            find: None,
+            find: Vec::new(),
+            find_target: None,
             sidebar_menu: Rc::default(),
         })
     }
@@ -403,10 +407,10 @@ impl Pages {
                     .filter(|page| page.instance == instance)?;
                 let find = self
                     .find
-                    .as_mut()
-                    .filter(|find| find.id == id && find.query == query)?;
+                    .iter_mut()
+                    .find(|find| find.id == id && find.query == query)?;
                 find.total = count.min(10_000);
-                find.active = u32::from(find.total > 0);
+                find.active = if find.total == 0 { 0 } else { find.active.clamp(1, find.total) };
                 Some(Update::Message(match_message(find)))
             }
             Event::Audio(id, instance, playing) => {
@@ -513,65 +517,75 @@ impl Pages {
         );
     }
 
-    pub fn start_find(&mut self, state: &State) -> bool {
-        let id = &state.active_tab;
-        if self.pages.contains_key(id) {
-            self.close_find();
-            self.find = Some(Find {
-                id: id.clone(),
-                query: String::new(),
-                total: 0,
-                active: 0,
-            });
-            true
-        } else {
-            false
+    pub fn find_open(&self) -> bool {
+        self.find_target.is_some()
+    }
+
+    fn split_find_ids(&self, state: &State) -> Option<[String; 2]> {
+        let [left, right] = state.split_find_tabs()?;
+        self.pages.get(&left.id)?.view.find_controller()?;
+        self.pages.get(&right.id)?.view.find_controller()?;
+        Some([left.id.clone(), right.id.clone()])
+    }
+
+    pub fn start_find(&mut self, state: &State) -> Option<bool> {
+        let id = state.active().and_then(|tab| tab.split_with.as_ref())
+            .filter(|id| self.pages.get(*id).is_some_and(|page| page.view.has_focus()))
+            .unwrap_or(&state.active_tab);
+        let page = self.pages.get(id)?;
+        page.view.find_controller()?;
+        self.find_target = Some((id.clone(), page.url.clone()));
+        Some(self.split_find_ids(state).is_some())
+    }
+
+    fn stop_find_sessions(&mut self) {
+        for find in self.find.drain(..) {
+            if let Some(controller) = self.pages.get(&find.id).and_then(|page| page.view.find_controller()) {
+                controller.search_finish();
+            }
         }
     }
 
     pub fn close_find(&mut self) -> bool {
-        let Some(find) = self.find.take() else {
-            return false;
+        self.stop_find_sessions();
+        self.find_target.take().is_some()
+    }
+
+    pub fn find_outdated(&self, state: &State) -> bool {
+        self.find_target.as_ref().is_some_and(|(id, url)| {
+            !state.visible_tab(id) || self.pages.get(id).is_none_or(|page| page.url != *url)
+                || self.find.iter().any(|find| !state.visible_tab(&find.id)
+                    || self.pages.get(&find.id).is_none_or(|page| page.url != find.url))
+        })
+    }
+
+    pub fn find(&mut self, state: &State, query: &str, both: bool) {
+        let Some((id, _)) = self.find_target.clone() else { return; };
+        self.stop_find_sessions();
+        let query = query.trim().chars().take(256).collect::<String>();
+        if query.is_empty() { return; }
+        let targets = if both {
+            let Some([left, right]) = self.split_find_ids(state) else { return; };
+            vec![(Some(FindPane::Left), left), (Some(FindPane::Right), right)]
+        } else {
+            vec![(None, id)]
         };
-        if let Some(controller) = self
-            .pages
-            .get(&find.id)
-            .and_then(|page| page.view.find_controller())
-        {
-            controller.search_finish();
-        }
-        true
-    }
-
-    pub fn find(&mut self, query: &str) -> Option<Value> {
-        let find = self.find.as_mut()?;
-        let controller = self.pages.get(&find.id)?.view.find_controller()?;
-        let query = query.trim().chars().take(512).collect::<String>();
-        if query == find.query {
-            return None;
-        }
-        find.query = query;
-        find.total = 0;
-        find.active = 0;
-        controller.search_finish();
-        if !find.query.is_empty() {
+        for (pane, id) in targets {
+            let Some(page) = self.pages.get(&id) else { continue; };
+            let Some(controller) = page.view.find_controller() else { continue; };
+            self.find.push(Find { id, pane, url: page.url.clone(), query: query.clone(), total: 0, active: 0 });
             let options = (FindOptions::CASE_INSENSITIVE | FindOptions::WRAP_AROUND).bits();
-            controller.count_matches(&find.query, options, 10_000);
-            controller.search(&find.query, options, 10_000);
+            controller.count_matches(&query, options, 10_000);
+            controller.search(&query, options, 10_000);
         }
-        Some(match_message(find))
     }
 
-    pub fn find_next(&mut self, backwards: bool) -> Option<Value> {
-        let find = self.find.as_mut().filter(|find| find.total > 0)?;
+    pub fn find_next(&mut self, backwards: bool, pane: Option<FindPane>) -> Option<Value> {
+        let find = self.find.iter_mut().find(|find| find.pane == pane && find.total > 0)?;
         let controller = self.pages.get(&find.id)?.view.find_controller()?;
         if backwards {
             controller.search_previous();
-            find.active = if find.active <= 1 {
-                find.total
-            } else {
-                find.active - 1
-            };
+            find.active = if find.active <= 1 { find.total } else { find.active - 1 };
         } else {
             controller.search_next();
             find.active = find.active % find.total + 1;
@@ -581,7 +595,7 @@ impl Pages {
 }
 
 fn match_message(find: &Find) -> Value {
-    json!({"type":"findMatches","count":find.total,"active":find.active})
+    json!({"type":"findMatches","findPane":find.pane,"count":find.total,"active":find.active})
 }
 
 fn visible_ids(state: &State) -> [Option<&str>; 2] {

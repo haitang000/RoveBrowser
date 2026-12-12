@@ -5,7 +5,7 @@
 // the counter, stepping, closing, and the entrance/exit motion.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useBrowser } from "../../stores/browser";
-import { findMatchLabel, normalizeFindQuery } from "../../lib/find";
+import { findMatchLabel, normalizeFindQuery, type FindPane } from "../../lib/find";
 import Icon from "../common/Icon.vue";
 const b = useBrowser();
 const field = ref<HTMLInputElement>();
@@ -14,7 +14,19 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 const label = computed(() =>
   b.t(findMatchLabel(b.findCount, b.findActive, Boolean(b.findQuery.trim()))),
 );
-const hasMatches = computed(() => b.findCount > 0);
+const panes: FindPane[] = ["left", "right"];
+const hasMatches = computed(() => b.findBoth
+  ? (b.findResults[b.findStepPane]?.count ?? 0) > 0 : b.findCount > 0);
+function paneLabel(pane: FindPane) {
+  const result = b.findResults[pane];
+  const count = result ? (result.count ? result.active + " / " + result.count : "0") : (b.findQuery ? "…" : "0");
+  return b.t(pane === "left" ? "左 {count}" : "右 {count}", { count });
+}
+function toggleBoth() {
+  clearTimeout(timer);
+  b.setFindBoth(!b.findBoth, typed.value);
+  field.value?.focus();
+}
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const calm = ref(b.settings.reduceMotion || reducedMotion.matches);
 function syncCalm() {
@@ -28,6 +40,7 @@ onBeforeUnmount(() => reducedMotion.removeEventListener("change", syncCalm));
 // explicit duration lets Vue unmount the outer box even though the visible
 // animation lives on the inner surface.
 const motion = computed(() => (calm.value ? 80 : { enter: 160, leave: 120 }));
+watch(() => b.findOpen, open => { if (!open) clearTimeout(timer); });
 watch(
   () => [b.findOpen, b.findTicket, b.findFocusTicket] as const,
   async ([open]) => {
@@ -71,6 +84,7 @@ onBeforeUnmount(() => clearTimeout(timer));
     <div
       v-if="b.findOpen"
       class="find-bar"
+      :class="{ 'find-bar-split': b.findCanSearchBoth }"
       role="search"
       :aria-label="b.t('页内查找')"
       data-find-bar=""
@@ -88,7 +102,20 @@ onBeforeUnmount(() => clearTimeout(timer));
           @input="changed"
           @keydown="key"
         />
-        <span v-if="label" class="find-count" role="status">{{ label }}</span>
+        <button
+          v-if="b.findCanSearchBoth"
+          type="button"
+          class="find-scope"
+          :aria-pressed="b.findBoth"
+          :title="b.t('同时查找左右网页')"
+          @click="toggleBoth"
+        >{{ b.t('两侧') }}</button>
+        <div v-if="b.findBoth" class="find-panes" role="group" :aria-label="b.t('选择匹配所在窗格')">
+          <button v-for="pane in panes" :key="pane" type="button" class="find-scope"
+            :aria-pressed="b.findStepPane === pane" :disabled="!b.findResults[pane]?.count"
+            @click="b.findSelectedPane = pane">{{ paneLabel(pane) }}</button>
+        </div>
+        <span v-else-if="label" class="find-count" role="status">{{ label }}</span>
         <button
           class="find-button"
           type="button"

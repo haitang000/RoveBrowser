@@ -296,6 +296,7 @@ impl App {
             }
             Event::Page(event) => match self.pages.handle(event, &mut self.state, &self.writer) {
                 Some(pages::Update::State) => {
+                    if self.pages.find_outdated(&self.state) { self.close_find(); }
                     self.save();
                     self.publish();
                 }
@@ -539,19 +540,18 @@ impl App {
                 }
             }
             Command::FindOpen => {
-                if self.pages.start_find(&self.state) {
+                if self.pages.find_open() {
                     let _ = self.ui.focus();
-                    self.emit(json!({"type":"findOpen"}));
+                    self.emit(json!({"type":"findFocus"}));
+                } else if let Some(can_find_both) = self.pages.start_find(&self.state) {
+                    let _ = self.ui.focus();
+                    self.emit(json!({"type":"findOpen","canFindBoth":can_find_both}));
                 }
             }
             Command::FindClose => self.close_find(),
-            Command::FindStart { query } => {
-                if let Some(message) = self.pages.find(&query) {
-                    self.emit(message);
-                }
-            }
-            Command::FindNext { backwards } => {
-                if let Some(message) = self.pages.find_next(backwards) {
+            Command::FindStart { query, both } => self.pages.find(&self.state, &query, both),
+            Command::FindNext { backwards, pane } => {
+                if let Some(message) = self.pages.find_next(backwards, pane) {
                     self.emit(message);
                 }
             }
@@ -632,6 +632,7 @@ impl App {
             command if library_command(&command) => {
                 let active = self.state.active_tab.clone();
                 let active_url = self.state.active().map(|tab| tab.url.clone());
+                let split_partner = self.state.active().and_then(|tab| tab.split_with.clone());
                 if let Command::SplitRatio { id, other, ratio } = &command {
                     self.state.set_split_ratio(id, other, *ratio);
                 } else if let Command::ClearStep = command {
@@ -646,6 +647,8 @@ impl App {
                 }
                 if self.state.active_tab != active
                     || self.state.active().map(|t| &t.url) != active_url.as_ref()
+                    || self.state.active().and_then(|tab| tab.split_with.as_ref()) != split_partner.as_ref()
+                    || self.pages.find_outdated(&self.state)
                 {
                     self.close_find();
                 }

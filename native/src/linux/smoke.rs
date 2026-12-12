@@ -150,6 +150,30 @@ fn webkit_desktop_smoke() {
                 .is_some_and(|width| (200..650).contains(&width))
     });
 
+    command(&ui, json!({"type":"findOpen"}));
+    until("split find starts in single-page mode", || {
+        js(&ui, "document.querySelector('.find-scope')?.getAttribute('aria-pressed')") == Some(json!("false"))
+    });
+    js(&ui, "document.querySelector('.find-bar input').value = 'rove', document.querySelector('.find-bar input').dispatchEvent(new Event('input')), true");
+    until("single-page find reports its native count", || {
+        js(&ui, "document.querySelector('.find-count')?.textContent.includes('3') ?? false") == Some(json!(true))
+    });
+    js(&ui, "document.querySelector('.find-scope').click(), true");
+    until("dual find reports different native counts side by side", || {
+        js(&ui, "[...document.querySelectorAll('.find-panes button')].map(b => b.textContent.trim())")
+            == Some(json!(["左 1 / 3", "右 1 / 2"]))
+    });
+    js(&ui, "document.querySelectorAll('.find-panes button')[1].click(), true");
+    js(&ui, "document.querySelectorAll('.find-button')[1].click(), true");
+    until("stepping right does not move the left match", || {
+        js(&ui, "[...document.querySelectorAll('.find-panes button')].map(b => b.textContent.trim())")
+            == Some(json!(["左 1 / 3", "右 2 / 2"]))
+    });
+    command(&ui, json!({"type":"findClose"}));
+    until("find bar closes before opening the sidebar menu", || {
+        js(&ui, "!document.querySelector('.find-bar')") == Some(json!(true))
+    });
+
     // A sidebar tab menu shares the shell WebView with New Tab. Opening it
     // must not unmap either native WebKitGTK pane behind the shell.
     let sidebar_menu = r#"document.querySelector('.sidebar [role=tab]').dispatchEvent(
@@ -377,8 +401,9 @@ fn respond(mut stream: TcpStream) -> std::io::Result<()> {
         (
             "Content-Type: text/html; charset=utf-8",
             format!(
-                r#"<!doctype html><title>{title}</title><main>rove rove</main>
+                r#"<!doctype html><title>{title}</title><main>rove rove{extra}</main>
             <a id="next" href="/second">next</a><a id="download" href="/download">download</a>"#,
+                extra = if title == "third" { " rove" } else { "" },
             ),
         )
     };

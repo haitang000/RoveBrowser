@@ -4,6 +4,8 @@
 export const FIND_QUERY_MAX = 256;
 
 /** One line, trimmed to the cap the host enforces, so both sides agree. */
+export type FindPane = "left" | "right";
+
 export function normalizeFindQuery(value: string): string {
   return value.replace(/[\r\n]+/g, " ").slice(0, FIND_QUERY_MAX);
 }

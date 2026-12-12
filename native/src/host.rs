@@ -224,7 +224,7 @@ enum Event {
         fully_loaded: bool,
         image: Option<String>,
     },
-    FindMatches(i32, i32),
+    FindMatches(u64, Option<model::FindPane>, i32, i32),
     ChoosePageSavePath,
     PageSaveFinished(Result<bool, String>),
     PageScreenshotReady(uuid::Uuid, Result<crate::capture::Screenshot, String>),
@@ -545,7 +545,9 @@ struct App {
     recent_tab_ids: RefCell<VecDeque<String>>,
     preview_renders: HashMap<String, PreviewRender>,
     preview_epoch: u64,
-    find: Option<crate::find::Session>,
+    find: Vec<(Option<model::FindPane>, crate::find::Session)>,
+    find_generation: u64,
+    find_target: Option<String>,
     find_open: Rc<Cell<bool>>,
     /// Tabs currently playing sound; Zigzag never treats those as stale.
     playing: std::collections::HashSet<String>,
@@ -772,7 +774,9 @@ pub fn run(update_message: Option<String>) -> Result<(), Box<dyn std::error::Err
         recent_tab_ids: RefCell::default(),
         preview_renders: HashMap::new(),
         preview_epoch: 0,
-        find: None,
+        find: Vec::new(),
+        find_generation: 0,
+        find_target: None,
         find_open: Rc::new(Cell::new(false)),
         playing: std::collections::HashSet::new(),
         undo_batch: None,
@@ -1718,94 +1722,97 @@ impl App {
     /// tells the trusted UI, so both the shell and the floating layer hide the
     /// bar. Zigzag's `FindBar.hide` also clears the page's highlights, which
     /// `ICoreWebView2Find::Stop` does for us.
-    fn close_find(&mut self, notify: bool) {
-        if let Some(session) = self.find.take() {
+    fn stop_find_sessions(&mut self) {
+        self.find_generation = self.find_generation.wrapping_add(1);
+        for (_, session) in self.find.drain(..) {
             session.close();
         }
+    }
+    fn close_find(&mut self, notify: bool) {
+        self.stop_find_sessions();
+        self.find_target = None;
         let was_open = self.find_open.replace(false);
         if notify && was_open {
             self.emit(json!({"type":"findClosed"}));
         }
     }
-    /// ⌘F: opens the bar, or puts the caret back in it when it is already up.
-    /// Internal pages (`era://settings`, the new-tab surface) have no WebView
-    /// to search, so they are left alone, as Zigzag does for its own pages.
-    fn find_target_is_web(&self) -> bool {
-        match &self.peek {
-            Some(peek) => model::is_web(&peek.tab.url),
-            None => self
-                .state
-                .active()
-                .is_some_and(|tab| model::is_web(&tab.url)),
-        }
+    fn find_page(&self, id: &str) -> Option<&Page> {
+        self.peek.as_ref().filter(|peek| peek.tab.id == id).map(|peek| &peek.page)
+            .or_else(|| self.pages.get(id))
+            .filter(|page| model::is_web(&page.url))
     }
+    fn split_find_ids(&self) -> Option<[String; 2]> {
+        if self.peek.is_some() || self.fullscreen_page.is_some() || self.reader.is_some() {
+            return None;
+        }
+        let [left, right] = self.state.split_find_tabs()?;
+        self.find_page(&left.id)?;
+        self.find_page(&right.id)?;
+        Some([left.id.clone(), right.id.clone()])
+    }
+    fn focused_find_id(&self) -> String {
+        if let Some((id, _)) = &self.fullscreen_page { return id.clone(); }
+        if let Some(peek) = &self.peek { return peek.tab.id.clone(); }
+        if let Some(right) = self.state.active().and_then(|tab| tab.split_with.as_ref()) {
+            let mut info = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+            if self.find_page(right).is_some_and(|page| unsafe {
+                let hwnd = page.view.hwnd();
+                GetGUIThreadInfo(0, &mut info).is_ok()
+                    && (hwnd == info.hwndFocus || IsChild(hwnd, info.hwndFocus).as_bool())
+            }) {
+                return right.clone();
+            }
+        }
+        self.state.active_tab.clone()
+    }
+    /// Opens with single-page scope. Re-focusing the existing bar does not
+    /// lose its original pane when the popup now owns keyboard focus.
     fn open_find(&mut self) {
-        if !self.find_target_is_web() {
-            return;
-        }
-        if let Some(popup) = &self.popup {
-            let _ = popup.focus();
-        }
         if self.find_open.get() {
+            if let Some(popup) = &self.popup { let _ = popup.focus(); }
             self.emit(json!({"type":"findFocus"}));
-        } else {
-            self.find_open.set(true);
-            self.emit(json!({"type":"findOpen"}));
+            return;
         }
+        let target = self.focused_find_id();
+        if self.find_page(&target).is_none() { return; }
+        let can_find_both = self.split_find_ids().is_some();
+        self.find_target = Some(target);
+        if let Some(popup) = &self.popup { let _ = popup.focus(); }
+        self.find_open.set(true);
+        self.emit(json!({"type":"findOpen","canFindBoth":can_find_both}));
     }
-    /// Runs the search in the page the bar is over. Every keystroke arrives as
-    /// a fresh session: WebView2 has no "set the term" call, and `FindNext`
-    /// without a prior `Start` would search an empty term.
-    fn start_find(&mut self, query: &str) {
+    /// Start both independent native sessions after stopping the old ones.
+    /// Queued callbacks from a previous query or scope carry an old generation.
+    fn start_find(&mut self, query: &str, both: bool) {
+        if !self.find_open.get() { return; }
+        self.stop_find_sessions();
         let query: String = query.trim().chars().take(crate::find::MAX_QUERY_CHARS).collect();
-        if query.is_empty() {
-            if let Some(session) = self.find.take() {
-                session.close();
-            }
-            self.emit(json!({"type":"findMatches","count":0,"active":0}));
-            return;
-        }
-        if !self.find_target_is_web() {
-            self.close_find(true);
-            return;
-        }
-        // The document this search belongs to. `Page::url` follows in-page
-        // navigations (Source events) sooner than the shared tab state does.
-        let Some((target_id, target_url)) = self
-            .peek
-            .as_ref()
-            .map(|peek| (peek.tab.id.clone(), peek.page.url.clone()))
-            .or_else(|| {
-                let tab = self.state.active()?;
-                let page_url = self
-                    .pages
-                    .get(&tab.id)
-                    .map(|page| page.url.clone())
-                    .unwrap_or_else(|| tab.url.clone());
-                Some((tab.id.clone(), page_url))
-            })
-        else {
-            self.close_find(true);
-            return;
+        if query.is_empty() { return; }
+        let targets = if both {
+            self.split_find_ids().map(|[left, right]| vec![
+                (Some(model::FindPane::Left), left), (Some(model::FindPane::Right), right),
+            ])
+        } else {
+            self.find_target.clone().map(|id| vec![(None, id)])
         };
-        let proxy = self.proxy.clone();
-        let report: crate::find::Report = Rc::new(move |count, active| {
-            let _ = proxy.send_event(Event::FindMatches(count, active));
-        });
-        let started = match self.page() {
-            Some(page) => crate::find::start(page, &query, target_id, target_url, report),
-            None => Err("当前页面不支持页内查找".into()),
-        };
-        match started {
-            Ok(session) => {
-                if let Some(previous) = self.find.replace(session) {
-                    previous.close();
+        let Some(targets) = targets else { self.close_find(true); return; };
+        for (pane, id) in targets {
+            let proxy = self.proxy.clone();
+            let generation = self.find_generation;
+            let report: crate::find::Report = Rc::new(move |count, active| {
+                let _ = proxy.send_event(Event::FindMatches(generation, pane, count, active));
+            });
+            let started = match self.find_page(&id) {
+                Some(page) => crate::find::start(&page.view, &query, id, page.url.clone(), report),
+                None => Err("当前页面不支持页内查找".into()),
+            };
+            match started {
+                Ok(session) => self.find.push((pane, session)),
+                Err(message) => {
+                    self.error(message);
+                    self.close_find(true);
+                    break;
                 }
-                self.find_open.set(true);
-            }
-            Err(message) => {
-                self.error(message);
-                self.close_find(true);
             }
         }
     }
@@ -4924,9 +4931,8 @@ impl App {
                 settings.canary_update_source = self.state.settings.canary_update_source;
             }
         }
-        // A find session lives on one page. Switching, closing, splitting or
-        // opening a new tab ends it, so the bar never highlights a hidden page.
-        if (self.find.is_some() || self.find_open.get())
+        // A tab or split change ends find so it never highlights a hidden page.
+        if self.find_open.get()
             && matches!(
                 c,
                 Command::New { .. }
@@ -5672,15 +5678,13 @@ impl App {
                 self.focus_page_or_ui();
                 return;
             }
-            Command::FindStart { query } => {
-                self.start_find(&query);
+            Command::FindStart { query, both } => {
+                self.start_find(&query, both);
                 return;
             }
-            Command::FindNext { backwards } => {
-                let result = self
-                    .find
-                    .as_ref()
-                    .map(|session| session.next(backwards));
+            Command::FindNext { backwards, pane } => {
+                let result = self.find.iter().find(|(side, _)| *side == pane)
+                    .map(|(_, session)| session.next(backwards));
                 if let Some(Err(e)) = result {
                     self.error(e);
                 }
@@ -6593,9 +6597,9 @@ impl ApplicationHandler<Event> for App {
                     self.command(Command::Navigate { url, id: Some(id) }, Some(event_loop));
                 }
             }
-            Event::FindMatches(count, active) => {
-                if self.find_open.get() {
-                    self.emit(json!({"type":"findMatches","count":count,"active":active}));
+            Event::FindMatches(generation, pane, count, active) => {
+                if self.find_open.get() && generation == self.find_generation {
+                    self.emit(json!({"type":"findMatches","findPane":pane,"count":count,"active":active}));
                 }
             }
             Event::ChoosePageSavePath => {
@@ -6782,7 +6786,7 @@ impl ApplicationHandler<Event> for App {
                 // session. The same page's own first load does not: the bar may
                 // open while that document is still arriving.
                 if loading
-                    && self.find.as_ref().is_some_and(|session| {
+                    && self.find.iter().any(|(_, session)| {
                         session.target_id == id && session.target_url != url
                     })
                 {

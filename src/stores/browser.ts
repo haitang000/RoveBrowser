@@ -14,7 +14,7 @@ import type {
   ScreenshotPreview,
 } from "../lib/types";
 import { address, host } from "../lib/address";
-import { normalizeFindQuery } from "../lib/find";
+import { normalizeFindQuery, type FindPane } from "../lib/find";
 import type { ReaderState } from "../lib/reader";
 import type { ExtensionsState } from "../lib/extensions";
 import { samePermissionScope, type PermissionPrompt, type PermissionRule, type PermissionScope } from "../lib/permissions";
@@ -208,6 +208,10 @@ export const useBrowser = defineStore("browser", () => {
     findQuery = ref(""),
     findCount = ref(0),
     findActive = ref(0),
+    findCanSearchBoth = ref(false),
+    findBoth = ref(false),
+    findResults = ref<Partial<Record<FindPane, { count: number; active: number }>>>({}),
+    findSelectedPane = ref<FindPane>("left"),
     findTicket = ref(0),
     findFocusTicket = ref(0),
     pageZoom = ref(1),
@@ -790,11 +794,23 @@ export const useBrowser = defineStore("browser", () => {
     });
     onScopeDispose(() => clearTimeout(tabSwitcherTimer));
   }
+  const findStepPane = computed<FindPane>(() => {
+    const selected = findSelectedPane.value;
+    const other = selected === "left" ? "right" : "left";
+    return !findResults.value[selected]?.count && findResults.value[other]?.count ? other : selected;
+  });
+  function clearFindResults() {
+    findCount.value = 0;
+    findActive.value = 0;
+    findResults.value = {};
+  }
   function resetFind() {
     findOpen.value = false;
     findQuery.value = "";
-    findCount.value = 0;
-    findActive.value = 0;
+    findCanSearchBoth.value = false;
+    findBoth.value = false;
+    findSelectedPane.value = "left";
+    clearFindResults();
   }
   /** ⌘F/Ctrl+F. The host owns the WebView2 find session; in the standalone
    * preview there is no page, so the bar only demonstrates its own layout. */
@@ -811,15 +827,19 @@ export const useBrowser = defineStore("browser", () => {
     if (native) send({ type: "findClose" });
   }
   function setFindQuery(value: string) {
+    if (!findOpen.value) return;
     findQuery.value = normalizeFindQuery(value);
-    if (native) send({ type: "findStart", query: findQuery.value });
-    else {
-      findCount.value = 0;
-      findActive.value = 0;
-    }
+    clearFindResults();
+    if (native) send({ type: "findStart", query: findQuery.value, both: findBoth.value });
+  }
+  function setFindBoth(value: boolean, query: string) {
+    if (!findCanSearchBoth.value || findBoth.value === value) return;
+    findBoth.value = value;
+    findSelectedPane.value = "left";
+    setFindQuery(query);
   }
   function findStep(backwards = false) {
-    if (native) send({ type: "findNext", backwards });
+    if (native) send({ type: "findNext", backwards, pane: findBoth.value ? findStepPane.value : undefined });
   }
   /** Zoom the current page or reset it to the default page zoom. */
   function zoom(action: "in" | "out" | "reset") {
@@ -1102,13 +1122,20 @@ export const useBrowser = defineStore("browser", () => {
     if (e.type === "findOpen") {
       resetFind();
       findOpen.value = true;
+      findCanSearchBoth.value = e.canFindBoth === true;
       findTicket.value++;
     }
     if (e.type === "findFocus") findFocusTicket.value++;
     if (e.type === "findClosed") resetFind();
-    if (e.type === "findMatches") {
-      findCount.value = typeof e.count === "number" ? e.count : 0;
-      findActive.value = typeof e.active === "number" ? e.active : 0;
+    if (e.type === "findMatches" && findOpen.value && findQuery.value) {
+      const count = Math.max(0, e.count ?? 0);
+      const active = Math.max(0, e.active ?? 0);
+      if (findBoth.value && (e.findPane === "left" || e.findPane === "right")) {
+        findResults.value = { ...findResults.value, [e.findPane]: { count, active } };
+      } else if (!findBoth.value && !e.findPane) {
+        findCount.value = count;
+        findActive.value = active;
+      }
     }
     if (e.type === "zoom" && typeof e.factor === "number" && Number.isFinite(e.factor))
       pageZoom.value = e.factor;
@@ -1300,6 +1327,12 @@ export const useBrowser = defineStore("browser", () => {
     findQuery,
     findCount,
     findActive,
+    findCanSearchBoth,
+    findBoth,
+    findResults,
+    findSelectedPane,
+    findStepPane,
+    setFindBoth,
     findTicket,
     findFocusTicket,
     openFind,

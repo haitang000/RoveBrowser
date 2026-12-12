@@ -20,8 +20,9 @@ const port=Number(process.env.ERA_SMOKE_PORT||19666);
 await mkdir(output,{recursive:true});
 const server=createServer((req,res)=>{
   const name=req.url==='/second'?'Second':'First';
+  const repeated=name==='Second'?'alpha beta alpha':'alpha beta alpha gamma alpha delta';
   res.setHeader('Content-Type','text/html; charset=utf-8');
-  res.end(`<!doctype html><title>${name} find fixture</title><style>html{background:#164e63;color:white;font:16px/1.6 sans-serif}</style><h1>${name} find fixture</h1><p>alpha beta alpha gamma alpha delta</p><p>one unique needle here</p><div style="height:1600px"></div>`);
+  res.end(`<!doctype html><title>${name} find fixture</title><style>html{background:#164e63;color:white;font:16px/1.6 sans-serif}</style><h1>${name} find fixture</h1><p>${repeated}</p><p>one unique needle here</p><div style="height:1600px"></div>`);
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const base=`http://127.0.0.1:${server.address().port}`;
@@ -134,10 +135,42 @@ try{
   await (await bar()).waitFor();
   await popup.locator('.find-bar input').fill('alpha');
   await waitCount('1 / 3');
+  const leftId=await ui.getByRole('tab',{selected:true}).getAttribute('data-tab-id');
   await send({type:'new',url:base+'/second'});
-  await site('/second');
+  const right=await site('/second'); await right.waitForSelector('h1');
+  const rightId=await waitFor(async()=>{
+    const id=await ui.getByRole('tab',{selected:true}).getAttribute('data-tab-id');
+    return id!==leftId&&id;
+  },'right tab active');
   await (await bar()).waitFor({state:'detached'});
   checks.push('切换标签结束查找会话并收起查找条');
+
+  await send({type:'split',id:leftId,other:rightId});
+  await ui.locator('.split-divider').waitFor();
+  await send({type:'findOpen'});
+  await (await bar()).waitFor();
+  const both=popup.getByRole('button',{name:'两侧',exact:true});
+  assert.equal(await both.getAttribute('aria-pressed'),'false','split defaults to one page');
+  const replacement=popup.locator('.find-bar input');
+  await replacement.fill('alpha');
+  await waitFor(async()=>/^1 \/ [23]$/.test(await count()),'one native page found');
+  await both.click();
+  const group=popup.getByRole('group',{name:'选择匹配所在窗格'});
+  await waitFor(async()=>await group.getByRole('button',{name:'左 1 / 3',exact:true}).count()===1
+    && await group.getByRole('button',{name:'右 1 / 2',exact:true}).count()===1,'different counts reported in both real pages');
+  await group.getByRole('button',{name:'右 1 / 2',exact:true}).click();
+  await popup.getByRole('button',{name:'下一个匹配',exact:true}).click();
+  await waitFor(async()=>await group.getByRole('button',{name:'右 2 / 2',exact:true}).count()===1
+    && await group.getByRole('button',{name:'左 1 / 3',exact:true}).count()===1,'stepping right leaves the left match unchanged');
+  await both.click();
+  await waitFor(async()=>await group.count()===0 && /^1 \/ [23]$/.test(await count()),'returning to single-page search stops the second session');
+  await both.click();
+  await waitFor(async()=>await group.getByRole('button',{name:'右 1 / 2',exact:true}).count()===1,'both panes searchable again');
+  await right.evaluate(()=>{location.href='/right-next'});
+  await (await bar()).waitFor({state:'detached'});
+  await send({type:'unsplit'});
+  await ui.locator('.split-divider').waitFor({state:'detached'});
+  checks.push('分屏默认仅搜当前页；两侧匹配数独立、切换窗格可逐个跳转，右侧导航会结束双页查找');
 
   // internal pages have no WebView2 page to search.
   await send({type:'navigate',url:'rove://settings'});
