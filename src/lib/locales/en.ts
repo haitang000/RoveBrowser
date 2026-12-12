@@ -481,6 +481,7 @@ export const english: Readonly<Record<string, string>> = {
   "复制链接": "Copy link",
   "生成网页二维码": "Create page QR code",
   "网页二维码": "Page QR code",
+  "无法加载网页二维码功能。": "Couldn’t load the page QR code feature.",
   "用手机相机扫码，继续浏览这个网页。": "Scan with your phone camera to open this page.",
   "无法生成二维码。网址可能太长，或包含登录凭据。": "Couldn’t make a QR code. The URL may be too long or contain sign-in credentials.",
   "网页缩放": "Page zoom",
