@@ -600,6 +600,7 @@ struct App {
     tab_drag_cutouts: [Option<Rect>; 2],
     quit_pending: bool,
     ready: bool,
+    shell_frame: Option<(f64, f64)>,
     last_error: Option<String>,
     ui_data: PathBuf,
     glass: bool,
@@ -821,6 +822,7 @@ pub fn run(update_message: Option<String>) -> Result<(), Box<dyn std::error::Err
         tab_drag_cutouts: [None; 2],
         quit_pending: false,
         ready: false,
+        shell_frame: None,
         last_error: None,
         ui_data,
         glass: false,
@@ -939,7 +941,7 @@ impl App {
         self.emit(json!({"type":"quitConfirmation","visible":true}));
         false
     }
-    fn update_window_frame(&self) -> Result<(), Box<dyn std::error::Error>> {
+    fn update_window_frame(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let Some(window) = &self.window else {
             return Ok(());
         };
@@ -948,9 +950,12 @@ impl App {
             if let Some(ui) = &self.ui {
                 let radius = if maximized { 0. } else { self.caption.as_ref().map_or(12., |c| c.radius()) };
                 let inset = crate::caption::chrome_inset(maximized);
+                // Avoid queueing identical scripts during a continuous resize.
+                if self.shell_frame == Some((radius, inset)) { return Ok(()); }
                 ui.evaluate_script(&format!(
                     "document.documentElement.style.setProperty('--radius-window', '{radius}px');document.documentElement.style.setProperty('--chrome-inset', '{inset}px')"
                 ))?;
+                self.shell_frame = Some((radius, inset));
             }
         }
         Ok(())
@@ -5283,6 +5288,7 @@ impl App {
             Command::Ready => {
                 self.state_publisher.receiver_ready();
                 self.ready = true;
+                self.shell_frame = None;
                 self.apply_codex_access();
                 if self.web_preference_failures.web_rtc {
                     self.error("无法应用 WebRTC 地址保护设置，请重启 Rove 后重试。");
@@ -6124,8 +6130,9 @@ impl ApplicationHandler<Event> for App {
             self.sidebar_handle = Some(crate::sidebar::SidebarHandle::new(
                 HWND(handle.hwnd.get() as *mut _), self.popup.as_ref().unwrap().hwnd(),
                 move || { pending_layout.take(); let _ = proxy.send_event(Event::SidebarResize); },
-                move |width, resizing, reset| {
-                    let event = json!({ "type": "sidebarResize", "width": width, "resizing": resizing, "reset": reset });
+                move |width, resizing, reset, left_width| {
+                    let event = json!({ "type": "sidebarResize", "width": width, "resizing": resizing,
+                        "reset": reset, "leftWidth": left_width });
                     // Native input -> shell message, without a timer, winit
                     // event hop, ExecuteScript request or returned result.
                     let _ = unsafe { sidebar_ui.PostWebMessageAsJson(&HSTRING::from(event.to_string())) };
@@ -7005,9 +7012,11 @@ impl ApplicationHandler<Event> for App {
                         self.layout_viewport = Some(current);
                         // The pages reflow now, even if the shell's JS is busy.
                         self.live_resize = true;
-                        if let Err(e) = self.sync_page_bounds() { self.error(e); }
                     }
                 }
+                // sync_layout includes page bounds and viewport synchronization.
+                // Run it once, before the shell and caption do their own work.
+                if let Err(e) = self.sync_layout() { self.error(e); }
                 if let Err(e) = self.update_window_frame() {
                     self.error(e);
                 }
@@ -7022,9 +7031,6 @@ impl ApplicationHandler<Event> for App {
                             self.error(e);
                         }
                     }
-                }
-                if let Err(e) = self.sync_layout() {
-                    self.error(e)
                 }
             }
             _ => {}

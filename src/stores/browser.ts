@@ -57,7 +57,7 @@ export const useBrowser = defineStore("browser", () => {
   const splitHovered = ref(false);
   const splitClick = ref(0);
   const splitControls = ref<{ x: number; y: number; gap: number; id: string; other: string }>();
-  const sidebarResize = ref<{ width: number; resizing: boolean; reset: boolean }>();
+  const sidebarResize = ref<{ width: number; resizing: boolean; reset: boolean; leftWidth?: number }>();
   const sidebarResizing = ref(false);
   const hoverPreview = ref<{ id: string; frame: Rect; opacity: number; phase: string; closing: boolean; ticket: number; instant: boolean }>();
   const previewAnimationDone = ref(0);
@@ -946,7 +946,7 @@ export const useBrowser = defineStore("browser", () => {
     if (e.type === "readAloudState") readAloud.value = e.readAloud ?? null;
     if (e.type === "codexSharing") codexSharedTab.value = e.id ?? undefined;
     if (e.type === "sidebarResize" && typeof e.width === "number" && Number.isFinite(e.width))
-      sidebarResize.value = { width: e.width, resizing: Boolean(e.resizing), reset: Boolean(e.reset) };
+      sidebarResize.value = { width: e.width, resizing: Boolean(e.resizing), reset: Boolean(e.reset), leftWidth: e.leftWidth };
     if (e.type === "splitResize" && e.id && e.other && typeof e.ratio === "number" && Number.isFinite(e.ratio))
       splitResize.value = {
         id: e.id, other: e.other, ratio: e.ratio, resizing: Boolean(e.resizing),

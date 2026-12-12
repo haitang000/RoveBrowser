@@ -360,6 +360,32 @@ test("native titlebar dragging avoids WebView2 app-region windows and toolbar co
   }
 });
 
+test("both address bars follow the native split seam during sidebar capture", async ({ page }) => {
+  const state = initialState();
+  state.activeTab = "github";
+  state.tabs.find(tab => tab.id === "github")!.splitWith = "wiki";
+  state.splitRatios = [{ left: "github", right: "wiki", ratio: 0.72 }];
+  await nativeShell(page, state);
+  const original = await page.locator(".pane-header .address-field").evaluateAll(nodes =>
+    nodes.map(node => node.getBoundingClientRect().x));
+  for (const width of [384, 480, 320]) {
+    const leftWidth = Math.min(Math.floor((1262 - width) * 0.72), 1262 - width - 260);
+    const headers = await page.evaluate(({ width, leftWidth }) => {
+      window.__ERA_RECEIVE__!({ type: "sidebarResize", resizing: true, width, leftWidth });
+      return [...document.querySelectorAll(".page-pane .pane-header")].map(node => {
+        const r = node.getBoundingClientRect();
+        return [r.x, r.width, node.querySelector(".address-field")!.getBoundingClientRect().x];
+      });
+    }, { width, leftWidth });
+    expect(headers[0]!.slice(0, 2)).toEqual([width + 1, leftWidth]);
+    expect(headers[1]!.slice(0, 2)).toEqual([width + leftWidth + 9, 1262 - width - leftWidth]);
+    headers.forEach((header, i) => expect(header[2]).not.toBe(original[i]));
+  }
+  await page.evaluate(() => window.__ERA_RECEIVE__!({ type: "sidebarResize", width: 240, resizing: false }));
+  await expect.poll(() => page.locator(".pane-header .address-field").evaluateAll(nodes =>
+    nodes.map(node => node.getBoundingClientRect().x))).toEqual(original);
+});
+
 test("titlebar hit regions follow sidebar resizing even when toolbar controls keep their sizes", async ({ page }) => {
   await nativeShell(page, initialState());
   const original = (await page.locator('.browser-navigation').boundingBox())!;

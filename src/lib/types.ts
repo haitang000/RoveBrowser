@@ -183,6 +183,7 @@ declare global {
       preferredRatio?: number | null;
       width?: number;
       reset?: boolean;
+      leftWidth?: number;
       resizing?: boolean;
       state?: BrowserState;
       patch?: import("./state-snapshot").StatePatch;

@@ -482,12 +482,9 @@ impl Caption {
                 IsZoomed(self.root).as_bool(),
             )?;
             position_surface(self.root, &self.state);
-            let _ = RedrawWindow(
-                Some(self.state.surface.get()),
-                None,
-                None,
-                RDW_INVALIDATE | RDW_UPDATENOW,
-            );
+            // UpdateLayeredWindow already presented the entire new bitmap.
+            // Consume damage from resizing the surface without painting it twice.
+            let _ = ValidateRect(Some(self.state.surface.get()), None);
         }
         Ok(())
     }
@@ -754,17 +751,8 @@ unsafe extern "system" fn procedure(
             let _ = s.frame.refresh(hwnd, s.scale.get());
             return result;
         }
-        WM_SIZE if hwnd != s.surface.get() => {
-            let result = DefSubclassProc(hwnd, msg, wparam, lparam);
-            let _ = s.frame.refresh(hwnd, s.scale.get());
-            let _ = RedrawWindow(
-                Some(s.surface.get()),
-                None,
-                None,
-                RDW_INVALIDATE | RDW_UPDATENOW,
-            );
-            return result;
-        }
+        // The host refreshes the caption after resizing the UI child. Painting
+        // on WM_SIZE as well can still use the previous child dimensions.
         WM_WINDOWPOSCHANGED | WM_SHOWWINDOW if hwnd != s.surface.get() => {
             let result = DefSubclassProc(hwnd, msg, wparam, lparam);
             let _ = s.frame.refresh(hwnd, s.scale.get());
@@ -1075,7 +1063,10 @@ mod tests {
             let caption = Caption::new(root.0, ui)?;
             caption.set_drag_regions(&[Rect { x: 0., y: 6., width: 240., height: 32., ..Rect::default() }]);
             for scale in [1., 1.25, 1.5, 2.] {
+                let before = caption.state.paint_count.get();
+                SendMessageW(root.0, WM_SIZE, None, Some(LPARAM((600 << 16) | 800)));
                 caption.refresh(scale)?;
+                assert_eq!(caption.state.paint_count.get(), before + 1);
                 let hit = |x: f64, y: f64| {
                     let mut point = POINT { x: (x * scale).round() as i32, y: (y * scale).round() as i32 };
                     let _ = ClientToScreen(caption.state.surface.get(), &mut point);

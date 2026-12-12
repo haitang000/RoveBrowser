@@ -1,5 +1,5 @@
-//! Native sidebar input. Drag only frozen compositor snapshots. Commit one
-//! renderer size on release, then restore perspective/crossfade/scale to 1:1.
+//! Native sidebar input. Resize the live page controllers on pointer movement.
+//! Only model notifications are batched. Preferences are saved on release.
 use crate::{layout::Viewport, model::Rect, split::Pane};
 use std::{
     cell::{Cell, RefCell},
@@ -19,6 +19,7 @@ use windows::{
 };
 const SUBCLASS: usize = 0x53494445;
 const FRAME_TIMER: usize = 1;
+const MK_LBUTTON: usize = 0x0001;
 
 #[derive(Clone)]
 pub struct Config {
@@ -76,7 +77,7 @@ struct State {
     original: RefCell<Option<Config>>,
     pending: RefCell<Option<Update>>,
     notify: Box<dyn Fn()>,
-    present: Box<dyn Fn(f64, bool, bool)>,
+    present: Box<dyn Fn(f64, bool, bool, Option<f64>)>,
     presented: Cell<Option<(f64, bool, bool)>>,
     dragging: Cell<bool>,
     busy: Cell<bool>,
@@ -93,7 +94,7 @@ impl SidebarHandle {
         root: HWND,
         popup: HWND,
         notify: impl Fn() + 'static,
-        present: impl Fn(f64, bool, bool) + 'static,
+        present: impl Fn(f64, bool, bool, Option<f64>) + 'static,
     ) -> Result<Self> {
         let state = Rc::new(State {
             root,
@@ -201,9 +202,8 @@ fn move_windows(s: &State, c: &Config) -> Result<()> {
     if let Some((pane, rect)) = c.right.as_ref().zip(c.secondary) {
         pane.move_window(rect, c.scale)?;
     }
-    place(s, c)
-}
-fn reflow(c: &Config) -> Result<()> {
+    // Move both edges first, then resize both renderers in the same input callback.
+    place(s, c)?;
     if let Some(pane) = &c.left {
         pane.reflow()?;
     }
@@ -215,7 +215,7 @@ fn reflow(c: &Config) -> Result<()> {
 fn present(s: &State, c: &Config, resizing: bool) {
     let value = (c.width(), resizing, c.preferred.is_none());
     if s.presented.replace(Some(value)) != Some(value) {
-        (s.present)(value.0, value.1, value.2);
+        (s.present)(value.0, value.1, value.2, c.secondary.map(|_| c.primary.width));
     }
 }
 fn report(s: &State, c: Config, resizing: bool, commit: bool, error: Option<String>) {
@@ -236,8 +236,7 @@ fn flush(s: &State) {
     }
     let config = s.config.borrow().clone();
     if let Some(c) = config {
-        let error = reflow(&c).err().map(|e| e.to_string());
-        report(s, c, true, false, error);
+        report(s, c, true, false, None);
     }
 }
 fn cursor_x(s: &State, lparam: LPARAM, scale: f64) -> f64 {
@@ -261,7 +260,7 @@ fn move_to(s: &State, x: f64) {
             next.preferred = Some(next.width());
             *s.config.borrow_mut() = Some(next.clone());
             // Paint feedback directly from input, before compositor work. The
-            // model/save notification still coalesces on the existing timer.
+            // model notification still coalesces on the existing timer.
             present(s, &next, true);
             if let Err(error) = move_windows(s, &next) {
                 report(s, next, true, false, Some(error.to_string()));
@@ -273,20 +272,6 @@ fn move_to(s: &State, x: f64) {
         }
     }
     s.busy.set(false);
-}
-fn point_previews(s: &State, lparam: LPARAM) {
-    let mut point = [POINT {
-        x: lparam.0 as u16 as i16 as i32,
-        y: (lparam.0 >> 16) as u16 as i16 as i32,
-    }];
-    unsafe {
-        MapWindowPoints(Some(s.hwnd.get()), Some(s.root), &mut point);
-    }
-    if let Some(c) = s.config.borrow().as_ref() {
-        for pane in [&c.left, &c.right].into_iter().flatten() {
-            pane.surface.pointer(point[0].x as f32, point[0].y as f32);
-        }
-    }
 }
 fn finish(s: &State, cancelled: bool) {
     if !s.dragging.replace(false) {
@@ -309,32 +294,7 @@ fn finish(s: &State, cancelled: bool) {
     }
     let config = s.config.borrow().clone();
     if let Some(c) = config {
-        let restore = || -> Result<()> {
-            let moved = move_windows(s, &c);
-            // A failure on one controller must still release the other preview.
-            let left = c
-                .left
-                .as_ref()
-                .map(|pane| pane.end_preview(!cancelled))
-                .transpose();
-            let right = c
-                .right
-                .as_ref()
-                .map(|pane| pane.end_preview(!cancelled))
-                .transpose();
-            moved?;
-            left?;
-            right?;
-            reflow(&c)?;
-            if let Some(pane) = &c.left {
-                pane.clip.apply(pane.hwnd, c.primary.corners, c.scale)?;
-            }
-            if let Some((pane, rect)) = c.right.as_ref().zip(c.secondary) {
-                pane.clip.apply(pane.hwnd, rect.corners, c.scale)?;
-            }
-            Ok(())
-        };
-        let error = restore().err().map(|e| e.to_string());
+        let error = move_windows(s, &c).err().map(|e| e.to_string());
         report(s, c, false, true, error);
     }
 }
@@ -370,17 +330,17 @@ unsafe extern "system" fn procedure(
                 s.previous_focus.set(GetFocus());
                 let _ = SetFocus(Some(hwnd));
                 SetCapture(hwnd);
-                // Capture and show the resizing state before creating GPU
-                // devices or requesting either page's asynchronous snapshot.
-                report(s, c.clone(), true, false, None);
-                if let Some(pane) = &c.left {
-                    pane.begin_preview(c.primary, c.scale);
+                // A press can interrupt a collapse animation. Commit its current
+                // bounds so the preview cannot suppress live WebView2 reflow.
+                present(s, &c, true);
+                let mut error = None;
+                for pane in [&c.left, &c.right].into_iter().flatten() {
+                    if pane.surface.active() {
+                        if let Err(e) = pane.end_preview(false) {
+                            error = Some(e.to_string());
+                        }
+                    }
                 }
-                if let Some((pane, rect)) = c.right.as_ref().zip(c.secondary) {
-                    pane.begin_preview(rect, c.scale);
-                }
-                point_previews(s, lparam);
-                let error = move_windows(s, &c).err().map(|e| e.to_string());
                 s.timer
                     .set(SetTimer(Some(hwnd), FRAME_TIMER, 16, None) != 0);
                 report(s, c, true, false, error);
@@ -388,7 +348,11 @@ unsafe extern "system" fn procedure(
             return LRESULT(0);
         }
         WM_MOUSEMOVE if s.dragging.get() => {
-            point_previews(s, lparam);
+            // Repositioning the capture window can also generate hover messages.
+            // Only pressed moves and the final WM_LBUTTONUP carry drag positions.
+            if wparam.0 & MK_LBUTTON == 0 {
+                return LRESULT(0);
+            }
             let scale = s.config.borrow().as_ref().map(|c| c.scale);
             if let Some(scale) = scale {
                 move_to(s, cursor_x(s, lparam, scale));
@@ -425,7 +389,6 @@ unsafe extern "system" fn procedure(
                 next.preferred = None;
                 *s.config.borrow_mut() = Some(next.clone());
                 let error = move_windows(s, &next)
-                    .and_then(|_| reflow(&next))
                     .err()
                     .map(|e| e.to_string());
                 report(s, next, false, true, error);
@@ -524,14 +487,14 @@ mod tests {
             SendMessageW(
                 handle.state.hwnd.get(),
                 message,
-                None,
+                Some(WPARAM(if message == WM_LBUTTONUP { 0 } else { MK_LBUTTON })),
                 Some(pointer(handle, x)),
             );
         }
     }
 
     #[test]
-    fn native_input_moves_immediately_and_batches_renderer_feedback_before_commit() {
+    fn native_input_moves_immediately_and_batches_model_feedback_before_commit() {
         let root = window(None);
         let popup = window(Some(root.0));
         let reports = Rc::new(Cell::new(0));
@@ -542,7 +505,7 @@ mod tests {
             root.0,
             popup.0,
             move || counter.set(counter.get() + 1),
-            move |width, resizing, reset| paints.borrow_mut().push((width, resizing, reset)),
+            move |width, resizing, reset, left| paints.borrow_mut().push((width, resizing, reset, left)),
         )
         .unwrap();
         handle.configure(Some(config(1.5))).unwrap();
@@ -559,6 +522,9 @@ mod tests {
         for x in 236..=435 {
             send(&handle, WM_MOUSEMOVE, x as f64);
         }
+        unsafe {
+            SendMessageW(handle.state.hwnd.get(), WM_MOUSEMOVE, None, Some(pointer(&handle, 700.)));
+        }
         // Neither shell JS nor an app-event consumer ran between these inputs.
         let current = handle.state.config.borrow().clone().unwrap();
         assert_eq!(current.width(), 440.);
@@ -567,7 +533,7 @@ mod tests {
             200,
             "visual feedback cannot wait for a timer or app event"
         );
-        assert_eq!(painted.borrow().last().copied(), Some((440., true, false)));
+        assert_eq!(painted.borrow().last().copied(), Some((440., true, false, Some(411.))));
         assert_eq!(current.primary.x, 441.);
         assert_eq!(
             current.primary.width + current.secondary.unwrap().width,
@@ -576,7 +542,7 @@ mod tests {
         assert_eq!(
             reports.get(),
             start_reports,
-            "high-rate mouse input must not enqueue a renderer reflow or shell event per pixel"
+            "high-rate mouse input must not enqueue an app event per pixel"
         );
         unsafe {
             SendMessageW(
@@ -598,7 +564,7 @@ mod tests {
         assert!(final_update.commit);
         assert_eq!(final_update.config.preferred, Some(460.));
         assert_eq!(final_update.config.width(), 460.);
-        assert_eq!(painted.borrow().last().copied(), Some((460., false, false)));
+        assert_eq!(painted.borrow().last().copied(), Some((460., false, false, Some(401.))));
         assert_ne!(unsafe { GetCapture() }, handle.state.hwnd.get());
     }
 
@@ -606,7 +572,7 @@ mod tests {
     fn escape_restores_the_start_and_double_click_resets_the_preference() {
         let root = window(None);
         let popup = window(Some(root.0));
-        let handle = SidebarHandle::new(root.0, popup.0, || {}, |_, _, _| {}).unwrap();
+        let handle = SidebarHandle::new(root.0, popup.0, || {}, |_, _, _, _| {}).unwrap();
         let mut c = config(1.);
         c.preferred = Some(336.);
         c = c.resized(336.);

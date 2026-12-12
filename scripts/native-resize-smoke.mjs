@@ -82,7 +82,10 @@ try {
       await waitFor(async () => {
         const sizes = await Promise.all(pages.map(p => p.evaluate(() => ({ width: innerWidth, height: innerHeight }))));
         return sizes.every((s, i) => Math.abs(s.width - expected[i].width) <= 1 && Math.abs(s.height - expected[i].height) <= 1);
-      }, 'live pages resize while the shell is blocked', 2500);
+      }, 'live pages resize while the shell is blocked', 2500).catch(async error => {
+        const actual = await Promise.all(pages.map(p => p.evaluate(() => [innerWidth, innerHeight])));
+        throw new Error(JSON.stringify({ previous, current, rects, expected, actual }), { cause: error });
+      });
       assert.equal(shellFinished, false, 'native resizing must finish before shell layout resumes');
       checks.push({ pages: pages.length, current, expected, independentOfShell: true });
     } finally { await blocked; }
@@ -112,9 +115,52 @@ try {
     assert.ok(after.every((width, i) => Math.abs(width - before[i]) <= 1),
       'reject stale layout: ' + JSON.stringify({ previous, rects, before, after, current: await ui.evaluate(() => ({ width: innerWidth, height: innerHeight })) }));
   }
+  async function dragSidebar(pages) {
+    const track = ui.locator('.sidebar-track');
+    const start = await track.evaluate(e => e.clientWidth);
+    const widths = () => Promise.all(pages.map(page => page.evaluate(() => innerWidth)));
+    const initial = await widths();
+    const addresses = ui.locator('.page-pane .pane-header .address-field');
+    const positions = () => addresses.evaluateAll(nodes => nodes.map(e => e.getBoundingClientRect().x));
+    const before = await positions();
+    await Promise.all(pages.map(page => page.evaluate(() => {
+      window.dragWidths = [];
+      window.onresize = () => window.dragWidths.push(innerWidth);
+    })));
+    // CDP mouse events bypass the Win32 strip and only test the DOM fallback.
+    const input = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+      resolve('scripts/drag-sidebar.ps1'), '-ProcessId', String(child.pid), '-StartWidth', String(start)],
+      { windowsHide: true, stdio: ['pipe', 'ignore', 'inherit'] });
+    const stopped = once(input, 'exit');
+    try {
+      await waitFor(() => track.evaluate((e, target) => e.clientWidth === target &&
+        !!e.closest('.sidebar-resizing'), start + 96), 'native sidebar drag');
+      const expected = await ui.locator('.webview-slot').evaluateAll(slots => slots.map(e => e.clientWidth));
+      await waitFor(async () => (await widths()).every((w, i) => Math.abs(w - expected[i]) <= 1),
+        'real page width before mouse release', 1000);
+      const samples = await Promise.all(pages.map(page => page.evaluate(() => window.dragWidths)));
+      samples.forEach((values, i) => assert.ok(values.some(w => w < initial[i] && w > expected[i]),
+        'page must reflow at intermediate widths during native drag'));
+      const during = await positions();
+      if (pages.length === 2) {
+        assert.equal(during.length, 2);
+        // With a 50/50 split, a 96px sidebar drag moves the pane centers by 72px and 24px.
+        for (const [i, dx] of [72, 24].entries())
+          assert.ok(Math.abs(during[i] - before[i] - dx) <= 1, JSON.stringify({ before, during }));
+      }
+      checks.push({ nativeSidebar: true, initial, expected, samples, before, during });
+    } finally {
+      input.stdin.end('\n');
+      await stopped;
+    }
+    await waitFor(async () => await track.evaluate((e, width) => e.clientWidth === width &&
+      !e.closest('.sidebar-resizing'), start) && (await widths()).every((w, i) => w === initial[i]),
+      'Escape restores sidebar and page widths');
+  }
   await resize([left], 1000, 700);
   await resize([left], 700, 600);
   await resize([left], 1280, 820);
+  await dragSidebar([left]);
   const leftId = await ui.getByRole('tab', { selected: true }).getAttribute('data-tab-id');
   await send({ type: 'new', url: base + '/right' });
   const right = await site('/right');
@@ -124,6 +170,7 @@ try {
   await ui.locator('.split-divider').waitFor();
   await resize([left, right], 1000, 700);
   await resize([left, right], 1280, 820);
+  await dragSidebar([left, right]);
   const report = { passed: true, profile, checks };
   await writeFile(join(output, 'result.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));

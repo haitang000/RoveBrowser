@@ -52,6 +52,15 @@ let ro: ResizeObserver;
 let finishResize: ((commit?: boolean) => void) | undefined;
 let paneAnimations: Animation[] = [];
 let reported: { primary: Rect; secondary: Rect | null; sidebar: Rect | null } | undefined;
+// Use the same rounded, minimum-clamped seam as the native pages. Apply it
+// in the sidebar input callback, before the next ResizeObserver notification.
+watch(() => b.sidebarResize, update => {
+  const left = update?.leftWidth;
+  const style = leftPane.value?.style;
+  if (update?.resizing && other.value && typeof left === "number" && Number.isFinite(left) && left > 0)
+    style?.setProperty("flex-basis", `${left}px`);
+  else style?.removeProperty("flex-basis");
+}, { flush: "sync" });
 // Zigzag's native ResizeHandle owns the real frames while dragging. This event
 // only keeps the shell headers and fallback content in step with native input.
 watch(() => b.splitResize, (update) => {

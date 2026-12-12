@@ -19,7 +19,7 @@ function nativeMessage(event: MessageEvent<unknown>) {
   if (!event.data || typeof event.data !== "object") return;
   const update = event.data as Partial<NonNullable<typeof b.sidebarResize>> & { type?: string };
   if (update.type !== "sidebarResize" || typeof update.width !== "number" || !Number.isFinite(update.width)) return;
-  b.sidebarResize = { width: update.width, resizing: Boolean(update.resizing), reset: Boolean(update.reset) };
+  b.sidebarResize = { width: update.width, resizing: Boolean(update.resizing), reset: Boolean(update.reset), leftWidth: update.leftWidth };
 }
 
 function paint() {
