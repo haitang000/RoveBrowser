@@ -13,6 +13,16 @@ const panel = ref<HTMLElement>();
 const viewport = ref({ width: innerWidth, height: innerHeight });
 const open = computed(() => props.dropTargetsOnly ? props.dropMenuOpen : b.browserMenuOpen);
 const partner = computed(() => commandContext(b.state, b.recent).splitPartner);
+const readerItems = computed(() => [b.active, b.splitPartner].flatMap((tab, index) => {
+  if (!tab) return [];
+  const { id } = tab;
+  const reading = b.reader.id === id;
+  const waiting = b.reader.waiting === id;
+  if (!reading && !waiting && !b.reader.available.includes(id)) return [];
+  const label = reading ? b.t("退出阅读模式") : waiting ? b.t("取消阅读模式") : b.t("进入阅读模式");
+  const pane = b.splitPartner ? (index === 0 ? b.t("左侧窗格") : b.t("右侧窗格")) : undefined;
+  return [{ id, label, waiting, pane }];
+}));
 const shareableTab = computed(() => b.active && /^https?:\/\//i.test(b.active.url) && !b.active.loading ? b.active : undefined);
 const codexAccess = computed(() => codexSiteAccess(b.settings.codexAccess, b.active?.url ?? ""));
 const position = computed(() => {
@@ -75,6 +85,10 @@ function copyCodexConfig() {
   close(true);
   b.send({ type: "codexCopyConfig" });
 }
+function toggleReader(id: string) {
+  close(true);
+  b.send({ type: "reader", id });
+}
 function readAloud(stop = false) {
   close(true);
   if (stop) b.stopReadAloud();
@@ -121,6 +135,11 @@ onBeforeUnmount(() => {
             </div>
             <hr v-if="!b.linux" role="separator" />
             <div v-if="!b.linux" role="group" :aria-label="b.t('网页')">
+              <button v-for="item in readerItems" :key="item.id" role="menuitem" tabindex="-1" @click="toggleReader(item.id)">
+                <Icon :name="item.waiting ? 'spinner' : 'reader'" :size="16" />
+                <span>{{ item.label }}</span><small v-if="item.pane">{{ item.pane }}</small>
+                <kbd v-else-if="b.shortcutLabel('reader')" aria-hidden="true">{{ b.shortcutLabel('reader') }}</kbd>
+              </button>
               <button v-if="b.native && b.settings.readAloudEnabled" role="menuitem" tabindex="-1" :disabled="!b.readAloud && !b.canReadAloud()" @click="readAloud()">
                 <Icon :name="b.readAloud?.phase === 'speaking' ? 'pause' : b.readAloud?.phase === 'paused' ? 'play' : 'speaker'" :size="16" />
                 <span>{{ b.readAloudLabel() }}</span><kbd v-if="b.shortcutLabel('readAloud')" aria-hidden="true">{{ b.shortcutLabel('readAloud') }}</kbd>

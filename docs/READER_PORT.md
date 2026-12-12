@@ -4,7 +4,7 @@
 
 ## 已实现
 
-- 文章识别沿用 `isProbablyReaderable(document, { minScore: 10, minContentLength: 100 })`；可读页面在地址栏显示按钮，`Ctrl+Alt+R` 可手动尝试，快捷键可在设置中修改。
+- 文章识别沿用 `isProbablyReaderable(document, { minScore: 10, minContentLength: 100 })`。当前页面可读时，左下角浏览器菜单显示“进入阅读模式”。分屏时可分别选择左侧或右侧窗格。`Ctrl+Alt+R` 可手动尝试，快捷键可在设置中修改。
 - Mozilla Readability 克隆文档提取正文。沿用上游的 Wikipedia 杂项移除、图片调整、标题站名清理、作者与发布日期处理，以及中日韩语言判断。可读文章空闲时提前解析并按 URL 缓存；SPA 地址改变后重新识别。
 - 阅读视图使用独立 WebView2 控制器，原网页保留。退出不重新导航，原网页的 DOM、未提交表单与滚动位置得以保留。正文链接经宿主跳转到原标签，另开窗口请求创建标签；HTTP/HTTPS 之外的链接被忽略。
 - 单栏排版、图片及图注、列表、引用、代码、表格和打印 CSS 参考原实现。Windows 下使用 Georgia、系统无衬线字体、Consolas 和微软雅黑等本机字体。

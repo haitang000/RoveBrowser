@@ -10,9 +10,6 @@ const props = defineProps<{ pane?: Tab }>();
 const b = useBrowser();
 const tab = computed(() => props.pane ?? b.active);
 const id = computed(() => tab.value?.id);
-const reading = computed(() => Boolean(id.value && b.reader.id === id.value));
-const waiting = computed(() => Boolean(id.value && b.reader.waiting === id.value));
-const canRead = computed(() => id.value && (reading.value || waiting.value || b.reader.available.includes(id.value)));
 const address = computed(() => isSettingsUrl(tab.value?.url) ? b.t("设置")
   : isHistoryUrl(tab.value?.url) ? b.t("历史记录")
   : tab.value?.url.startsWith("chrome-extension:") ? tab.value.title || b.t("扩展")
@@ -71,7 +68,7 @@ watch([reloadIcon, () => !!tab.value?.loading, calm], ([svg, loading, reduced], 
   }
 });
 
-function act(type: "back" | "forward" | "reload" | "reader", event?: MouseEvent) {
+function act(type: "back" | "forward" | "reload", event?: MouseEvent) {
   b.send({ type, id: props.pane?.id });
   if (!event || calm.value) return;
 
@@ -125,12 +122,6 @@ function act(type: "back" | "forward" | "reload" | "reader", event?: MouseEvent)
         aria-haspopup="dialog" :aria-expanded="extensionsOpen"
         @click="b.toggleExtensionMenu($event.currentTarget as HTMLElement, id)">
         <Icon name="extension" :size="15" />
-      </button>
-      <button v-if="canRead" class="icon-button reader-toggle" :class="{ chosen: reading }"
-        :aria-label="reading ? b.t('退出阅读模式') : waiting ? b.t('取消阅读模式') : b.t('进入阅读模式')"
-        :title="b.shortcutTitle(reading ? b.t('退出阅读模式') : b.t('阅读模式'), 'reader')"
-        :aria-pressed="reading" :aria-busy="waiting || undefined" @click="act('reader')">
-        <Icon :name="waiting ? 'spinner' : 'reader'" :size="14" />
       </button>
       <slot />
       <button v-if="pane" class="icon-button"

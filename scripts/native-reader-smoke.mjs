@@ -54,6 +54,16 @@ async function waitFor(fn, label) {
 const send = command => ui.evaluate(command => window.ipc.postMessage(JSON.stringify(command)), command);
 const pages = () => pageBrowser.contexts().flatMap(c => c.pages());
 const readerState = () => ui.evaluate(() => window.__readerState);
+async function waitForReadableTab() {
+  const id = await ui.getByRole('tab', { selected: true }).getAttribute('data-tab-id');
+  await waitFor(async () => (await readerState())?.available.includes(id), 'readable tab');
+}
+async function openReaderMenu() {
+  await ui.getByRole('button', { name: '浏览器菜单', exact: true }).click();
+  const menu = popup.getByRole('menu', { name: '浏览器菜单', exact: true });
+  await menu.waitFor();
+  return menu;
+}
 async function sampleFrames(page, read, count = 22) {
   const frames = [];
   for (let i = 0; i < count; i++) {
@@ -112,11 +122,14 @@ try {
   const original = await waitFor(() => pages().find(p => p.url() === base + '/article'), 'article');
   await original.waitForSelector('#draft');
   const marker = await original.evaluate(() => { document.querySelector('#draft').value = 'unsaved draft'; scrollTo(0, 500); return window.__originalMarker; });
-  await ui.getByRole('button', { name: '进入阅读模式', exact: true }).waitFor();
-  checks.push('正文识别后地址栏显示阅读入口；站点伪造的解析器不影响隔离世界');
+  await waitForReadableTab();
+  assert.equal(await ui.getByRole('button', { name: '进入阅读模式', exact: true }).count(), 0);
   await keys('click-page');
   const initialRequests = requests;
-  let reader = await openReader();
+  const menu = await openReaderMenu();
+  await menu.getByRole('menuitem', { name: '进入阅读模式', exact: true }).click();
+  let reader = await shownReader();
+  checks.push('正文识别后从左下角菜单进入阅读模式，顶栏无入口；站点伪造的解析器不影响隔离世界');
   const entrance = [];
   for (let i = 0; i < 30; i++) {
     entrance.push(await reader.evaluate(() => {
@@ -262,7 +275,10 @@ try {
   checks.push('正文中的相对链接由宿主路由到原标签');
   await send({ type: 'navigate', url: base + '/empty' });
   await waitFor(() => original.url() === base + '/empty', 'empty page');
-  await ui.getByRole('button', { name: '进入阅读模式', exact: true }).waitFor({ state: 'detached' });
+  await openReaderMenu();
+  assert.equal(await menu.getByRole('menuitem', { name: '进入阅读模式', exact: true }).count(), 0);
+  await popup.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
   await send({ type: 'reader' });
   await waitFor(async () => !(await readerState())?.waiting, 'empty extract finished');
   assert.equal((await readerState()).id, null);
@@ -277,7 +293,7 @@ try {
   checks.push('页面加载中请求阅读模式，加载完成后显示正文');
   await send({ type: 'navigate', url: base + '/late-image' });
   await waitFor(() => original.url() === base + '/late-image', 'late image page');
-  await ui.getByRole('button', { name: '进入阅读模式', exact: true }).waitFor();
+  await waitForReadableTab();
   reader = await openReader();
   const lateImage = reader.locator('img[src$="/late.svg"]');
   assert.equal(await lateImage.evaluate(image => image.complete), false, 'entry does not wait for slow images');
@@ -322,7 +338,7 @@ try {
   checks.push('减少动态效果时禁用模糊和错峰，只保留 80ms 淡入淡出');
   await send({ type: 'navigate', url: base + '/article' });
   await waitFor(() => original.url() === base + '/article', 'article again');
-  await ui.getByRole('button', { name: '进入阅读模式', exact: true }).waitFor();
+  await waitForReadableTab();
   const leftId = await ui.getByRole('tab', { selected: true }).getAttribute('data-tab-id');
   await send({ type: 'new', url: base + '/second' });
   const rightId = await waitFor(async () => {
@@ -335,7 +351,9 @@ try {
   reader = await openReader();
   const geometry = await readerState();
   assert.ok(geometry.rect.width > 100 && geometry.rect.width < 1000);
-  await ui.getByRole('region', { name: '右侧窗格' }).getByRole('button', { name: '进入阅读模式', exact: true }).click();
+  await openReaderMenu();
+  await menu.getByRole('menuitem', { name: /退出阅读模式.*左侧窗格/ }).waitFor();
+  await menu.getByRole('menuitem', { name: /进入阅读模式.*右侧窗格/ }).click();
   const rightReader = await waitFor(async () => {
     const state = await readerState();
     return state?.id === rightId && state;
