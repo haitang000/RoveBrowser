@@ -16,8 +16,12 @@ const primary = computed(() => props.panes?.[0] ?? props.tab);
 const previewed = computed(() => b.previewTarget === (props.tab.bookmarkId || props.tab.id));
 const labels = computed(() => (props.panes ?? [props.tab]).map((tab) => {
   const sleeping = Boolean(b.asleep[tab.id]);
+  const bookmark = tab.bookmarkId && b.savedBookmarks.get(tab.bookmarkId);
+  const away = Boolean(bookmark && !tab.unloaded && !samePinnedUrl(bookmark.url, tab.url));
   return {
     tab,
+    away,
+    closeLabel: away ? b.t("返回固定网址") : tab.bookmarkId ? b.t("卸载") : b.t("关闭"),
     title: tabDisplayTitle(tab, b.language),
     tooltip: sleeping ? `${b.t("已休眠以节省内存")} · ${tab.url}` : tab.url,
     sleeping,
@@ -33,18 +37,12 @@ const title = computed(() => labels.value.map((label) => label.title).join(" / "
 const rowTitle = computed(() => props.panes
   ? labels.value.map((label) => `${label.title} · ${label.tooltip}`).join("\n")
   : labels.value[0].tooltip);
-const away = computed(() => {
-  const { bookmarkId, unloaded, url } = primary.value;
-  const bookmark = bookmarkId && b.savedBookmarks.get(bookmarkId);
-  return Boolean(bookmark && !unloaded && !samePinnedUrl(bookmark.url, url));
-});
-const closeLabel = computed(() => away.value ? b.t("返回固定网址") : primary.value.bookmarkId ? b.t("卸载") : b.t("关闭"));
 function unload(tab: Tab) {
   b.send(tab.bookmarkId ? { type: "bookmarkUnload", id: tab.bookmarkId } : { type: "close", id: tab.id });
 }
-function close() {
-  if (away.value) b.send({ type: "bookmarkReset", id: primary.value.bookmarkId });
-  else unload(primary.value);
+function close({ tab, away }: { tab: Tab; away: boolean }) {
+  if (away) b.send({ type: "bookmarkReset", id: tab.bookmarkId });
+  else unload(tab);
 }
 function activate() {
   const tab = primary.value;
@@ -83,8 +81,6 @@ function activate() {
         v-for="label in labels"
         :key="label.tab.bookmarkId || label.tab.id"
         class="tab-label"
-        :data-pane-id="panes && label.tab.id"
-        :data-pane-key="panes && label.tab.bookmarkId"
         :class="{ sleeping: label.sleeping, loading: label.tab.loading, unloaded: label.tab.unloaded, doomed: label.doomed }"
         :style="{ '--tab-freshness': label.fade }"
         @auxclick.middle.prevent.stop="unload(label.tab)"
@@ -107,16 +103,16 @@ function activate() {
         >
           <Icon :name="label.tab.muted ? 'speakerMuted' : 'speaker'" :size="12" />
         </button>
+        <button
+          class="tab-close"
+          :aria-label="`${label.closeLabel} ${label.title}`"
+          :title="label.away ? label.closeLabel : label.tab.bookmarkId ? b.t('卸载网页（保留固定项）') : b.t('关闭 {name}', { name: label.title })"
+          :disabled="label.tab.unloaded"
+          @click.stop="close(label)"
+        >
+          <Icon :name="label.away ? 'back' : 'close'" :size="panes ? 16 : 11" />
+        </button>
       </span>
-      <button
-        class="tab-close"
-        :aria-label="`${closeLabel} ${labels[0].title}`"
-        :title="away ? closeLabel : primary.bookmarkId ? b.t('卸载网页（保留固定项）') : b.t('关闭 {name}', { name: labels[0].title })"
-        :disabled="primary.unloaded"
-        @click.stop="close"
-      >
-        <Icon :name="away ? 'back' : 'close'" :size="11" />
-      </button>
     </div>
   </div>
 </template>

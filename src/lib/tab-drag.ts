@@ -9,7 +9,6 @@ interface TabDrag {
   source: HTMLElement | null;
   target?: HTMLElement;
   folder: boolean;
-  pane: boolean;
   intoFolder?: string;
   index: number;
   dragging: boolean;
@@ -22,7 +21,6 @@ interface TabDragContext {
 
 interface Press {
   row: HTMLElement;
-  pane?: HTMLElement;
   pointerId: number;
   x: number;
   y: number;
@@ -110,25 +108,19 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     if (!row || !(row.dataset.tabId || row.dataset.bookmarkId || row.dataset.pinFolderHeader)) return;
     if (row.closest("[data-agent-pin-group]")) return;
     reset();
-    const panes = row.querySelectorAll<HTMLElement>("[data-pane-id]");
-    const pane = panes.length === 2 ? panes[Number(event.clientX >= panes[1].getBoundingClientRect().left)] : undefined;
-    pressed = { row, pane, pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    pressed = { row, pointerId: event.pointerId, x: event.clientX, y: event.clientY };
   }
 
   function start(press: Press) {
-    const { row, pane, pointerId } = press;
-    const id = (pane?.dataset.paneId || row.dataset.tabId || row.dataset.bookmarkId || row.dataset.pinFolderHeader)!;
-    const key = (pane ? pane.dataset.paneKey : row.dataset.bookmarkId) || id;
+    const { row, pointerId } = press;
+    const id = (row.dataset.tabId || row.dataset.bookmarkId || row.dataset.pinFolderHeader)!;
+    const key = row.dataset.bookmarkId || id;
     const rect = row.getBoundingClientRect();
     const favorite = row.matches(".favorite-tile");
     const folder = Boolean(row.dataset.pinFolderHeader);
     item = row.cloneNode(true) as HTMLElement;
     item.className = favorite ? "favorites tab-drag-item tab-drag-favorite" : "tab-row tab-drag-item";
-    if (pane) {
-      for (const label of item.querySelectorAll<HTMLElement>("[data-pane-id]")) {
-        if (label.dataset.paneId !== id) label.remove();
-      }
-    }
+    if (row.classList.contains("tab-row-split")) item.classList.add("tab-row-split");
     if (folder) item.classList.add("tab-drag-folder");
     for (const attribute of [...item.attributes]) {
       if (attribute.name !== "class") item.removeAttribute(attribute.name);
@@ -143,16 +135,16 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     document.body.append(item);
     itemRadius = parseFloat(getComputedStyle(item).borderTopLeftRadius) || 0;
     pageArea = sidebar.value?.closest(".browser-body")?.querySelector(".page-area") ?? null;
-    state.value = { id, key, folder, pane: !!pane, source: row.closest(".tab-list"), index: 0, dragging: true };
+    state.value = { id, key, folder, source: row.closest(".tab-list"), index: 0, dragging: true };
     sidebar.value?.setPointerCapture(pointerId);
     document.addEventListener("wheel", wheel, { capture: true, passive: false });
     suppressClick = true;
     b.dragging = true;
   }
 
-  function rowsIn(list: HTMLElement, drag: TabDrag) {
+  function rowsIn(list: HTMLElement, key: string) {
     return [...list.children].filter((row): row is HTMLElement =>
-      row instanceof HTMLElement && row.matches(":is(.tab-row, .pin-folder):not(.tab-leave-active)") && (drag.pane || rowKey(row) !== drag.key));
+      row instanceof HTMLElement && row.matches(":is(.tab-row, .pin-folder):not(.tab-leave-active)") && rowKey(row) !== key);
   }
 
   function hitTest() {
@@ -167,12 +159,11 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     const fraction = folderBounds ? (y - folderBounds.top) / folderBounds.height : 0;
     const intoFolder = !drag.folder && fraction > 0.25 && fraction < 0.75 ? header?.dataset.pinFolderHeader : undefined;
     const rootTarget = hit?.closest("[data-pin-root-target]")?.closest(".pinned-area")?.querySelector<HTMLElement>(".pinned-tabs");
-    const endTarget = drag.pane && hit?.matches(".space-list") ? hit.querySelector<HTMLElement>(":scope > .tab-list") : undefined;
     const list = drag.folder ? hit?.closest<HTMLElement>(".pinned-tabs") ?? rootTarget
-      : intoFolder ? undefined : hit?.closest<HTMLElement>(".tab-list") ?? rootTarget ?? endTarget;
+      : intoFolder ? undefined : hit?.closest<HTMLElement>(".tab-list") ?? rootTarget;
     const target = list && !list.closest("[data-agent-pin-group]") && sidebar.value?.contains(list) ? list : undefined;
     // Use layout positions so moving neighbours cannot push the insertion point back and forth.
-    const rows = target ? rowsIn(target, drag) : [];
+    const rows = target ? rowsIn(target, drag.key) : [];
     const top = target?.getBoundingClientRect().top ?? 0;
     const next = rows.findIndex((row) => y < top + row.offsetTop + row.offsetHeight / 2);
     const folderIndex = header ? rows.findIndex((row) => row.dataset.folderId === header.dataset.pinFolderHeader) : -1;
@@ -184,7 +175,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     if (!drag.folder && hit?.closest(".browser-menu-trigger") && sidebar.value?.contains(hit)) menuOpen.value = true;
 
     const active = b.active;
-    const canSplit = !drag.folder && !drag.pane && active && active.id !== drag.id && active.bookmarkId !== drag.key && !b.spaceFormOpen && !b.peek;
+    const canSplit = !drag.folder && active && active.id !== drag.id && active.bookmarkId !== drag.key && !b.spaceFormOpen && !b.peek;
     const edge = sidebar.value?.getBoundingClientRect().right ?? Infinity;
     // Enter the page decisively from the sidebar. Once shown, keep the guide
     // until the pointer leaves the page so small adjustments near its edge are stable.
@@ -234,7 +225,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
   }
 
   function commitList(drag: TabDrag, target: HTMLElement) {
-    const rows = rowsIn(target, drag);
+    const rows = rowsIn(target, drag.key);
     const anchor = rows[drag.index] || rows.at(-1);
     const after = drag.index >= rows.length;
     pending = true;
@@ -262,10 +253,6 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     const hit = hitTest();
     updateTarget(hit);
     const drag = state.value!;
-    // Detach only on drop, before sorting or pinning can move the saved pair together.
-    if (drag.pane && (drag.target || drag.intoFolder || hit?.closest("[data-tab-drop-space], .favorites") || pageArea?.contains(hit))) {
-      b.send({ type: "detachPane", id: drag.id });
-    }
     if (drag.target) { commitList(drag, drag.target); return; }
 
     if (drag.intoFolder) {

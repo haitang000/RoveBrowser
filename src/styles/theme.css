@@ -743,11 +743,25 @@ kbd {
   gap: inherit;
 }
 .tab-row-split > .tab-surface {
-  gap: 5px;
+  padding: min(3px, var(--row-padding-block));
+  gap: 4px;
 }
-.tab-row-split .tab-label + .tab-label {
-  border-inline-start: 1px solid var(--edge);
-  padding-inline-start: 5px;
+.tab-row-split .tab-label {
+  height: 100%;
+  padding-inline: 5px 3px;
+  gap: 7px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.tab-row-split .tab-title {
+  text-overflow: clip;
+  mask-image: linear-gradient(to right, black calc(100% - 12px), transparent);
+}
+.tab-row-split :is(.tab-close, .tab-audio) {
+  margin-inline-start: -6px;
+}
+.tab-row-split:not(:hover, :focus-visible, :has(:focus-visible)) .tab-close {
+  display: none;
 }
 .tab-picture {
   width: 16px;

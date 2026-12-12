@@ -195,55 +195,6 @@ test("dragging a tab to the page creates a split and removes the drag affordance
   await expect(page.locator(".split-drop-target, .tab-drag-item")).toHaveCount(0);
 });
 
-for (const id of ["alpha", "beta"]) {
-  test(`dragging ${id} out of a split moves only that pane and Escape restores the pair`, async ({ page }) => {
-    await setup(page);
-    const original = await order(page);
-    await row(page, "alpha").click();
-    const area = page.locator(".page-area");
-    const { width, height } = (await area.boundingBox())!;
-    await row(page, "beta").dragTo(area, { targetPosition: { x: width * 0.75, y: height / 2 } });
-    const pane = page.locator(".tab-list .tab-row-split .tab-label").filter({ hasText: id });
-    const other = id === "alpha" ? "beta" : "alpha";
-    for (const cancel of [true, false]) {
-      const box = (await pane.boundingBox())!;
-      await page.mouse.move(box.x + 12, box.y + box.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(box.x + 12, box.y + box.height / 2 + 8);
-      await expect(page.locator(".tab-drag-item .tab-title")).toHaveText([id]);
-      await expect(row(page, other).locator(".tab-title")).toHaveText([other]);
-      await over(page, "gamma", 0.8);
-      if (cancel) await page.keyboard.press("Escape");
-      await page.mouse.up();
-      if (cancel) await expect(pane).toBeVisible();
-    }
-    await expect(page.locator(".tab-row-split, .split-divider, .tab-drag-item, .tab-drag-gap")).toHaveCount(0);
-    await expect.poll(() => order(page)).toEqual([...original.filter((tab) => tab !== id), id]);
-    await row(page, id).click();
-    await expect(row(page, id)).toHaveAttribute("aria-selected", "true");
-    await expect(row(page, other)).toHaveAttribute("aria-selected", "false");
-  });
-}
-
-test("dropping a saved pane below the last row keeps its partner pinned", async ({ page }) => {
-  const state = initialState();
-  const [left, right] = state.pins!;
-  left.splitWith = right.id;
-  right.splitWith = left.id;
-  state.tabs = state.tabs.filter((tab) => !tab.pinned);
-  await page.goto("/");
-  await page.evaluate((state) => window.__ERA_RECEIVE__!({ type: "state", state }), state);
-  const pinned = page.getByRole("tablist", { name: "固定标签页" });
-  const pane = pinned.locator(".tab-row-split .tab-label").last();
-  await expect(pane).toHaveText(right.title);
-  const list = page.locator('.space-list[data-space-id="personal"]');
-  const bounds = (await list.boundingBox())!;
-  await pane.dragTo(list, { targetPosition: { x: 60, y: bounds.height - 50 } });
-  await expect(pinned.locator(".tab-title")).toHaveText([left.title]);
-  await expect(rows(page).last().locator(".tab-title")).toHaveText(right.title);
-  await expect(page.locator(".tab-row-split, .split-divider")).toHaveCount(0);
-});
-
 test("holding a dragged tab over the browser menu reveals workspace drop targets", async ({ page }) => {
   await setup(page);
   const from = (await row(page, "alpha").boundingBox())!;

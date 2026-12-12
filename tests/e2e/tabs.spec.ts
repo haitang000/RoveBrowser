@@ -85,7 +85,10 @@ test("a split occupies one sidebar row and reopens both panes from either title"
   await expect(split).toHaveAttribute("aria-selected", "true");
   await expect(split.locator(".tab-label")).toHaveText(["gamma", "alpha"]);
   await expect(split.locator(".tab-picture")).toHaveCount(2);
-  await expect(split.locator(".tab-close")).toHaveCount(1);
+  await page.mouse.move(800, 500);
+  await expect(split.locator(".tab-close:visible")).toHaveCount(0);
+  await split.hover();
+  await expect(split.locator(".tab-label .tab-close:visible")).toHaveCount(2);
 
   await tabs.getByRole("tab", { name: "beta" }).click();
   await expect(split).toHaveAttribute("aria-selected", "false");
@@ -101,6 +104,25 @@ test("a split occupies one sidebar row and reopens both panes from either title"
   await expect(tabs.getByRole("tab", { name: "alpha" })).toBeVisible();
   await expect(tabs.getByRole("tab", { name: "gamma" })).toBeVisible();
 });
+
+for (const side of ["alpha", "beta"]) {
+  test(`dragging ${side} keeps the split together and its close button closes only that page`, async ({ page }) => {
+    await setup(page);
+    const tabs = page.getByRole("tablist", { name: "标签页", exact: true });
+    await tabs.getByRole("tab", { name: "alpha" }).click();
+    await tabs.getByRole("tab", { name: "beta" }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "在当前网页旁分屏" }).click();
+    const split = tabs.locator(".tab-row-split");
+    const half = split.locator(".tab-label").filter({ hasText: side });
+    await half.dragTo(tabs.getByRole("tab", { name: "gamma" }));
+    await expect(split.locator(".tab-title")).toHaveText(["alpha", "beta"]);
+    await split.hover();
+    await half.getByRole("button", { name: `关闭 ${side}` }).click();
+    await expect(page.locator(".split-divider, .tab-row-split")).toHaveCount(0);
+    await expect(tabs.getByRole("tab", { name: side })).toHaveCount(0);
+    await expect(tabs.getByRole("tab", { name: side === "alpha" ? "beta" : "alpha" })).toBeVisible();
+  });
+}
 
 test("a saved split uses one pinned row while unloaded and when reopened", async ({ page }) => {
   const state = initialState();
@@ -118,6 +140,7 @@ test("a saved split uses one pinned row while unloaded and when reopened", async
   await row.click();
   await expect(page.locator(".split-divider")).toBeVisible();
   await expect(row).toHaveAttribute("aria-selected", "true");
+  await row.hover();
   await row.getByRole("button", { name: "卸载 GitHub" }).click();
   await expect(row).toHaveClass(/unloaded/);
   await expect(pinned.getByRole("tab")).toHaveCount(1);
