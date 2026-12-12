@@ -820,6 +820,19 @@ test("startup update stays in the sidebar until restart is requested", async ({ 
   expect(await commands()).toEqual([{ type: "updateCheck" }, { type: "updateInstall", offerId: "verified" }]);
 });
 
+test("sidebar briefly confirms that no update is available", async ({ page }) => {
+  const status = (phase: string) => page.evaluate(phase => window.__ERA_RECEIVE__?.({
+    type: "updateStatus", phase, channel: "preview", message: phase,
+  }), phase);
+  const notice = page.locator(".update-notice");
+  await status("checking");
+  await expect(notice.locator(".indeterminate")).toHaveCSS("animation-duration", "1.2s");
+  await status("current");
+  await expect(notice).toHaveText("已是最新版本");
+  await expect(notice.locator(".update-ring")).toHaveCount(0);
+  await expect(notice).toHaveCount(0);
+});
+
 test("updates download first, then prompt once and require explicit restart confirmation", async ({ page }) => {
   type UpdateTestWindow = Window & { updateCommands: Command[] };
   await page.addInitScript(() => {

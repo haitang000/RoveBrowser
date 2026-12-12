@@ -355,6 +355,7 @@ export const english: Readonly<Record<string, string>> = {
   "正在检查更新…": "Checking update…",
   "正在下载更新": "Downloading update",
   "更新已下载": "Update downloaded",
+  "已是最新版本": "Up to date",
   "重启以应用更新": "Restart to apply",
   "重启": "Restart",
   "更新来源": "Update source",
