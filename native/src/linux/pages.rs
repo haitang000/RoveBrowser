@@ -7,8 +7,10 @@ use crate::{
 use gtk::{gio, glib, prelude::*};
 use serde_json::{json, Value};
 use std::{
+    cell::Cell,
     collections::{HashMap, HashSet},
     path::Path,
+    rc::Rc,
 };
 use webkit2gtk::{
     CookieManagerExt, CookiePersistentStorage, FindControllerExt, FindOptions, LoadEvent,
@@ -82,6 +84,7 @@ pub struct Pages {
     pages: HashMap<String, Page>,
     instance: u64,
     find: Option<Find>,
+    sidebar_menu: Rc<Cell<bool>>,
 }
 
 impl Pages {
@@ -116,7 +119,12 @@ impl Pages {
             pages: HashMap::new(),
             instance: 0,
             find: None,
+            sidebar_menu: Rc::default(),
         })
+    }
+
+    pub fn set_sidebar_menu(&self, open: bool) {
+        self.sidebar_menu.set(open);
     }
 
     pub fn sync(&mut self, state: &State) {
@@ -175,6 +183,20 @@ impl Pages {
         self.instance += 1;
         let instance = self.instance;
         let view = WebView::builder().web_context(&self.context).build();
+        view.connect_button_press_event({
+            let sidebar_menu = self.sidebar_menu.clone();
+            let sender = self.sender.clone();
+            move |_, _| {
+                // A page is above the shell's scrim. Dismiss the menu here
+                // and don't forward this press to the website.
+                if sidebar_menu.replace(false) {
+                    send(&sender, super::Event::DismissSidebarMenu);
+                    glib::Propagation::Stop
+                } else {
+                    glib::Propagation::Proceed
+                }
+            }
+        });
         if let Some(settings) = WebViewExt::settings(&view) {
             settings.set_javascript_can_open_windows_automatically(false);
             settings.set_enable_back_forward_navigation_gestures(true);

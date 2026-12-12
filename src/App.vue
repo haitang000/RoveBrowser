@@ -171,8 +171,9 @@ watch(
   { immediate: true },
 );
 watch(
-  [() => b.overlay || (b.linux && Boolean(b.downloadsOpen || b.splitControls)), () => b.commandOpen],
-  ([visible, command]) => b.send({ type: "overlay", visible, command }),
+  [() => (b.overlay && !b.sidebarContextMenu) || (b.linux && Boolean(b.downloadsOpen || b.splitControls)),
+    () => b.commandOpen, () => b.sidebarContextMenu],
+  ([visible, command, sidebarMenu]) => b.send({ type: "overlay", visible, command, ...(sidebarMenu ? { sidebarMenu } : {}) }),
 );
 function syncTransparency() { transparencyReduced.value = reducedTransparency.matches; }
 const key = (event: KeyboardEvent) => browserKey(b, event);

@@ -575,6 +575,8 @@ pub enum Command {
         visible: bool,
         #[serde(default)]
         command: bool,
+        #[serde(default, rename = "sidebarMenu")]
+        sidebar_menu: bool,
     },
     #[serde(rename = "tabDropTarget")]
     TabDropTarget { rect: Option<Rect>, preview: Option<Rect> },

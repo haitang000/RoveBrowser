@@ -44,6 +44,7 @@ export const useBrowser = defineStore("browser", () => {
   const workspaceHints = ref(false);
   const pendingNewTab: NewTabSettings[] = [];
   const contextMenu = ref<{ x: number; y: number; tab?: Tab; favorite?: Favorite; pinFolder?: { spaceId: string; id?: string } }>();
+  const contextMenuModal = ref(false);
   const pageContextMenu = ref<PageContextMenu>();
   const screenshotPreview = shallowRef<ScreenshotPreview>();
   const contextMenuBackdrops = shallowRef<ContextMenuBackdrop[]>([]);
@@ -526,17 +527,17 @@ export const useBrowser = defineStore("browser", () => {
     send({ type: "historyOpen" });
   }
   const spaceFormOpen = computed(() => Boolean(spaceCreation.value || spaceEditor.value));
-  const overlay = computed(
-    () =>
-      quitOpen.value ||
-      commandOpen.value ||
-      deskOpen.value ||
-      settingsOpen.value ||
-      browserMenuOpen.value ||
-      spaceFormOpen.value ||
-      Boolean(contextMenu.value) ||
-      dragging.value,
-  );
+  const shellOverlay = computed(() => quitOpen.value || commandOpen.value || deskOpen.value ||
+    settingsOpen.value || browserMenuOpen.value || spaceFormOpen.value || dragging.value);
+  const overlay = computed(() => shellOverlay.value || Boolean(contextMenu.value));
+  // The Linux shell normally sits below its native page widgets. A menu
+  // contained entirely in the sidebar doesn't need to hide those widgets.
+  const sidebarContextMenu = computed(() => linux && Boolean(contextMenu.value) &&
+    !contextMenuModal.value && !shellOverlay.value && !downloadsOpen.value &&
+    !splitControls.value && !state.value.sidebarCollapsed);
+  watch(() => state.value.sidebarCollapsed, (collapsed) => {
+    if (linux && collapsed) contextMenu.value = undefined;
+  });
   function send(c: Command) {
     if (
       ![
@@ -953,6 +954,7 @@ export const useBrowser = defineStore("browser", () => {
     if (e.type === "tabPreviewUnavailable" && e.id) previewFailures.value[e.id] = true;
     if (e.type === "tabPreviewHidden" && e.ticket !== undefined) previewHiddenTicket.value = e.ticket;
     if (e.type === "tabPreviewDismissed") previewDismissals.value++;
+    if (linux && e.type === "sidebarMenuDismissed" && sidebarContextMenu.value) contextMenu.value = undefined;
     if (e.type === "popupState" && e.popup) receivePopup(e.popup);
     if (e.type === "tabSwitcher") tabSwitcher.value = e.switcher ?? undefined;
     if (e.type === "thumbnails" && e.images) thumbnails.value = e.images;
@@ -1343,6 +1345,8 @@ export const useBrowser = defineStore("browser", () => {
     previewSpace,
     dragging,
     tabSplitGuide,
+    contextMenuModal,
+    sidebarContextMenu,
     overlay,
     send,
     openCommand,
