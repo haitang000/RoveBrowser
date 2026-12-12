@@ -25,22 +25,41 @@ watch(() => b.pinnedExtensions.length, () => {
   if (extensionsOpen.value && extensionTrigger.value) b.placeExtensionMenu(extensionTrigger.value, id.value);
 }, { flush: "post" });
 
-function act(type: "back" | "forward" | "reload" | "reader") {
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+function act(type: "back" | "forward" | "reload" | "reader", event?: MouseEvent) {
   b.send({ type, id: props.pane?.id });
+  if (!event || reducedMotion.matches || b.settings.reduceMotion) return;
+
+  const button = event.currentTarget as HTMLButtonElement;
+  const icon = button.firstElementChild!;
+  for (const animation of [...button.getAnimations(), ...icon.getAnimations()]) animation.cancel();
+  button.animate([{ backgroundColor: "var(--navigation-press)" }, {}], {
+    duration: 260, easing: "ease-out",
+  });
+  const direction = type === "back" ? -1 : 1;
+  const pressed = type === "reload"
+    ? "scale(.72)"
+    : `translateX(${direction * 2.5}px) scale(.8)`;
+  icon.animate([
+    { transform: "none", easing: "ease-out" },
+    { transform: pressed, offset: .22, easing: "cubic-bezier(.2, .8, .25, 1)" },
+    { transform: "none" },
+  ], { duration: 240 });
 }
 </script>
 
 <template>
   <div :class="pane ? 'pane-header' : 'browser-toolbar'" :data-window-drag="pane ? '' : undefined">
     <nav class="browser-navigation" :aria-label="b.t('网页导航')" data-window-control>
-      <button class="icon-button" :title="b.shortcutTitle(b.t('后退'), 'back')" :aria-label="b.t('后退')" @click="act('back')">
+      <button class="icon-button" :title="b.shortcutTitle(b.t('后退'), 'back')" :aria-label="b.t('后退')" @click="act('back', $event)">
         <Icon name="back" class="navigation-arrow navigation-back" :size="14" />
       </button>
-      <button class="icon-button" :title="b.shortcutTitle(b.t('前进'), 'forward')" :aria-label="b.t('前进')" @click="act('forward')">
+      <button class="icon-button" :title="b.shortcutTitle(b.t('前进'), 'forward')" :aria-label="b.t('前进')" @click="act('forward', $event)">
         <Icon name="forward" class="navigation-arrow navigation-forward" :size="14" />
       </button>
       <button class="icon-button" :title="b.shortcutTitle(b.t('刷新'), 'reload')" :aria-label="b.t('刷新')"
-        :aria-busy="tab?.loading || undefined" @click="act('reload')">
+        :aria-busy="tab?.loading || undefined" @click="act('reload', $event)">
         <span class="navigation-reload-icons" aria-hidden="true">
           <Icon name="reload" class="navigation-reload" :size="14" />
           <Icon name="spinner" class="reload-spinner" :size="14" />

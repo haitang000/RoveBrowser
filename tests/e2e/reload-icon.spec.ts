@@ -1,7 +1,44 @@
 import { expect, test } from "@playwright/test";
-import { initialState } from "../../src/lib/preview";
+import type { BrowserState } from "../../src/lib/types";
+
+test("navigation icons move only on activation and respect reduced motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+  for (const [selector, direction] of [
+    [".navigation-back", -1], [".navigation-forward", 1], [".navigation-reload-icons", 0],
+  ] as const) {
+    const button = page.locator(".browser-navigation button").filter({ has: page.locator(selector) });
+    await button.hover();
+    await expect(button.locator("svg").first()).toHaveCSS("transform", "none");
+    await expect(button).toHaveCSS("transition-duration", "0s");
+    const motion = await button.evaluate((el: HTMLButtonElement) => {
+      const icon = el.firstElementChild!;
+      el.click();
+      el.click();
+      const animations = icon.getAnimations();
+      const animation = animations[0]!;
+      animation.pause();
+      animation.currentTime = 55;
+      const matrix = new DOMMatrix(getComputedStyle(icon).transform);
+      animation.finish();
+      return { count: animations.length, direction: Math.sign(matrix.e), scale: matrix.a };
+    });
+    expect(motion.count).toBe(1);
+    expect(motion.direction).toBe(direction);
+    expect(motion.scale).toBeLessThan(1);
+    await expect(button.locator(selector)).toHaveCSS("transform", "none");
+  }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const back = page.locator(".navigation-back");
+  await back.click();
+  expect(await back.evaluate(el => el.getAnimations().length)).toBe(0);
+});
 
 test("the toolbar refresh arc and loading spinner share the button center", async ({ page }) => {
+  // Load preview dependencies through Vite so its raw text imports are resolved.
+  await page.goto("/");
+  const initial: BrowserState = await page.evaluate(async (path) =>
+    (await import(path)).initialState(), "/src/lib/preview.ts");
   await page.addInitScript((state) => {
     window.__ERA_NATIVE__ = true;
     window.__ERA_INITIAL_STATE__ = state;
@@ -11,8 +48,8 @@ test("the toolbar refresh arc and loading spinner share the button center", asyn
       loading.tabs.find((tab) => tab.id === loading.activeTab)!.loading = true;
       window.__ERA_RECEIVE__?.({ type: "state", state: loading });
     } };
-  }, initialState());
-  await page.goto("/");
+  }, initial);
+  await page.reload();
 
   const reload = page.locator(".browser-navigation button").filter({ has: page.locator(".navigation-reload-icons") });
   const idle = reload.locator(".navigation-reload");

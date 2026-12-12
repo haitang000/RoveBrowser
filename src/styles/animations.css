@@ -79,8 +79,16 @@ html[data-reduce-motion="true"] :is(.bubble-enter-active, .bubble-leave-active) 
     transition-duration: var(--motion-quick);
   }
 }
+.browser-navigation .icon-button {
+  border-radius: 50%;
+  transition: none;
+  --navigation-press: color-mix(in srgb, currentColor 15%, var(--hover));
+}
+.browser-navigation .icon-button:active {
+  background: var(--navigation-press);
+}
 .navigation-arrow {
-  transition: transform var(--motion-selection) var(--ease-out);
+  transform-origin: center;
 }
 .navigation-reload-icons {
   display: grid;
@@ -93,11 +101,6 @@ html[data-reduce-motion="true"] :is(.bubble-enter-active, .bubble-leave-active) 
   transform-origin: 50% 50%;
   transition: opacity var(--motion-quick) linear;
 }
-.navigation-reload-icons > .navigation-reload {
-  transition:
-    opacity var(--motion-quick) linear,
-    transform var(--motion-selection) var(--ease-out);
-}
 .navigation-reload-icons > .reload-spinner {
   opacity: 0;
   animation-play-state: paused;
@@ -108,22 +111,6 @@ html[data-reduce-motion="true"] :is(.bubble-enter-active, .bubble-leave-active) 
 .browser-navigation [aria-busy="true"] .reload-spinner {
   opacity: 1;
   animation-play-state: running;
-}
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-reduce-motion="true"]) .browser-navigation [aria-busy="true"] .navigation-reload {
-    transform: rotate(42deg);
-  }
-  @media (hover: hover) and (pointer: fine) {
-    :root:not([data-reduce-motion="true"]) .browser-navigation button:hover > .navigation-back {
-      transform: translateX(-2px);
-    }
-    :root:not([data-reduce-motion="true"]) .browser-navigation button:hover > .navigation-forward {
-      transform: translateX(2px);
-    }
-    :root:not([data-reduce-motion="true"]) .browser-navigation button:not([aria-busy="true"]):hover .navigation-reload {
-      transform: rotate(16deg);
-    }
-  }
 }
 .tab-list {
   position: relative;
