@@ -41,6 +41,9 @@ frontend:
 linux-package:
   stage: package
   image: rust:1.99.1-bookworm
+  tags:
+    - linux
+    - docker
   needs:
     - job: frontend
       artifacts: true
