@@ -1429,7 +1429,7 @@ html[data-reduce-motion="true"] .find-leave-active .find-bar-surface { animation
 .context-menu {
   --context-menu-base: color-mix(in srgb, var(--panel) 93%, var(--ink));
   position: fixed;
-  width: min(var(--context-menu-width, 268px), calc(100dvw - 16px));
+  width: min(var(--context-menu-width, 268px), var(--context-menu-fit, calc(100dvw - 16px)));
   overflow: clip;
   border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
   border-radius: 12px;

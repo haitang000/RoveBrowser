@@ -5337,7 +5337,7 @@ impl App {
                 }
                 return;
             }
-            Command::Overlay { visible, command } => {
+            Command::Overlay { visible, command, .. } => {
                 if visible {
                     self.close_page_menu();
                     self.close_extension_menu();

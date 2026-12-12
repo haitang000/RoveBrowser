@@ -89,6 +89,33 @@ fn webkit_desktop_smoke() {
     });
     command(&ui, json!({"type":"findClose"}));
 
+    // Match the reported case: one real page and one bundled New Tab.
+    command(&ui, json!({"type":"new"}));
+    until("the new tab becomes active", || {
+        app.borrow().state.active_tab != id
+            && js(&ui, "Boolean(document.querySelector('.new-tab-page'))") == Some(json!(true))
+    });
+    let new_tab = app.borrow().state.active_tab.clone();
+    command(&ui, json!({"type":"activate","id":id}));
+    command(&ui, json!({"type":"split","id":id,"other":new_tab}));
+    until("one webpage and one bundled New Tab are split", || {
+        first.is_mapped()
+            && js(&ui, "document.querySelectorAll('.sidebar .tab-row-split.selected .tab-label').length === 2 && Boolean(document.querySelector('.new-tab-page'))") == Some(json!(true))
+    });
+    // The row has a Close button after its labels; select the second label
+    // explicitly rather than using :last-child.
+    assert_eq!(
+        js(&ui, r#"document.querySelectorAll('.sidebar .tab-row-split.selected .tab-label')[1].dispatchEvent(
+          new MouseEvent('contextmenu', {bubbles:true, cancelable:true, clientX:160, clientY:260})), true"#),
+        Some(json!(true))
+    );
+    until("the mixed split stays visible during the New Tab context menu", || {
+        js(&ui, "Boolean(document.querySelector('.new-tab-page') && document.querySelector('.menu-scrim .context-menu'))") == Some(json!(true))
+            && first.is_mapped() && !app.borrow().overlay
+    });
+    js(&ui, "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})), true");
+    command(&ui, json!({"type":"close","id":new_tab}));
+
     command(&ui, json!({"type":"new","url":fixture.url("third")}));
     until("second tab loads independently", || {
         app.borrow()
@@ -113,6 +140,24 @@ fn webkit_desktop_smoke() {
             && js(&other, "innerWidth")
                 .and_then(|width| width.as_u64())
                 .is_some_and(|width| (200..650).contains(&width))
+    });
+
+    // A sidebar tab menu shares the shell WebView with New Tab. Opening it
+    // must not unmap either native WebKitGTK pane behind the shell.
+    let sidebar_menu = r#"document.querySelector('.sidebar [role=tab]').dispatchEvent(
+      new MouseEvent('contextmenu', {bubbles:true, cancelable:true, clientX:160, clientY:260})), true"#;
+    js(&ui, sidebar_menu);
+    until("right-click opens the sidebar tab menu", || {
+        js(&ui, "Boolean(document.querySelector('.menu-scrim .context-menu'))") == Some(json!(true))
+    });
+    until("the sidebar menu leaves both real webpages mapped", || {
+        first.is_mapped() && other.is_mapped()
+            && js(&ui, "document.querySelector('.menu-scrim .context-menu').getBoundingClientRect().right <= document.querySelector('.sidebar-track').getBoundingClientRect().right") == Some(json!(true))
+    });
+    js(&ui, "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})), true");
+    until("Escape dismisses the sidebar menu and preserves split", || {
+        first.is_mapped() && other.is_mapped()
+            && js(&ui, "!document.querySelector('.menu-scrim .context-menu')") == Some(json!(true))
     });
 
     js(
@@ -240,7 +285,7 @@ fn js(view: &GtkWebView, script: &str) -> Option<Value> {
             );
         },
     );
-    until("JavaScript callback", || result.borrow().is_some());
+    until(&format!("JavaScript callback: {script}"), || result.borrow().is_some());
     let value = result.borrow_mut().take().flatten();
     value
 }

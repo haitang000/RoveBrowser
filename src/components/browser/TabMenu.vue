@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { useBrowser } from "../../stores/browser";
 import type { Tab } from "../../lib/types";
 import { MAX_FAVORITES } from "../../lib/favorites";
@@ -16,6 +16,10 @@ const edit = ref(false), editTitle = ref(""), editUrl = ref("");
 const rename = ref(false), renameTitle = ref("");
 const movingToFolder = ref(false);
 const qrUrl = ref<string>();
+if (b.linux) {
+  watch(qrUrl, (url) => { b.contextMenuModal = Boolean(url); }, { flush: "sync" });
+  onBeforeUnmount(() => { b.contextMenuModal = false; });
+}
 const qrDialog = shallowRef<typeof import("./TabQrDialog.vue").default>();
 const qrPending = ref(false);
 const qrFailed = ref(false);
