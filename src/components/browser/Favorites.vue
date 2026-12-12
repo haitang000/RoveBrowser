@@ -2,11 +2,14 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useBrowser } from "../../stores/browser";
 import { sameOrigin } from "../../lib/favicon";
+import { useTabDrag } from "../../lib/tab-drag";
+import { MAX_FAVORITES } from "../../lib/favorites";
 import type { Favorite } from "../../lib/types";
 import Favicon from "../common/Favicon.vue";
 import FavoriteMenu from "./FavoriteMenu.vue";
 import Icon from "../common/Icon.vue";
 const b = useBrowser();
+const drag = useTabDrag()?.state;
 const grid = ref<HTMLElement>();
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const layoutAnimations = new Set<Animation>();
@@ -84,7 +87,7 @@ watch(() => b.settings.favoritesPerRow, async (_, __, onCleanup) => {
 </script>
 <template>
   <div ref="grid" class="favorites" :style="{gridTemplateColumns: b.settings.favoritesPerRow ? `repeat(${b.settings.favoritesPerRow}, minmax(0, 1fr))` : 'repeat(auto-fit, minmax(56px, 1fr))'}" :aria-label="b.t('常用网站')">
-    <div v-for="f in tiles" :key="f.id" class="favorite-tile" :data-bookmark-id="f.id" @contextmenu.prevent="showMenu($event, f)" @mousedown.middle.prevent @auxclick.middle.prevent.stop="b.send({ type: 'bookmarkUnload', id: f.id })">
+    <div v-for="f in tiles" :key="f.id" class="favorite-tile" :class="{ 'favorite-drag-source': drag?.dragging && drag.key === f.id }" :data-bookmark-id="f.id" @contextmenu.prevent="showMenu($event, f)" @mousedown.middle.prevent @auxclick.middle.prevent.stop="b.send({ type: 'bookmarkUnload', id: f.id })">
     <button class="favorite-open"
       :title="b.previewTarget === f.id ? undefined : f.title"
       :aria-describedby="b.previewTarget === f.id ? 'tab-hover-preview' : undefined"
@@ -99,6 +102,8 @@ watch(() => b.settings.favoritesPerRow, async (_, __, onCleanup) => {
     </button>
     <button v-if="live(f) || (partner(f) && live(partner(f)!))" class="favorite-close" :aria-label="b.t('卸载网页 {name}', { name: f.title })" :title="b.t('卸载网页（保留常用网站）')" @click.stop="b.send({ type: 'bookmarkUnload', id: f.id })"><Icon name="close" :size="9" /></button>
     </div>
+    <div v-if="drag?.overFavorites && drag.source && tiles.length && !b.settings.favoritesPerRow && b.state.favorites.length < MAX_FAVORITES"
+      class="favorite-drag-slot" aria-hidden="true" />
     <button v-if="!tiles.length" :title="b.t('打开标签页后，右键添加或拖到此处置顶')" :aria-label="b.t('打开新标签页以添加置顶网站')" @click="b.openCommand()">
       <Icon name="plus" />
     </button>

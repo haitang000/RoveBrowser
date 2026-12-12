@@ -12,6 +12,7 @@ interface TabDrag {
   intoFolder?: string;
   index: number;
   dragging: boolean;
+  overFavorites?: boolean;
 }
 
 interface TabDragContext {
@@ -43,6 +44,25 @@ function rowKey(row: HTMLElement) {
   return row.dataset.folderId || row.dataset.bookmarkId || row.dataset.tabId;
 }
 
+// Give both drag directions the same layout so the icons can move without scaling the text.
+function favoritePreview(row: HTMLElement, titles: string[]) {
+  const surface = document.createElement("div");
+  surface.className = "tab-surface";
+  row.querySelectorAll(".favorite-open > *").forEach((icon, index) => {
+    const label = document.createElement("span");
+    label.className = "tab-label";
+    const picture = document.createElement("span");
+    picture.className = "tab-picture";
+    picture.append(icon.cloneNode(true));
+    const title = document.createElement("span");
+    title.className = "tab-title";
+    title.textContent = titles[index] ?? "";
+    label.append(picture, title);
+    surface.append(label);
+  });
+  return surface;
+}
+
 /** Keep sorting local until release; the host only receives the final order. */
 export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
   const b = useBrowser();
@@ -51,6 +71,8 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
   let pressed: Press | undefined;
   let item: HTMLElement | undefined;
   let itemRadius = 0;
+  let origin: DOMRect;
+  let resizePreview = false;
   let pageArea: HTMLElement | null = null;
   let x = 0, y = 0;
   let frame = 0, lastFrame = 0;
@@ -119,7 +141,15 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     const favorite = row.matches(".favorite-tile");
     const folder = Boolean(row.dataset.pinFolderHeader);
     item = row.cloneNode(true) as HTMLElement;
-    item.className = favorite ? "favorites tab-drag-item tab-drag-favorite" : "tab-row tab-drag-item";
+    origin = rect;
+    item.className = "tab-row tab-drag-item";
+    if (favorite) {
+      const mark = b.favoriteById.get(key);
+      const partner = mark?.splitWith && b.favoriteById.get(mark.splitWith);
+      item.replaceChildren(favoritePreview(row, [mark?.title ?? "", partner ? partner.title : ""]));
+      item.classList.add("tab-drag-favorite");
+      if (partner) item.classList.add("tab-row-split");
+    }
     if (row.classList.contains("tab-row-split")) item.classList.add("tab-row-split");
     if (folder) item.classList.add("tab-drag-folder");
     for (const attribute of [...item.attributes]) {
@@ -133,6 +163,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
       left: `${rect.left}px`, top: `${rect.top}px`,
     });
     document.body.append(item);
+    resizePreview = true;
     itemRadius = parseFloat(getComputedStyle(item).borderTopLeftRadius) || 0;
     pageArea = sidebar.value?.closest(".browser-body")?.querySelector(".page-area") ?? null;
     state.value = { id, key, folder, source: row.closest(".tab-list"), index: 0, dragging: true };
@@ -154,6 +185,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
   function updateTarget(hit: Element | null) {
     const drag = state.value;
     if (!drag?.dragging) return;
+    const overFavorites = !drag.folder && !!hit?.closest(".favorites") && !!sidebar.value?.contains(hit);
     const header = hit?.closest<HTMLElement>("[data-pin-folder-header]");
     const folderBounds = header?.getBoundingClientRect();
     const fraction = folderBounds ? (y - folderBounds.top) / folderBounds.height : 0;
@@ -168,8 +200,10 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     const next = rows.findIndex((row) => y < top + row.offsetTop + row.offsetHeight / 2);
     const folderIndex = header ? rows.findIndex((row) => row.dataset.folderId === header.dataset.pinFolderHeader) : -1;
     const index = rootTarget ? 0 : folderIndex >= 0 ? folderIndex + Number(fraction >= 0.5) : next < 0 ? rows.length : next;
-    if (drag.target !== target || drag.index !== index || drag.intoFolder !== intoFolder) {
-      state.value = { ...drag, target, index, intoFolder };
+    if (drag.target !== target || drag.index !== index || drag.intoFolder !== intoFolder || drag.overFavorites !== overFavorites) {
+      if (drag.target !== target || drag.overFavorites !== overFavorites) resizePreview = true;
+      state.value = { ...drag, target, index, intoFolder, overFavorites };
+      scheduleFrame();
     }
 
     if (!drag.folder && hit?.closest(".browser-menu-trigger") && sidebar.value?.contains(hit)) menuOpen.value = true;
@@ -189,10 +223,34 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     if (!frame) frame = requestAnimationFrame(render);
   }
 
+  function fitPreview(preview: HTMLElement, press: Press, drag: TabDrag) {
+    resizePreview = false;
+    if (drag.folder) return;
+    const compact = !!drag.overFavorites;
+    const tile = compact && sidebar.value?.querySelector(".favorites > :first-child");
+    const list = drag.target ?? sidebar.value?.querySelector(".space-list .tab-list");
+    const bounds = tile ? tile.getBoundingClientRect() : undefined;
+    const width = bounds?.width ?? (drag.source ? origin.width : list?.getBoundingClientRect().width || origin.width);
+    const height = bounds ? `${bounds.height}px` : drag.source ? `${origin.height}px` : "var(--row-height)";
+    // Preserve the original grip in the source zone and center the other shape under the cursor.
+    const centered = compact !== press.row.matches(".favorite-tile");
+    preview.classList.toggle("tab-drag-favorite", compact);
+    Object.assign(preview.style, {
+      width: `${width}px`, height,
+      left: `${centered ? press.x - width / 2 : origin.left}px`,
+      top: centered ? `calc(${press.y}px - ${height} / 2)` : `${origin.top}px`,
+    });
+  }
+
   function render(now: number) {
     frame = 0;
     if (!item || !pressed) return;
+    if (resizePreview) fitPreview(item, pressed, state.value!);
     item.style.transform = `translate3d(${x - pressed.x}px, ${y - pressed.y}px, 0)`;
+    if (b.native) {
+      itemRadius = parseFloat(getComputedStyle(item).borderTopLeftRadius);
+      if (item.getAnimations().length) scheduleFrame();
+    }
     syncNativeRegions();
 
     const list = hitTest()?.closest<HTMLElement>(".space-list");

@@ -86,6 +86,40 @@ test("real mouse drags keep a solid row under the pointer and insert after the l
   await expect(page.locator(".tab-drag-item, .tab-drag-source, .tab-drag-gap")).toHaveCount(0);
 });
 
+test("dragging between rows and favorites morphs the preview in both directions", async ({ page }) => {
+  await setup(page);
+  const tile = (await page.locator(".favorite-tile").first().boundingBox())!;
+  const bounds = (await row(page, "alpha").boundingBox())!;
+  const preview = page.locator("body > .tab-drag-item");
+  const title = preview.locator(".tab-title");
+  const x = tile.x + tile.width / 2;
+  const y = tile.y + tile.height / 2;
+  await start(page, "alpha");
+  await page.mouse.move(x, y);
+  await expect(preview).toHaveCSS("width", `${tile.width}px`);
+  await expect(preview).toHaveCSS("height", `${tile.height}px`);
+  await expect(title).toHaveCSS("opacity", "0");
+  await expect.poll(async () => {
+    const icon = (await preview.locator(".tab-picture").boundingBox())!;
+    return Math.abs(icon.x + icon.width / 2 - x);
+  }).toBeLessThan(1);
+  await over(page, "beta");
+  await expect(preview).toHaveCSS("width", `${bounds.width}px`);
+  await expect(title).toHaveCSS("opacity", "1");
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await over(page, "alpha");
+  await expect(title).toHaveText("GitHub");
+  await expect(preview).toHaveCSS("width", `${bounds.width}px`);
+  await expect(preview).toHaveCSS("height", `${bounds.height}px`);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(page.locator(".favorite-drag-source, .tab-drag-item")).toHaveCount(0);
+});
+
 test("crossing the fixed area opens one gap, leaving removes it and dropping converts the tab", async ({ page }) => {
   await setup(page);
   await start(page, "alpha");
