@@ -11,16 +11,45 @@ pub struct Entry {
 pub struct Storage {
     pub(crate) conn: Connection,
 }
+#[cfg(windows)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowSize {
+    pub width: f64,
+    pub height: f64,
+    pub maximized: bool,
+}
+
 impl Storage {
     pub fn open(path: &Path) -> Result<Self, Box<dyn std::error::Error>> {
         std::fs::create_dir_all(path)?;
         let mut conn = Connection::open(path.join("era.sqlite"))?;
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; CREATE TABLE IF NOT EXISTS session(id INTEGER PRIMARY KEY CHECK(id=1),json TEXT NOT NULL); CREATE TABLE IF NOT EXISTS history(url TEXT PRIMARY KEY,title TEXT NOT NULL,visited INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS downloads(id TEXT PRIMARY KEY,started INTEGER NOT NULL,json TEXT NOT NULL); CREATE TABLE IF NOT EXISTS imported_logins(id TEXT PRIMARY KEY, origin TEXT NOT NULL, secret BLOB NOT NULL); CREATE INDEX IF NOT EXISTS imported_logins_origin ON imported_logins(origin);")?;
         conn.execute("CREATE TABLE IF NOT EXISTS site_permissions(scope TEXT PRIMARY KEY, allowed INTEGER NOT NULL CHECK(allowed IN (0,1)))", [])?;
+        #[cfg(windows)]
+        conn.execute("CREATE TABLE IF NOT EXISTS window_size(
+            id INTEGER PRIMARY KEY CHECK(id=1), width REAL NOT NULL, height REAL NOT NULL,
+            maximized INTEGER NOT NULL)", [])?;
         crate::history::migrate(&mut conn)?;
         conn.execute("CREATE INDEX IF NOT EXISTS history_recent ON history(visited DESC, url DESC)", [])?;
         conn.execute("CREATE INDEX IF NOT EXISTS history_popular ON history(visit_count DESC, visited DESC, url DESC)", [])?;
         Ok(Self { conn })
+    }
+    #[cfg(windows)]
+    pub fn window_size(&self) -> Option<WindowSize> {
+        self.conn.query_row(
+            "SELECT width, height, maximized FROM window_size WHERE id=1",
+            [],
+            |row| Ok(WindowSize { width: row.get(0)?, height: row.get(1)?, maximized: row.get(2)? }),
+        ).ok().filter(|size| (480.0..=65535.0).contains(&size.width)
+            && (400.0..=65535.0).contains(&size.height))
+    }
+    #[cfg(windows)]
+    pub fn save_window_size(&self, size: WindowSize) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO window_size(id,width,height,maximized) VALUES(1,?1,?2,?3)",
+            params![size.width, size.height, size.maximized],
+        )?;
+        Ok(())
     }
     pub fn open_read_only(path: &Path) -> rusqlite::Result<Self> {
         let conn = Connection::open_with_flags(path.join("era.sqlite"), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
@@ -89,6 +118,27 @@ impl Storage {
 mod tests {
     use super::*;
     use crate::model::Command;
+
+    #[cfg(windows)]
+    #[test]
+    fn window_size_survives_restart_independently_of_session() {
+        let path = std::env::temp_dir().join(format!("rove-size-{}", uuid::Uuid::new_v4()));
+        let mut size = WindowSize { width: 960.5, height: 720., maximized: false };
+        let db = Storage::open(&path).unwrap();
+        assert_eq!(db.window_size(), None);
+        db.save_window_size(size).unwrap();
+        assert_eq!(db.window_size(), Some(size));
+        size.maximized = true;
+        db.save_window_size(size).unwrap();
+        db.save(&State::first_run()).unwrap();
+        drop(db);
+        let db = Storage::open(&path).unwrap();
+        assert_eq!(db.window_size(), Some(size));
+        db.save_window_size(WindowSize { width: 0., ..size }).unwrap();
+        assert_eq!(db.window_size(), None);
+        drop(db);
+        std::fs::remove_dir_all(path).unwrap();
+    }
 
     #[test]
     fn split_ratios_upgrade_legacy_sessions_and_follow_each_pair_after_restart() {

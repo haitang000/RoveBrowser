@@ -7,7 +7,7 @@ use crate::{
     extensions,
     model::{self, Command, PeekPhase, Point, Rect, State, Tab, TabSwitcherInput},
     permissions,
-    storage::Storage,
+    storage::{Storage, WindowSize},
     web_settings::{self, BrowsingDataKind},
 };
 use include_dir::{include_dir, Dir};
@@ -572,6 +572,8 @@ struct App {
     ui: Option<WebView>,
     last_focused_view: Rc<Cell<HWND>>,
     window: Option<Window>,
+    window_size: WindowSize,
+    first_show: bool,
     context: WebContext,
     /// Reuse the first WebView2 environment for every controller in the
     /// browsing profile. WebContext only stores its data path on Windows.
@@ -799,6 +801,10 @@ pub fn run(update_message: Option<String>) -> Result<(), Box<dyn std::error::Err
         ui: None,
         last_focused_view: Rc::default(),
         window: None,
+        window_size: storage.window_size().unwrap_or(WindowSize {
+            width: 1280., height: 820., maximized: false,
+        }),
+        first_show: true,
         context: WebContext::new(Some(browsing_data)),
         web_environment: None,
         website_language_failed: false,
@@ -944,6 +950,21 @@ impl App {
         self.quit_pending = true;
         self.emit(json!({"type":"quitConfirmation","visible":true}));
         false
+    }
+    fn remember_window_size(&mut self) {
+        let Some(window) = &self.window else { return };
+        if self.first_show || self.fullscreen_page.is_some() || window.is_minimized() == Some(true) {
+            return;
+        }
+        self.window_size.maximized = window.is_maximized();
+        if !self.window_size.maximized {
+            // Logical dimensions keep the same UI size when display scaling changes.
+            let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+            if size.width >= 480. && size.height >= 400. {
+                self.window_size.width = size.width;
+                self.window_size.height = size.height;
+            }
+        }
     }
     fn update_window_frame(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let Some(window) = &self.window else {
@@ -5340,6 +5361,10 @@ impl App {
                 if self.ready && (!self.state.onboarding.completed || (self.primary.width > 0. && self.primary.height > 0.)) {
                     if let Some(window) = &self.window {
                         window.set_visible(true);
+                        if self.first_show && self.window_size.maximized {
+                            window.set_maximized(true);
+                        }
+                        self.first_show = false;
                         if let Some(caption) = &self.caption {
                             if let Err(e) = caption.refresh(window.scale_factor()) {
                                 self.error(e);
@@ -6009,9 +6034,14 @@ impl ApplicationHandler<Event> for App {
                     .with_no_redirection_bitmap(true)
                     .with_visible(false)
                     .with_resizable(true)
-                    .with_inner_size(LogicalSize::new(1280, 820))
+                    .with_inner_size(LogicalSize::new(self.window_size.width, self.window_size.height))
                     .with_min_inner_size(LogicalSize::new(480, 400)),
             )?;
+            let RawWindowHandle::Win32(handle) = window.window_handle()?.as_raw() else {
+                return Err("无法获取窗口句柄".into());
+            };
+            let root = HWND(handle.hwnd.get() as *mut _);
+            crate::caption::center_on_startup(root);
             let proxy = self.proxy.clone();
             let pending_layout = self.pending_layout.clone();
             let dark = self.state.theme == "dark";
@@ -6102,20 +6132,14 @@ impl ApplicationHandler<Event> for App {
                 position: LogicalPosition::new(0, 0).into(),
                 size: window.inner_size().into(),
             })?;
-            let RawWindowHandle::Win32(handle) = window.window_handle()?.as_raw() else {
-                return Err("无法获取窗口句柄".into());
-            };
-            let caption = crate::caption::Caption::new(
-                HWND(handle.hwnd.get() as *mut _),
-                ui.hwnd(),
-            )?;
+            let caption = crate::caption::Caption::new(root, ui.hwnd())?;
             caption.refresh(window.scale_factor())?;
             self.caption = Some(caption);
             let proxy = self.proxy.clone();
             let pending_layout = self.pending_layout.clone();
             let split_ui = ui.webview();
             self.split_handle = Some(crate::split::SplitHandle::new(
-                HWND(handle.hwnd.get() as *mut _),
+                root,
                 self.popup.as_ref().unwrap().hwnd(),
                 move || {
                     pending_layout.take();
@@ -6134,7 +6158,7 @@ impl ApplicationHandler<Event> for App {
             let pending_layout = self.pending_layout.clone();
             let sidebar_ui = self.ui.as_ref().unwrap().webview();
             self.sidebar_handle = Some(crate::sidebar::SidebarHandle::new(
-                HWND(handle.hwnd.get() as *mut _), self.popup.as_ref().unwrap().hwnd(),
+                root, self.popup.as_ref().unwrap().hwnd(),
                 move || { pending_layout.take(); let _ = proxy.send_event(Event::SidebarResize); },
                 move |width, resizing, reset, left_width| {
                     let event = json!({ "type": "sidebarResize", "width": width, "resizing": resizing,
@@ -7000,6 +7024,7 @@ impl ApplicationHandler<Event> for App {
                 event_loop.exit()
             }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                self.remember_window_size();
                 self.close_page_menu();
                 self.finish_split_resize();
                 self.sidebar_expected_width = None;
@@ -7096,6 +7121,12 @@ impl ApplicationHandler<Event> for App {
         event_loop.set_control_flow(due.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
     fn exiting(&mut self, _: &ActiveEventLoop) {
+        if !self.first_show {
+            self.remember_window_size();
+            if let Err(error) = self.storage.save_window_size(self.window_size) {
+                eprintln!("Rove window size: {error}");
+            }
+        }
         self.read_aloud.take();
         self.read_aloud_announcement.take();
         self.agent_tabs.take();

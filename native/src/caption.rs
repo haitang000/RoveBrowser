@@ -551,6 +551,30 @@ fn monitor_info(hwnd: HWND) -> Option<MONITORINFO> {
         .as_bool().then_some(monitor)
 }
 
+fn startup_bounds(work: RECT, window: RECT) -> RECT {
+    let width = (window.right - window.left).min(work.right - work.left);
+    let height = (window.bottom - window.top).min(work.bottom - work.top);
+    let left = work.left + (work.right - work.left - width) / 2;
+    let top = work.top + (work.bottom - work.top - height) / 2;
+    RECT { left, top, right: left + width, bottom: top + height }
+}
+
+/// Position the hidden window before sizing its WebViews. Both rectangles
+/// already use screen pixels, including the monitor's DPI scaling.
+pub(crate) fn center_on_startup(hwnd: HWND) {
+    let Some(monitor) = monitor_info(hwnd) else { return };
+    let mut window = RECT::default();
+    unsafe {
+        if GetWindowRect(hwnd, &mut window).is_err() { return; }
+        let bounds = startup_bounds(monitor.rcWork, window);
+        let _ = SetWindowPos(
+            hwnd, None, bounds.left, bounds.top,
+            bounds.right - bounds.left, bounds.bottom - bounds.top,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
+
 unsafe extern "system" fn procedure(
     hwnd: HWND,
     msg: u32,
@@ -1049,6 +1073,41 @@ unsafe fn paint_button(dc: HDC, button: Button, s: &State, maximized: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn startup_centers_above_taskbar_and_fits_smaller_secondary_displays() {
+        let window = RECT { left: 196, top: 196, right: 2756, bottom: 1836 };
+        let work = RECT { left: 0, top: 0, right: 2880, bottom: 1704 };
+        assert_eq!(startup_bounds(work, window),
+            RECT { left: 160, top: 32, right: 2720, bottom: 1672 });
+
+        let secondary = RECT { left: -1920, top: 48, right: 0, bottom: 1080 };
+        assert_eq!(startup_bounds(secondary, window), secondary);
+        let small = RECT { left: 0, top: 0, right: 1280, bottom: 820 };
+        assert_eq!(startup_bounds(secondary, small),
+            RECT { left: -1600, top: 154, right: -320, bottom: 974 });
+    }
+    #[test]
+    fn startup_positions_hidden_window_in_monitor_work_area() -> Result<()> {
+        unsafe {
+            let root = CreateWindowExW(
+                WINDOW_EX_STYLE::default(), w!("STATIC"), w!("Startup test"),
+                WS_POPUP, 196, 196, 800, 600, None, None, None, None,
+            )?;
+            let work = monitor_info(root).unwrap().rcWork;
+            center_on_startup(root);
+            let mut actual = RECT::default();
+            let result = GetWindowRect(root, &mut actual);
+            let visible = IsWindowVisible(root).as_bool();
+            DestroyWindow(root)?;
+            result?;
+            assert!(!visible);
+            assert_eq!(actual.right - actual.left, 800.min(work.right - work.left));
+            assert_eq!(actual.bottom - actual.top, 600.min(work.bottom - work.top));
+            assert!(((actual.left - work.left) - (work.right - actual.right)).abs() <= 1);
+            assert!(((actual.top - work.top) - (work.bottom - actual.bottom)).abs() <= 1);
+        }
+        Ok(())
+    }
     #[test]
     fn native_titlebar_hits_keep_controls_and_resize_edges_separate_at_each_dpi() -> Result<()> {
         struct Root(HWND);
