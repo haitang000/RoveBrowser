@@ -40,7 +40,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="settings-group extension-settings" :aria-label="b.t('浏览器扩展')" :aria-busy="b.extensions.busy && !b.extensions.progress">
+  <section class="settings-group extension-settings" :aria-label="b.t('浏览器扩展')" :aria-busy="b.extensions.busy && !b.extensions.progress && !b.extensions.previewPending">
     <div v-if="!inlineReview" class="setting-row extension-intro">
       <div class="setting-description">
         <strong>{{ b.t('Chrome 网上应用店') }}</strong>
@@ -77,9 +77,13 @@ onMounted(() => {
       >{{ b.t('加载本地扩展…') }}</button>
     </div>
 
+    <div v-if="!b.extensions.popup && !inlineReview && b.extensions.preview" class="setting-row extension-preview">
+      <ExtensionIcon :src="b.extensions.preview.icon" />
+      <div class="setting-description"><strong>{{ b.extensions.preview.name }}</strong></div>
+    </div>
     <p v-if="!b.extensions.popup && b.extensions.error" class="settings-feedback" role="alert">{{ b.message(b.extensions.error) }}</p>
     <ExtensionProgress v-else-if="!b.extensions.popup && b.extensions.progress" :progress="b.extensions.progress" class="extension-settings-progress" />
-    <p v-else-if="!b.extensions.popup && b.extensions.busy" class="settings-feedback" role="status">{{ b.t('正在处理扩展…') }}</p>
+    <p v-else-if="!b.extensions.popup && b.extensions.busy" class="settings-feedback" role="status">{{ b.t(b.extensions.previewPending ? '正在读取扩展信息…' : '正在处理扩展…') }}</p>
 
     <section
       v-if="inlineReview"
@@ -150,6 +154,7 @@ onMounted(() => {
   overflow-wrap: anywhere;
 }
 .extension-identity { display: flex; align-items: center; min-width: 0; gap: 10px; }
+.extension-preview { justify-content: flex-start; gap: 12px; overflow-wrap: anywhere; }
 .extension-settings-progress { margin: 12px 16px 16px; }
 .extension-review {
   display: grid;

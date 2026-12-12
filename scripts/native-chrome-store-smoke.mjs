@@ -133,8 +133,11 @@ try {
   await popup.screenshot({ path: join(profile, "extension-dialog.png") });
   await expect(settings).toHaveCount(0);
   await confirm.click();
-  await expect(dialog).toHaveCount(0);
-  await expect(popup.getByText("扩展已安装", { exact: true })).toBeVisible();
+  const completed = popup.getByRole("dialog", { name: "扩展已安装" });
+  await expect(completed.getByRole("heading", { name: /uBlock Origin Lite/i })).toBeVisible();
+  await expectLoadedImage(completed.locator(".extension-icon img"));
+  await completed.getByRole("button", { name: "完成" }).click();
+  await expect(completed).toHaveCount(0);
   await expect(settings).toHaveCount(0);
   await expect(add).toBeVisible();
   await send({ type: "settingsOpen", pane: "extensions" });

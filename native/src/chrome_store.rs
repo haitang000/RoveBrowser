@@ -70,6 +70,94 @@ pub fn input_id(input: &str) -> Option<String> {
     detail_id(&Url::parse(input).ok()?).map(str::to_owned)
 }
 
+fn decode_meta(value: &str) -> String {
+    let mut output = String::new();
+    let mut rest = value;
+    while let Some((prefix, entity)) = rest.split_once('&') {
+        output.push_str(prefix);
+        if let Some((name, tail)) = entity.split_once(';').filter(|(name, _)| name.len() <= 12) {
+            let decoded = match name {
+                "amp" => Some('&'), "quot" => Some('"'), "apos" => Some('\''), "lt" => Some('<'), "gt" => Some('>'),
+                _ => name.strip_prefix("#x").or_else(|| name.strip_prefix("#X"))
+                    .and_then(|digits| u32::from_str_radix(digits, 16).ok())
+                    .or_else(|| name.strip_prefix('#')?.parse().ok())
+                    .and_then(char::from_u32),
+            };
+            if let Some(ch) = decoded {
+                output.push(ch);
+                rest = tail;
+                continue;
+            }
+        }
+        output.push('&');
+        rest = entity;
+    }
+    output.push_str(rest);
+    output
+}
+
+fn listing_metadata(html: &[u8]) -> Option<(String, Option<Url>)> {
+    let html = String::from_utf8_lossy(html);
+    let lower = html.to_ascii_lowercase();
+    let head = &lower[..lower.find("</head").unwrap_or(lower.len())];
+    let mut name = None;
+    let mut icon = None;
+    for (start, _) in head.match_indices("<meta") {
+        let tail = &html[start + 5..head.len()];
+        if !tail.starts_with(|c: char| c.is_ascii_whitespace()) {
+            continue;
+        }
+        let Some(end) = tail.find('>') else { break };
+        let attrs = crate::favicon::attributes(&html[start..start + 5 + end]);
+        let get = |key: &str| attrs.iter().find(|(attr, _)| attr == key).map(|(_, value)| value.as_str());
+        match (get("property"), get("content")) {
+            (Some("og:title"), Some(content)) if name.is_none() && content.len() <= 1024 => {
+                let decoded = decode_meta(content);
+                let title = decoded.strip_suffix(" - Chrome Web Store").unwrap_or(&decoded).trim();
+                if !title.is_empty() { name = Some(title.to_owned()); }
+            }
+            (Some("og:image"), Some(content)) if icon.is_none() && content.len() <= 2048 => {
+                icon = Url::parse(&decode_meta(content)).ok().filter(listing_icon_host);
+            }
+            _ => {}
+        }
+        if name.is_some() && icon.is_some() { break; }
+    }
+    Some((name?, icon))
+}
+
+fn listing_icon_host(url: &Url) -> bool {
+    url.scheme() == "https" && url.port().is_none() && url.username().is_empty()
+        && url.password().is_none()
+        && matches!(url.host_str(), Some("lh3.googleusercontent.com" | "lh4.googleusercontent.com"
+            | "lh5.googleusercontent.com" | "lh6.googleusercontent.com" | "lh3.google.com"))
+}
+
+fn preview_fetch(url: &Url, allowed: impl Fn(&Url) -> bool, accept: &str, max: u64) -> Option<Vec<u8>> {
+    let start = Instant::now();
+    let mut body = Vec::new();
+    https::fetch(url, allowed, accept, max, [2000; 4], &mut |chunk| {
+        if start.elapsed() >= Duration::from_secs(3) {
+            return Err("Extension listing preview timed out".into());
+        }
+        body.extend_from_slice(chunk);
+        Ok(())
+    }).ok()?;
+    Some(body)
+}
+
+/// Storefront metadata is only a preview. Permissions and identity for the
+/// actual install still come from the signed CRX and its reviewed manifest.
+pub fn listing_preview(id: &str) -> Option<(String, Option<String>)> {
+    id_bytes(id)?;
+    let page = Url::parse(&format!("https://chromewebstore.google.com/detail/{id}?hl=en")).ok()?;
+    let html = preview_fetch(&page, |url| detail_id(url) == Some(id), "text/html", 2 * 1024 * 1024)?;
+    let (name, icon) = listing_metadata(&html)?;
+    let icon = icon.and_then(|url| preview_fetch(&url, listing_icon_host, "image/png,image/jpeg", 512 * 1024))
+        .and_then(|bytes| crate::favicon::raster_icon_url(&bytes));
+    Some((name, icon))
+}
+
 fn download_url(id: &str, runtime: &str) -> Result<Url> {
     let major = runtime
         .split('.')
@@ -287,6 +375,29 @@ fn verify_signature(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    #[ignore = "requires live access to the Chrome Web Store"]
+    fn live_store_listing_preview_loads_name_and_icon() {
+        let (name, icon) = super::listing_preview("ddkjiahejlhfcafbddmgiahcphecmpfh").unwrap();
+        assert_eq!(name, "uBlock Origin Lite");
+        assert!(icon.is_some_and(|icon| icon.starts_with("data:image/png;base64,")));
+    }
+
+    #[test]
+    fn store_listing_preview_uses_text_and_only_allowed_icons() {
+        let html = br#"<head><meta content='Demo &amp; Tools &#x2713; - Chrome Web Store' property='og:title'>
+            <meta property="og:image" content="https://lh3.googleusercontent.com/icon=s128-rj">
+            </head><body><meta property="og:title" content="Not in head"></body>"#;
+        let (title, icon) = super::listing_metadata(html).unwrap();
+        assert_eq!(title, "Demo & Tools ✓");
+        assert_eq!(icon.unwrap().host_str(), Some("lh3.googleusercontent.com"));
+
+        let html = br#"<head><meta property="og:title" content="Demo">
+            <meta property="og:image" content="https://lh3.googleusercontent.com.example.com/other"></head>"#;
+        assert!(super::listing_metadata(html).unwrap().1.is_none());
+        assert!(super::listing_metadata(br#"<head></head><meta property="og:title" content="Other">"#).is_none());
+    }
+
     use super::*;
     use base64::{engine::general_purpose::STANDARD, Engine};
 

@@ -65,6 +65,18 @@ pub struct Progress {
     pub percent: Option<u8>,
 }
 
+#[derive(Debug, Serialize)]
+pub struct Preview {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+}
+
+pub fn store_preview(id: &str) -> Option<Preview> {
+    let (name, icon) = chrome_store::listing_preview(id)?;
+    Some(Preview { name, icon })
+}
+
 pub const LOCAL_PREPARATION: &[Step] = &[Step::CopyFiles, Step::ReadManifest];
 pub const STORE_PREPARATION: &[Step] = &[
     Step::Download,
@@ -132,6 +144,10 @@ pub struct Prepared {
 impl Prepared {
     pub fn matches(&self, ticket: &str) -> bool {
         self.review.ticket == ticket
+    }
+
+    pub fn identity(&self) -> Preview {
+        Preview { name: self.review.name.clone(), icon: self.review.icon.clone() }
     }
 }
 impl Drop for Prepared {
@@ -375,9 +391,9 @@ fn localized_name(manifest: &Manifest, payload: &Path) -> String {
     else {
         return manifest.name.clone();
     };
-    let messages = payload.join("_locales").join(locale).join("messages.json");
-    json_file::<HashMap<String, serde_json::Value>>(&messages)
-        .ok()
+    fs::canonicalize(payload).ok()
+        .and_then(|payload| package_file(&payload, &format!("_locales/{locale}/messages.json")))
+        .and_then(|messages| json_file::<HashMap<String, serde_json::Value>>(&messages).ok())
         .and_then(|entries| {
             entries
                 .into_iter()
@@ -423,6 +439,20 @@ fn id_for(payload: &Path, key: Option<&str>) -> Result<String> {
             ]
         })
         .collect())
+}
+
+pub fn local_preview(source: &Path) -> Option<Preview> {
+    if reparse(&fs::symlink_metadata(source).ok()?) { return None; }
+    let payload = fs::canonicalize(source).ok()?;
+    let fields: serde_json::Value = json_file(&payload.join("manifest.json")).ok()?;
+    let manifest: Manifest = serde_json::from_value(fields.clone()).ok()?;
+    if manifest.manifest_version != 3 || manifest.name.trim().is_empty() {
+        return None;
+    }
+    Some(Preview {
+        name: localized_name(&manifest, &payload),
+        icon: extension_icon(&payload, &fields),
+    })
 }
 
 pub fn prepare(

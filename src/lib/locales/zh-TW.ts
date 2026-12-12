@@ -392,6 +392,8 @@ export const traditionalChinese: Readonly<Record<string, string>> = {
   "等待中": "等待中",
   "进行中": "進行中",
   "{step} · 进行中": "{step} · 進行中",
+  "正在读取扩展信息…": "正在讀取擴充功能資訊…",
+  "扩展已安装": "已安裝擴充功能",
   "确认安装扩展": "確認安裝擴充功能",
   "安装 {name}？": "安裝 {name}？",
   "版本 {version} · 已验证 Chrome 网上应用店签名": "版本 {version} · 已驗證 Chrome 線上應用程式商店簽章",

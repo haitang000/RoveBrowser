@@ -586,7 +586,7 @@ pub fn site_icon(page_url: &str) -> Option<String> {
     resolve(&[], page_url)
 }
 
-fn attributes(tag: &str) -> Vec<(String, String)> {
+pub(crate) fn attributes(tag: &str) -> Vec<(String, String)> {
     let bytes = tag.as_bytes();
     let mut attrs = Vec::new();
     let mut i = 0;

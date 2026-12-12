@@ -391,6 +391,8 @@ export const english: Readonly<Record<string, string>> = {
   "等待中": "Waiting",
   "进行中": "In progress",
   "{step} · 进行中": "{step} · In progress",
+  "正在读取扩展信息…": "Loading extension details…",
+  "扩展已安装": "Extension installed",
   "确认安装扩展": "Confirm extension installation",
   "安装 {name}？": "Install {name}?",
   "版本 {version} · 已验证 Chrome 网上应用店签名": "Version {version} · Chrome Web Store signature verified",

@@ -46,9 +46,17 @@ export interface ExtensionProgress {
   percent: number | null;
 }
 
+export interface ExtensionPreview {
+  name: string;
+  icon?: string;
+}
+
 export interface ExtensionsState {
   items: ExtensionItem[] | null;
   review: ExtensionReview | null;
+  preview: ExtensionPreview | null;
+  previewPending: boolean;
+  installed: ExtensionPreview | null;
   removal: { ticket: string; item: ExtensionItem } | null;
   popup: boolean;
   busy: boolean;

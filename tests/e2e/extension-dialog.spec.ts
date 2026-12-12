@@ -7,7 +7,7 @@ async function showExtensionState(page: Page, state: Partial<ExtensionsState>) {
   await page.evaluate((extensions) => window.__ERA_RECEIVE__?.({
     type: "extensionsState",
     extensions: {
-      items: null, review: null, removal: null, popup: true, busy: false, progress: null, error: null,
+      items: null, review: null, preview: null, previewPending: false, installed: null, removal: null, popup: true, busy: false, progress: null, error: null,
       ...extensions,
     },
   }), state);
@@ -59,6 +59,52 @@ test("extension stages report their own progress and the dialog resizes in both 
   await expect(dialog.getByRole("progressbar")).toHaveCount(0);
   await finishHeightTransition(frame);
   expect((await dialog.boundingBox())!.height).toBeLessThan(expanded);
+});
+
+test("extension identity is shown during preparation before a signed review is available", async ({ page }) => {
+  await page.goto("/");
+  const icon = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=";
+  await showExtensionState(page, { busy: true, previewPending: true });
+  const dialog = page.getByRole("dialog", { name: "确认安装扩展" });
+  await expect(dialog.getByRole("status")).toHaveText("正在读取扩展信息…");
+  await expect(dialog.getByRole("progressbar")).toHaveCount(0);
+  await showExtensionState(page, {
+    busy: true,
+    preview: { name: "Example Store Extension", icon },
+    progress: { steps: [...steps], current: "download", percent: null },
+  });
+  await expect(dialog.getByRole("heading", { name: "Example Store Extension" })).toBeVisible();
+  await expect(dialog.locator(".extension-icon img")).toHaveAttribute("src", icon);
+  await expect(dialog.getByRole("progressbar", { name: "下载扩展" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "安装扩展" })).toHaveCount(0);
+  await expect(dialog.getByText(/已验证/)).toHaveCount(0);
+  await showExtensionState(page, {
+    review: { ticket: "review", name: "Verified manifest name", version: "1.0", source: "chromeStore", permissions: ["tabs"], hosts: [] },
+  });
+  await expect(dialog.getByRole("heading", { name: /Verified manifest name/ })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "安装扩展" })).toBeEnabled();
+  await expect(dialog.getByText("Example Store Extension")).toHaveCount(0);
+});
+
+test("a successful install keeps the dialog open with the installed extension and a Done button", async ({ page }) => {
+  await page.goto("/");
+  const name = "Example Extension";
+  await showExtensionState(page, {
+    review: { ticket: "review", name, version: "1.0", source: "chromeStore", permissions: [], hosts: [] },
+  });
+  const confirm = page.getByRole("dialog", { name: "确认安装扩展" });
+  await confirm.getByRole("button", { name: "安装扩展" }).click();
+  await expect(confirm.getByRole("button", { name: "取消" })).toBeDisabled();
+
+  await showExtensionState(page, { installed: { name } });
+  const finished = page.getByRole("dialog", { name: "扩展已安装" });
+  await expect(finished.getByRole("heading", { name })).toBeVisible();
+  await expect(finished.getByRole("status")).toHaveText("扩展已安装");
+  await expect(finished.getByRole("progressbar")).toHaveCount(0);
+  await expect(finished.getByRole("button", { name: "完成" })).toBeFocused();
+  await expect(finished.getByRole("button")).toHaveCount(1);
+  await showExtensionState(page, { popup: false });
+  await expect(finished).toHaveCount(0);
 });
 
 test("reduced motion keeps a single indeterminate install bar visible without animation", async ({ page }) => {
