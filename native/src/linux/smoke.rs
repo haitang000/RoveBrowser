@@ -100,10 +100,15 @@ fn webkit_desktop_smoke() {
     command(&ui, json!({"type":"split","id":id,"other":new_tab}));
     until("one webpage and one bundled New Tab are split", || {
         first.is_mapped()
-            && js(&ui, "Boolean(document.querySelector('.new-tab-page'))") == Some(json!(true))
+            && js(&ui, "document.querySelectorAll('.sidebar .tab-row-split.selected .tab-label').length === 2 && Boolean(document.querySelector('.new-tab-page'))") == Some(json!(true))
     });
-    js(&ui, r#"document.querySelector('.sidebar [role=tab] .tab-label:last-child').dispatchEvent(
-      new MouseEvent('contextmenu', {bubbles:true, cancelable:true, clientX:160, clientY:260})), true"#);
+    // The row has a Close button after its labels; select the second label
+    // explicitly rather than using :last-child.
+    assert_eq!(
+        js(&ui, r#"document.querySelectorAll('.sidebar .tab-row-split.selected .tab-label')[1].dispatchEvent(
+          new MouseEvent('contextmenu', {bubbles:true, cancelable:true, clientX:160, clientY:260})), true"#),
+        Some(json!(true))
+    );
     until("the mixed split stays visible during the New Tab context menu", || {
         js(&ui, "Boolean(document.querySelector('.new-tab-page') && document.querySelector('.menu-scrim .context-menu'))") == Some(json!(true))
             && first.is_mapped() && !app.borrow().overlay
