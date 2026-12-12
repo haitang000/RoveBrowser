@@ -2,7 +2,7 @@
 // BringPicker / ImportCoordinator presentation adapted from Zigzag (Apache-2.0).
 import { computed, onMounted, ref, watch } from "vue";
 import { useBrowser } from "../../stores/browser";
-import Icon from "../common/Icon.vue";
+import PasswordImport from "./PasswordImport.vue";
 import OnboardingLogo from "./OnboardingLogo.vue";
 const b = useBrowser();
 const selected = ref<string[]>([]), bookmarks = ref(true), history = ref(true), attempted = ref(false);
@@ -47,11 +47,10 @@ onMounted(() => b.scanImports());
     <p v-else-if="b.importBusy && b.importPhase === 'checking'" class="onboarding-card-note" role="status">{{ b.t('正在检查浏览器配置…') }}</p>
     <p v-else-if="!b.importSources.length" class="onboarding-card-note">{{ b.t('未找到可导入的浏览器数据。支持 Edge、Chrome、Firefox、Brave、Vivaldi 和 Opera；也可单独导入密码文件。') }}</p>
     <div v-if="b.native" class="import-heading"><button class="import-link" :disabled="b.importBusy" @click="b.scanImports()">{{ b.t('重新检查浏览器') }}</button></div>
-    <details class="import-options" :open="b.native && b.importSources.length > 0">
+    <details class="import-options" :open="b.native">
       <summary>{{ b.t('导入选项与密码') }}</summary>
     <fieldset v-if="b.importSources.length" class="import-kinds" :disabled="b.importBusy" @change="choose"><legend>{{ b.t('选择导入内容') }}</legend><label><input type="checkbox" v-model="bookmarks" />{{ b.t('书签') }}</label><label><input type="checkbox" v-model="history" />{{ b.t('历史记录') }}</label></fieldset>
-    <div class="import-passwords"><div><h2>{{ b.t('密码') }}</h2><p>{{ b.t('在原浏览器中导出密码 CSV，再选择文件。密码使用当前 Windows 账户加密保存。') }}</p></div><button class="import-file-button" :disabled="b.importBusy || !b.native" @click="b.importPasswords()"><Icon name="key" :size="14" />{{ b.t('导入密码文件…') }}</button></div>
-    <div v-if="reportFor('password-file')" class="import-result" role="status"><p>{{ b.t('已导入 {count} 个密码', { count: reportFor('password-file')!.passwords }) }}<span v-if="reportFor('password-file')!.skipped">{{ b.t('，跳过 {count} 个重复或无效项目', { count: reportFor('password-file')!.skipped }) }}</span>{{ b.t('。') }}</p><p v-for="problem in reportFor('password-file')!.problems" :key="problem" class="import-problem">{{ b.message(problem) }}</p></div>
+    <PasswordImport v-if="!b.linux" />
     <p class="onboarding-card-note">{{ b.t('书签放入各来源的独立工作区；历史合并并去重。原浏览器的数据保持原样。导入的密码可在对应网站登录时点击“Rove · 填写登录信息”使用。') }}</p>
     </details>
   </div>

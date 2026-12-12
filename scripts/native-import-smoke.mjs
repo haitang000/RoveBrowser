@@ -209,6 +209,15 @@ try {
   login = await navigate('/disabled');
   assert.equal(await login.locator('#__rove_imported_login').count(), 0);
   checks.push('New-password forms, cross-origin actions and other origins excluded; disabling autofill removes existing picker');
+  await send({ type: 'settingsOpen', pane: 'passwords' });
+  await ui.getByRole('button', { name: '打开 Edge 密码管理器' }).waitFor();
+  await writeFile(join(fixtures, 'passwords.csv'), 'name,url,username,password\nFixture,https://settings.example,second-user,fixture-only\n');
+  await ui.getByRole('button', { name: '导入密码文件…' }).click();
+  await waitFor(async () => (await report('password-file'))?.passwords === 1, 'settings password import');
+  await idle();
+  await ui.getByRole('status').filter({ hasText: '已导入 1 个密码' }).waitFor();
+  assert.equal(database(db => db.prepare('SELECT COUNT(*) AS n FROM imported_logins').get().n), 2);
+  checks.push('Password settings import works after onboarding and shows the latest result');
   assert.equal(await readFile(join(edge, 'Bookmarks'), 'utf8'), bookmarkJson('https://edge.example/docs'));
   await writeFile(join(output, 'checks.json'), JSON.stringify({ profile, checks }, null, 2));
   console.log(JSON.stringify({ profile, checks }, null, 2));

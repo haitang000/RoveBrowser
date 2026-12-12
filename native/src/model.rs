@@ -273,6 +273,8 @@ pub enum Command {
     ImportRun { request: crate::import::Request },
     #[serde(rename = "importPasswords")]
     ImportPasswords,
+    #[serde(rename = "openEdgePasswords")]
+    OpenEdgePasswords,
     #[serde(rename = "onboardingOpen")]
     OnboardingOpen,
     #[serde(rename = "onboardingBack")]

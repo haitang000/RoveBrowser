@@ -68,6 +68,21 @@ pub fn unprotect(bytes: &[u8]) -> Result<Login, String> {
     plain.fill(0);
     result
 }
+/// Only launch the built-in Edge page. The user chooses the profile and confirms export in Edge.
+pub fn open_edge_passwords() -> bool {
+    ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(|root| std::path::PathBuf::from(root).join(r"Microsoft\Edge\Application\msedge.exe"))
+        .filter(|exe| exe.is_absolute() && exe.is_file())
+        .any(|exe| {
+            std::process::Command::new(exe)
+                .arg("edge://settings/autofill/passwords")
+                .spawn()
+                .is_ok()
+        })
+}
+
 pub fn choose_csv(owner: Option<HWND>, language: &str) -> Result<Option<std::path::PathBuf>, String> {
     #[cfg(debug_assertions)]
     if let Some(base) = std::env::var_os("ERA_IMPORT_FIXTURES") {

@@ -2,6 +2,7 @@
 // Zigzag SettingsView/FormGroup/FormRow port, Copyright 2026 Zigao Wang,
 // Apache-2.0. AppKit controls adapted to accessible Vue controls.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import PasswordImport from "./PasswordImport.vue";
 import roveIcon from "../../../native/assets/icon.png";
 import googleIcon from "../../assets/onboarding/google.png";
 import bingIcon from "../../assets/onboarding/bing.svg";
@@ -411,6 +412,20 @@ const groups = computed<Group[]>(() => [
         kind: "button",
         action: b.t("打开"),
         keywords: "onboarding welcome guide 欢迎引导 欢迎向导",
+      },
+    ],
+  },
+  {
+    pane: "passwords",
+    title: b.t("迁移密码"),
+    rows: [
+      {
+        id: "password-import",
+        title: b.t("从其他浏览器导入密码"),
+        detail: "",
+        kind: "button",
+        action: b.t("导入密码文件…"),
+        keywords: "Edge Chrome Firefox CSV password import 迁移 密碼匯入",
       },
     ],
   },
@@ -971,7 +986,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", record, true));
                 </span>
                 <span><SearchHighlight :text="group.title" :words="words" /></span>
               </h3>
-              <div v-for="row in group.rows" :key="row.id" class="setting-row" :class="{ 'setting-engine-row': row.id === 'engine' }">
+              <PasswordImport v-if="group.key === 'password-import'" settings />
+              <div v-else v-for="row in group.rows" :key="row.id" class="setting-row" :class="{ 'setting-engine-row': row.id === 'engine' }">
                 <div class="setting-description">
                   <label :for="`setting-${row.id}-${tabId}`"><SearchHighlight :text="row.title" :words="words" /></label>
                   <p v-if="row.detail" :id="`setting-${row.id}-${tabId}-detail`"><SearchHighlight :text="row.detail" :words="words" /></p>

@@ -31,11 +31,15 @@ test("native import picker selects data, blocks busy navigation, and retries fai
     } };
   });
   await page.goto("/");
+  const openEdge = page.getByRole("button", { name: "打开 Edge 密码管理器" });
+  await openEdge.click();
+  expect(await page.evaluate(() => (window as any).__importCommands.filter((c: any) => c.type === "openEdgePasswords"))).toEqual([{ type: "openEdgePasswords" }]);
   await page.getByRole("checkbox", { name: /Firefox · Personal/ }).check();
   await page.getByRole("checkbox", { name: "历史记录", exact: true }).uncheck();
   await page.getByRole("button", { name: "导入所选数据", exact: true }).click();
   const importing = page.getByRole("button", { name: "正在导入，请稍候…", exact: true });
   await expect(importing).toBeDisabled();
+  await expect(openEdge).toBeDisabled();
   await expect(importing.locator("svg")).toHaveCSS("animation-name", "reload-spin");
   await expect(page.getByRole("status").filter({ hasText: "正在导入，请稍候…" })).toBeAttached();
   await expect(page.getByRole("button", { name: "跳过", exact: true })).toBeDisabled();

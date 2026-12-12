@@ -4804,7 +4804,7 @@ impl App {
         if self.import_busy && matches!(c, Command::OnboardingOpen | Command::OnboardingBack { .. } | Command::OnboardingAdvance { .. }) {
             self.error("正在导入，请稍候"); return;
         }
-        if matches!(c, Command::ImportScan | Command::ImportRun { .. } | Command::ImportPasswords) {
+        if matches!(c, Command::ImportScan | Command::ImportRun { .. } | Command::ImportPasswords | Command::OpenEdgePasswords) {
             if self.import_busy { self.error("正在导入或检查，请稍候"); return; }
             if !self.state.onboarding.completed && self.state.onboarding.step != crate::onboarding::Step::Bring { return; }
             match c {
@@ -4822,6 +4822,11 @@ impl App {
                     self.emit(json!({"type":"importState","importBusy":true}));
                     let proxy = self.proxy.clone();
                     std::thread::spawn(move || { let batches = sources.iter().map(|source| crate::import::read_browser(source, &request)).collect(); let _ = proxy.send_event(Event::ImportRead(batches)); });
+                }
+                Command::OpenEdgePasswords => {
+                    if !crate::passwords::open_edge_passwords() {
+                        self.error("无法打开 Edge，请在 Edge 菜单中选择“密码”。");
+                    }
                 }
                 Command::ImportPasswords => {
                     let owner = self.window.as_ref().and_then(|w| w.window_handle().ok()).and_then(|handle| match handle.as_raw() { RawWindowHandle::Win32(h) => Some(HWND(h.hwnd.get() as *mut _)), _ => None });

@@ -124,7 +124,7 @@
 .import-kinds label { display: flex; align-items: center; gap: 6px; }
 .import-kinds input { accent-color: var(--onboard-accent); }
 .import-passwords { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 16px; border-top: 1px solid var(--onboard-edge); }
-.import-passwords > div { flex: 1 1 200px; }
+.import-passwords > div { flex: 1 1 100%; }
 .import-passwords p { margin-top: 5px; font-size: 11px; line-height: 1.8; }
 .import-file-button { display: flex; align-items: center; gap: 7px; padding: 8px 12px; border: 1px solid var(--onboard-edge); border-radius: 7px; background: var(--onboard-paper); color: var(--onboard-ink); }
 .import-result { padding: 10px 12px; margin-top: 12px; border-radius: 8px; background: var(--onboard-paper); color: var(--onboard-muted); font-size: 12px; line-height: 1.8; overflow-wrap: anywhere; }
