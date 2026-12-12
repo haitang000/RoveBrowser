@@ -49,9 +49,10 @@ use windows::{
             Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, VK_CONTROL, VK_LCONTROL, VK_RCONTROL, VK_LWIN, VK_RWIN, VK_MENU, VK_SHIFT},
             Shell::ShellExecuteW,
             WindowsAndMessaging::{
+                BeginDeferWindowPos, DeferWindowPos, EndDeferWindowPos,
                 GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, IsChild, IsWindowVisible, SetWindowPos,
                 GUITHREADINFO, HWND_BOTTOM, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-                SWP_NOZORDER, SW_SHOWNORMAL,
+                SWP_NOZORDER, SWP_HIDEWINDOW, SWP_SHOWWINDOW, SW_SHOWNORMAL,
             },
         },
     },
@@ -342,6 +343,23 @@ impl Page {
                 })?; }
                 self.viewport.set(Some([width, height]));
             }
+        }
+        Ok(())
+    }
+    fn show_in_place_of(&self, previous: &Page) -> windows::core::Result<()> {
+        // Wry shows the container before enabling its renderer. Enable it first,
+        // then swap both sibling HWNDs in one redraw without changing focus.
+        let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER;
+        // SAFETY: both pages belong to the same live window on this UI thread.
+        unsafe {
+            self.view.controller().SetIsVisible(true)?;
+            let batch = BeginDeferWindowPos(2)?;
+            let batch = DeferWindowPos(batch, self.view.hwnd(), None, 0, 0, 0, 0, flags | SWP_SHOWWINDOW)?;
+            let batch = DeferWindowPos(batch, previous.view.hwnd(), None, 0, 0, 0, 0, flags | SWP_HIDEWINDOW)?;
+            EndDeferWindowPos(batch)?;
+            self.visible.set(true);
+            previous.view.controller().SetIsVisible(false)?;
+            previous.visible.set(false);
         }
         Ok(())
     }
@@ -3580,16 +3598,26 @@ impl App {
                 page.sync_viewport()?;
             }
         }
-        // Newly shown pages need their first viewport before becoming visible.
-        // A page that was asleep wakes here, and the sidebar's ring goes away.
-        for (id, page, visible) in visibility {
-            page.set_visible(visible)?;
-            if visible && page.sleeping.get() {
+        if let [(Some(_), previous, false), (Some(_), next, true)] = visibility.as_slice() {
+            if switched.is_some() {
+                // The ordinary passes below also finish a failed native swap.
+                let _ = next.show_in_place_of(previous);
+            }
+        }
+        // Full layouts can visit pages in any order. Cover the shell before
+        // hiding outgoing pages, including when switching to a pinned tab.
+        for &(id, page, visible) in &visibility {
+            if !visible { continue; }
+            page.set_visible(true)?;
+            if page.sleeping.get() {
                 page.wake();
                 if let Some(id) = id {
                     self.emit(json!({"type":"sleep","id":id,"asleep":false}));
                 }
             }
+        }
+        for (_, page, visible) in visibility {
+            if !visible { page.set_visible(false)?; }
         }
         if focus_peek {
             if let Some(peek) = &self.peek { peek.page.view.focus()?; }
@@ -6049,7 +6077,8 @@ impl ApplicationHandler<Event> for App {
             let initialization = format!(
                 // Document-created scripts may run before documentElement exists.
                 // App.onMounted sets the DOM attribute before the hidden window is shown.
-                "window.__ERA_NATIVE__=true;window.__ERA_INITIAL_STATE__={};window.__ERA_WEB_RTC_PREFERENCE_FAILED__={};window.__ERA_SECURE_DNS_PREFERENCE_FAILED__={};window.__ERA_DEVTOOLS_MCP_FROM_ENV__={};",
+                "window.__ERA_NATIVE__=true;window.__ERA_DRAG_CHANNEL__='{}';window.__ERA_INITIAL_STATE__={};window.__ERA_WEB_RTC_PREFERENCE_FAILED__={};window.__ERA_SECURE_DNS_PREFERENCE_FAILED__={};window.__ERA_DEVTOOLS_MCP_FROM_ENV__={};",
+                uuid::Uuid::new_v4(),
                 serde_json::to_string(&self.state)?,
                 self.web_preference_failures.web_rtc,
                 self.web_preference_failures.secure_dns,

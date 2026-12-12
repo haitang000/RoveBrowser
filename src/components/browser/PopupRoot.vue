@@ -55,6 +55,39 @@ function leavePermission(layer: Element) {
   if (focused instanceof HTMLElement && layer.contains(focused)) focused.blur();
   layer.setAttribute("aria-hidden", "true");
 }
+// A single transparent surface avoids a moving HWND cutout trailing the
+// sidebar half of the row. Only the two trusted views share this window's UUID.
+const dragChannel = window.__ERA_DRAG_CHANNEL__ ? new BroadcastChannel(window.__ERA_DRAG_CHANNEL__) : null;
+let dragItem: HTMLElement | undefined;
+let dragId: number;
+if (dragChannel) dragChannel.onmessage = ({ data }) => {
+  if (data.html) {
+    const template = document.createElement("template");
+    template.innerHTML = data.html;
+    const row = template.content.firstElementChild;
+    if (!(row instanceof HTMLElement) || !row.matches(".tab-drag-item")) return;
+    dragItem?.remove();
+    dragItem = row;
+    dragId = data.id;
+    document.body.append(row);
+    report();
+    dragChannel.postMessage({ id: dragId });
+  } else if (dragItem && data.id === dragId) {
+    if (data.end) {
+      dragItem.remove();
+      dragItem = undefined;
+      report();
+    } else {
+      dragItem.className = data.classes;
+      dragItem.style.cssText = data.style;
+    }
+  }
+};
+function forwardWheel(event: WheelEvent) {
+  if (!dragItem) return;
+  const { deltaY, deltaMode, ctrlKey, metaKey, altKey, shiftKey } = event;
+  dragChannel?.postMessage({ id: dragId, wheel: { deltaY, deltaMode, ctrlKey, metaKey, altKey, shiftKey } });
+}
 function report() {
   const modals = ".quit-scrim, .extension-dialog-scrim, .extension-menu-layer, .command-scrim, .settings-scrim, .menu-scrim, .desk, .downloads-layer, .browser-menu-layer, .tab-switcher-layer, .permission-layer";
   const surfaces = document.querySelectorAll<HTMLElement>(`${modals}, .peek-layer, .tab-hover-preview, .error-toast, .find-bar, .status-toast, .action-toast, .reader-controls, .reader-options-layer, .split-controls, .split-controls-dismiss`);
@@ -73,7 +106,7 @@ function report() {
   const downloads = Boolean(document.querySelector(".downloads-layer"));
   const content = document.querySelector<HTMLElement>(".peek-content");
   const cutout = !modal && b.peek && b.peekPhase === "open" && content ? { ...rect(content), corners: [12, 12, 12, 12] } : null;
-  const regions = Array.from(surfaces, (element) => {
+  const regions = dragItem ? [{ x: 0, y: 0, width: innerWidth, height: innerHeight }] : Array.from(surfaces, (element) => {
     const bounds = rect(element);
     // The native opacity layer is clipped to these regions; a shadow must have
     // room or the clip cuts it into a square-cornered halo.
@@ -106,13 +139,19 @@ onMounted(async () => {
   document.addEventListener("wheel", dismissPreview, { capture: true, passive: true });
   resize = new ResizeObserver(report);
   resize.observe(document.documentElement);
-  observer = new MutationObserver(report);
+  document.addEventListener("wheel", forwardWheel, { capture: true, passive: true });
+  observer = new MutationObserver(records => {
+    if (records.some(record => record.target !== dragItem)) report();
+  });
   observer.observe(document.body, { childList: true, subtree: true, attributes: true });
   await document.fonts.ready;
   await nextTick();
   report();
 });
 onBeforeUnmount(() => {
+  dragChannel?.close();
+  dragItem?.remove();
+  document.removeEventListener("wheel", forwardWheel, true);
   observer?.disconnect(); resize?.disconnect();
   window.removeEventListener("keydown", key);
   window.removeEventListener("keyup", keyUp);

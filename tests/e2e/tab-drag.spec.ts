@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { initialState } from "../../src/lib/preview";
 import { browserMenuTrigger } from "./browser-menu";
 
 const rows = (page: Page) => page.locator('[aria-label="标签页"] .tab-row');
@@ -7,13 +6,14 @@ const row = (page: Page, id: string) => page.locator(`.tab-list [data-tab-id="${
 const order = (page: Page) => rows(page).evaluateAll((elements) => elements.map((element) => element.getAttribute("data-tab-id")));
 
 async function setup(page: Page, extraTabs = 0, animation: "standard" | "full" = "standard") {
-  const state = initialState();
+  await page.route("**/favicon.ico", (route) => route.abort());
+  await page.goto("/");
+  const state = await page.evaluate(async (path: string) =>
+    (await import(path)).initialState(), "/src/lib/preview.ts") as import("../../src/lib/types").BrowserState;
   state.settings!.sidebarResizeAnimation = animation;
   for (const id of ["alpha", "beta", "gamma", ...Array.from({ length: extraTabs }, (_, i) => `extra-${i}`)]) {
     state.tabs.push({ id, title: id, url: `https://${id}.example`, spaceId: "personal", pinned: false });
   }
-  await page.route("**/favicon.ico", (route) => route.abort());
-  await page.goto("/");
   await page.evaluate((state) => window.__ERA_RECEIVE__!({ type: "state", state }), state);
   await expect(page.locator(".tab-enter-active")).toHaveCount(0);
 }
@@ -24,6 +24,35 @@ async function start(page: Page, id: string) {
   await page.mouse.down();
   await page.mouse.move(rect.x + 46, rect.y + 12);
 }
+
+test("one popup row follows the pointer across the native page edge and clears on Escape", async ({ page, context }) => {
+  const popup = await context.newPage();
+  await popup.addInitScript(() => {
+    window.__ERA_POPUP__ = true;
+    window.__ERA_DRAG_CHANNEL__ = "test-drag";
+  });
+  await page.addInitScript(() => { window.__ERA_DRAG_CHANNEL__ = "test-drag"; });
+  await popup.goto("/");
+  await popup.locator("html[data-popup]").waitFor();
+  await page.bringToFront();
+  await setup(page);
+  const edge = (await page.locator(".page-area").boundingBox())!.x;
+  await start(page, "gamma");
+  const card = popup.locator("body > .tab-drag-item");
+  await expect(card).toContainText("gamma");
+  await expect(page.locator(".tab-drag-item")).toHaveCount(0);
+  for (const dx of [-60, 20, -35, 10]) {
+    await page.mouse.move(edge + dx, 320 + dx);
+    await expect.poll(async () => {
+      const box = await card.boundingBox();
+      return box && box.x < edge && box.x + box.width > edge && Math.abs(box.y - (320 + dx - 12)) < 1;
+    }).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(card).toHaveCount(0);
+  await expect(page.locator(".tab-drag-source")).toHaveCount(0);
+});
 
 async function over(page: Page, id: string, fraction = 0.25) {
   const point = await row(page, id).evaluate((element, fraction) => {

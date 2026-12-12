@@ -13,7 +13,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { checkSplitResize } from './native-split-checks.mjs';
 
 const profile = await mkdtemp(join(tmpdir(), 'rove-split-'));
-createLegacyNativeProfile(profile, { devtoolsMcp: false, shortcuts: {
+createLegacyNativeProfile(profile, { devtoolsMcp: false, askBeforeQuit: false, shortcuts: {
   swapSplit: { key: 89, ctrl: true, shift: true, alt: false },
 } });
 const port = Number(process.env.ERA_SMOKE_PORT || 19876);
@@ -60,6 +60,30 @@ async function stop() {
   await pageBrowser?.close().catch(() => {});
   await uiBrowser?.close().catch(() => {});
   child = uiBrowser = pageBrowser = undefined;
+}
+async function closeAfterFinalResize(left, right, ratio) {
+  const exited = once(child, 'exit');
+  try {
+    // Do not wait on SQLite between the last divider commit and the normal
+    // close. The pending session write must be flushed by the exit path.
+    await ui.evaluate(({ left, right, ratio }) => {
+      window.ipc.postMessage(JSON.stringify({ type: 'splitRatio', id: left, other: right, ratio }));
+      window.ipc.postMessage(JSON.stringify({ type: 'window', action: 'close' }));
+    }, { left, right, ratio });
+  } catch (error) {
+    if (!/closed|disconnect/i.test(error.message)) throw error;
+  }
+  let timer;
+  try {
+    const [code, signal] = await Promise.race([exited, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Error('Rove did not close after the divider resize')), 10000);
+    })]);
+    assert.equal(signal, null);
+    assert.equal(code, 0);
+  } finally {
+    clearTimeout(timer);
+  }
+  await stop();
 }
 function savedState() {
   const db = new DatabaseSync(join(profile, 'era.sqlite'), { readOnly: true });
@@ -193,18 +217,22 @@ try {
   await waitFor(() => savedState().activeTab === rightId, 'swapped order written to SQLite');
   await send({ type: 'sidebarWidth', width: 312 });
   await waitFor(() => savedState().sidebarWidth === 312, 'custom sidebar width persisted');
-  await stop();
+  const finalRatio = 1 - expected >= 0.5 ? 0.37 : 0.63;
+  await closeAfterFinalResize(rightId, leftId, finalRatio);
+  assert.ok(Math.abs(savedRatio(rightId, leftId) - finalRatio) < 0.001, 'normal exit flushes the last divider position');
   await launch();
   pageBrowser = await connectPages();
   const restoredPanes = await Promise.all([site('/right-next'), site('/left')]);
   await ui.locator('.split-divider').waitFor();
+  await waitFor(async () => (await ui.getByRole('tab', { selected: true }).getAttribute('data-tab-id')) === rightId,
+    'relaunch restores the swapped left tab as primary');
   await ui.waitForFunction(() => document.querySelector('.sidebar-track').offsetWidth === 312);
   const verifyPaneRatio = label => waitFor(async () => {
     const slots = await ui.locator('.webview-slot').evaluateAll(slots => slots.map(slot => slot.getBoundingClientRect().width));
     // A narrow window can temporarily constrain the saved ratio to a 260px pane.
     const available = slots[0] + slots[1];
     const minimum = Math.min(available / 2, Math.max(260, available * 0.2));
-    const target = Math.max(minimum, Math.min(available - minimum, available * (1 - expected)));
+    const target = Math.max(minimum, Math.min(available - minimum, available * finalRatio));
     if (Math.abs(slots[0] - target) > 1) return false;
     const widths = await Promise.all(restoredPanes.map(page => page.evaluate(() => innerWidth)));
     return widths.every((width, index) => Math.abs(width - slots[index]) <= 1);

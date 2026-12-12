@@ -99,7 +99,19 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
   const menuOpen = ref(false);
   let pressed: Press | undefined;
   let item: HTMLElement | undefined;
+  // Windows hosts the page above the shell. Move the entire row to the
+  // transparent popup once it acknowledges this drag, keeping capture here.
+  const channel = window.__ERA_DRAG_CHANNEL__ ? new BroadcastChannel(window.__ERA_DRAG_CHANNEL__) : null;
+  let dragId = 0;
   let itemRadius = 0;
+  if (channel) channel.onmessage = ({ data }) => {
+    if (!item || data.id !== dragId) return;
+    if (data.wheel) wheel(new WheelEvent("wheel", data.wheel));
+    else {
+      item.remove();
+      syncNativeRegions();
+    }
+  };
   let origin: DOMRect;
   let resizePreview = false;
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -116,7 +128,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
   function syncNativeRegions() {
     if (!b.native) return;
     const page = pageArea?.getBoundingClientRect();
-    const bounds = item?.getBoundingClientRect();
+    const bounds = item?.isConnected ? item.getBoundingClientRect() : null;
     const guide = item && pageArea?.querySelector<HTMLElement>(".split-drop-target");
     const guideBounds = guide?.getBoundingClientRect();
     // The WebView cutout must follow the animation even when the pointer stops.
@@ -140,6 +152,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     frame = lastFrame = 0;
     tilt = undefined;
     document.removeEventListener("wheel", wheel, true);
+    if (item) channel?.postMessage({ id: dragId, end: true });
     item?.remove();
     item = undefined;
     b.tabSplitGuide = undefined;
@@ -198,6 +211,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
       transformOrigin: `${press.x - rect.left}px ${press.y - rect.top}px`,
     });
     document.body.append(item);
+    channel?.postMessage({ id: ++dragId, html: item.outerHTML });
     resizePreview = true;
     itemRadius = parseFloat(getComputedStyle(item).borderTopLeftRadius) || 0;
     pageArea = sidebar.value?.closest(".browser-body")?.querySelector(".page-area") ?? null;
@@ -287,7 +301,8 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     if (rotation?.moving) scheduleFrame();
     const translate = `translate3d(${x - pressed.x}px, ${y - pressed.y}px, 0)`;
     item.style.transform = rotation?.angle ? `${translate} rotate(${rotation.angle}deg)` : translate;
-    if (b.native) {
+    channel?.postMessage({ id: dragId, style: item.style.cssText, classes: item.className });
+    if (b.native && item.isConnected) {
       itemRadius = parseFloat(getComputedStyle(item).borderTopLeftRadius);
       if (item.getAnimations().length) scheduleFrame();
     }
@@ -426,6 +441,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
   });
   onBeforeUnmount(() => {
     reset();
+    channel?.close();
     document.removeEventListener("pointerdown", allowClick, true);
     document.removeEventListener("pointermove", move);
     document.removeEventListener("pointerup", release);
