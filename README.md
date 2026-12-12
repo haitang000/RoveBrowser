@@ -26,7 +26,7 @@ Rove 是一款以工作区、侧栏标签和分屏组织浏览的桌面浏览器
 
 ## 安装与使用
 
-Linux x64 便携包可从 GitHub Actions 的 `rove-linux-x64` 产物或 GitLab CI 的 `linux-package` 作业下载。两边都提供 `Rove-<版本>-linux-x64.tar.gz` 与配套 SHA-256 校验文件。也可[从源码构建](#linux-构建与运行)。
+Linux x64 Canary 便携包可从 [GitHub Canary 发布页](https://github.com/haitang000/RoveBrowser/releases/tag/canary) 下载。GitHub Actions 的 `rove-linux-x64` 产物和 GitLab CI 的 `linux-package` 作业也提供 `Rove-<版本>-linux-x64.tar.gz` 与配套 SHA-256 校验文件。也可[从源码构建](#linux-构建与运行)。
 
 Linux 便携包以 Debian 12（glibc 2.36）为构建基线，运行需要 GTK 3 和 WebKitGTK 4.1（引擎版本 2.40 或更新）。安装系统运行库后，在下载目录用 `sha256sum -c Rove-<版本>-linux-x64.tar.gz.sha256` 校验压缩包，再解压并运行目录内的 `./rove`。WebKitGTK 运行库在 Debian / Ubuntu 上为 `libwebkit2gtk-4.1-0`，在 Fedora 上为 `webkit2gtk4.1`，在 Arch Linux 上为 `webkit2gtk-4.1`。
 
@@ -99,7 +99,9 @@ npm run native:build
 
 Linux 支持 HTTP/HTTPS 浏览、标签和工作区、分屏、网页查找、缩放、下载、历史和会话恢复。默认资料位于 `${XDG_DATA_HOME:-$HOME/.local/share}/erabrowser`，可通过 `ERA_DATA_DIR` 指定独立目录。网站登录状态由同一资料目录下的 WebKitGTK 管理。
 
-扩展、阅读模式与朗读、浏览器数据导入、系统默认浏览器注册、自动更新和 Agent/Codex 集成暂限 Windows。Linux 上网站的摄像头、麦克风、定位和通知请求会被拒绝。
+官方 GitHub Linux x64 Canary 便携包支持在 **设置 → 关于 Rove** 检查更新、自动下载并校验；确认后才保存会话、替换程序并重启。保留解压目录中的隐藏安装标记，并确保当前用户能写入该目录。Linux 仅接入 GitHub Canary；旧版本需先手动升级一次。更新需要系统提供 `curl` 和 `tar`，不运行提权命令。
+
+扩展、阅读模式与朗读、浏览器数据导入、系统默认浏览器注册和 Agent/Codex 集成暂限 Windows。Linux 上网站的摄像头、麦克风、定位和通知请求会被拒绝。
 
 原生宿主提供默认关闭的 [Agent 标签接口](docs/AGENT_TABS.md)，支持隔离的后台标签页、普通标签页管理、网页读取、表单填写、页面键盘和指针，以及 iframe 操作。
 

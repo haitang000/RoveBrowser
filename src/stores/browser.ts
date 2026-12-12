@@ -350,9 +350,11 @@ export const useBrowser = defineStore("browser", () => {
   const idleUpdate: UpdateStatus = { phase: "idle", message: "" };
   const reportedUpdate = ref<UpdateStatus>(idleUpdate);
   const updateSource = computed(() => updateSourceFor(settings.value));
+  const platformUpdateChannel = computed(() => linux ? "canary" : settings.value.updateChannel);
+  const platformUpdateSource = computed(() => linux ? "github" : updateSource.value);
   const updateStatus = computed(() =>
-    reportedUpdate.value.channel === settings.value.updateChannel
-      && reportedUpdate.value.source === updateSource.value ? reportedUpdate.value : idleUpdate,
+    reportedUpdate.value.channel === platformUpdateChannel.value
+      && reportedUpdate.value.source === platformUpdateSource.value ? reportedUpdate.value : idleUpdate,
   );
   const updating = computed(() => ["checking", "downloading", "extracting", "installing"].includes(updateStatus.value.phase));
   function checkUpdates() {
@@ -378,7 +380,7 @@ export const useBrowser = defineStore("browser", () => {
     if (native && (offer.phase === "ready" || offer.phase === "error") && offer.hasDriveDownload && offer.offerId === offerId)
       send({ type: "updateOpenDrive", offerId });
   }
-  watch([() => settings.value.updateChannel, updateSource], ([channel, source]) => {
+  watch([platformUpdateChannel, platformUpdateSource], ([channel, source]) => {
     if (reportedUpdate.value.channel !== channel || reportedUpdate.value.source !== source) reportedUpdate.value = idleUpdate;
   }, { flush: "sync" });
   const importSources = ref<ImportSource[]>([]);

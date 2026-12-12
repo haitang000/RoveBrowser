@@ -1,6 +1,7 @@
 //! GTK owns the desktop window and WebKitGTK renders the shell and each web tab.
 mod downloads;
 mod pages;
+mod updates;
 #[cfg(test)]
 mod smoke;
 
@@ -37,6 +38,8 @@ enum Event {
     Command(Command),
     Page(pages::Event),
     DismissSidebarMenu,
+    UpdateDownloading(String),
+    UpdateChecked(std::result::Result<updates::Check, String>),
     Download(downloads::Event),
     HistorySearch(history_search::Request, rusqlite::Result<Vec<Entry>>),
     HistoryPage(String, rusqlite::Result<history::Page>),
@@ -59,6 +62,9 @@ struct App {
     external_urls: Vec<String>,
     overlay: bool,
     quit_pending: bool,
+    update_busy: bool,
+    update_download: Option<updates::Download>,
+    restart: Option<updates::Restart>,
     swap_key_held: Cell<Option<u16>>,
     closing: Rc<Cell<bool>>,
     layout: Option<(Rect, Option<Rect>)>,
@@ -83,6 +89,11 @@ pub fn run() -> Result<()> {
     let app = App::new(&std::path::absolute(profile)?, external_urls)?;
     gtk::main();
     app.borrow().writer.flush()?;
+    let restart = app.borrow_mut().restart.take();
+    drop(app); // Release the profile lock before re-executing Rove.
+    if let Some(restart) = restart {
+        restart.start()?;
+    }
     Ok(())
 }
 
@@ -166,6 +177,9 @@ impl App {
             external_urls,
             overlay: false,
             quit_pending: false,
+            update_busy: false,
+            update_download: None,
+            restart: None,
             swap_key_held: Cell::new(None),
             closing: Rc::default(),
             layout: None,
@@ -255,6 +269,23 @@ impl App {
         match event {
             Event::Command(command) => self.command(command)?,
             Event::DismissSidebarMenu => self.emit(json!({"type":"sidebarMenuDismissed"})),
+            Event::UpdateDownloading(version) => self.update_status(
+                "downloading", "发现新版本，正在下载 Linux 更新…", Some(&version), None,
+            ),
+            Event::UpdateChecked(result) => {
+                self.update_busy = false;
+                match result {
+                    Ok(updates::Check::Current) => self.update_status(
+                        "current", "Canary 已是最新版本。", None, None,
+                    ),
+                    Ok(updates::Check::Ready(download)) => {
+                        self.update_status("ready", "更新已下载并校验，可以重启安装。",
+                            Some(&download.version), Some(&download.id));
+                        self.update_download = Some(download);
+                    }
+                    Err(message) => self.update_status("error", &message, None, None),
+                }
+            }
             Event::Page(event) => match self.pages.handle(event, &mut self.state, &self.writer) {
                 Some(pages::Update::State) => {
                     self.save();
@@ -402,6 +433,7 @@ impl App {
         }
         match command {
             Command::Ready => {
+                updates::clean_previous();
                 self.publish();
                 let items = self.downloads.items();
                 self.emit(json!({"type":"downloads","items":items}));
@@ -457,6 +489,46 @@ impl App {
             Command::Reload { id } => {
                 self.pages
                     .history(&self.state, id.as_deref(), pages::Navigation::Reload)
+            }
+            Command::UpdateCheck => {
+                if self.update_busy {
+                    return Ok(());
+                }
+                if let Some(download) = &self.update_download {
+                    self.update_status("ready", "更新已下载并校验，可以重启安装。",
+                        Some(&download.version), Some(&download.id));
+                    return Ok(());
+                }
+                self.update_busy = true;
+                self.update_status("checking", "正在检查更新…", None, None);
+                let sender = self.sender.clone();
+                std::thread::spawn(move || {
+                    let result = updates::check(|version| {
+                        send(&sender, Event::UpdateDownloading(version.to_owned()));
+                    });
+                    send(&sender, Event::UpdateChecked(result));
+                });
+            }
+            Command::UpdateInstall { offer_id } => {
+                if self.update_busy {
+                    return Ok(());
+                }
+                if let Some(download) = self.update_download.as_ref().filter(|d| d.id == offer_id) {
+                    self.update_status("installing", "正在准备安装更新。", Some(&download.version), None);
+                    let installed = self.writer.flush().map_err(|e| e.to_string())
+                        .and_then(|_| download.install());
+                    match installed {
+                        Ok(restart) => {
+                            self.restart = Some(restart);
+                            self.closing.set(true);
+                            self.window.close();
+                        }
+                        Err(message) => {
+                            self.update_download = None;
+                            self.update_status("error", &message, None, None);
+                        }
+                    }
+                }
             }
             Command::FindOpen => {
                 if self.pages.start_find(&self.state) {
@@ -617,6 +689,11 @@ impl App {
         self.place_pages();
         let factor = self.pages.zoom_factor(&self.state);
         self.emit(json!({"type":"zoom","factor":factor}));
+    }
+
+    fn update_status(&self, phase: &str, message: &str, version: Option<&str>, offer_id: Option<&str>) {
+        self.emit(json!({"type":"updateStatus","phase":phase,"message":message,
+            "channel":"canary","source":"github","version":version,"offerId":offer_id}));
     }
 
     fn place_pages(&self) {
