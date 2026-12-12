@@ -832,6 +832,8 @@ test("updates download first, then prompt once and require explicit restart conf
   await status("checking", "正在检查更新…");
   const notice = page.locator(".update-notice");
   await expect(notice).toHaveText("正在检查更新…");
+  const ring = notice.locator(".update-ring");
+  const rotation = await ring.evaluateHandle(el => el.getAnimations()[0]);
   await expect(check).toBeDisabled();
   await expect(channel).toBeDisabled();
   await expect(source).toBeDisabled();
@@ -839,6 +841,9 @@ test("updates download first, then prompt once and require explicit restart conf
   const dialog = page.getByRole("alertdialog", { name: "更新并重启 Rove？" });
   await status("downloading", "正在下载并校验更新包（42%）。");
   await expect(notice).toContainText("42%");
+  await expect(notice.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "42");
+  expect(await ring.evaluate((el, spin) => !!spin && el.getAnimations()[0] === spin, rotation)).toBe(true);
+  await expect(ring.locator("circle").last()).toHaveCSS("stroke-dashoffset", "58px");
   await expect(page.getByRole("status")).toHaveText("正在下载并校验更新包（42%）。");
   await expect(dialog).toHaveCount(0);
   await expect(update).toHaveCount(0);
