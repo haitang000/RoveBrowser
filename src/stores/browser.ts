@@ -27,7 +27,7 @@ import type { LookFields } from "../lib/space-look";
 import type { ImportRequest, ImportSource } from "../lib/import";
 import { NEW_TAB_STORAGE_KEY, newTabSettings, type NewTabSettings } from "../lib/new-tab";
 import { interfaceLanguage, LANGUAGE_STORAGE_KEY, translate, translateMessage } from "../lib/language";
-import { applySnapshot, applySnapshotPatch, expandSnapshot, shareSnapshot, type StatePatch } from "../lib/state-snapshot";
+import { applySnapshot, applySnapshotPatch, expandSnapshot, type StatePatch } from "../lib/state-snapshot";
 import { useNowPlaying } from "../lib/now-playing";
 import { tabSwitcherIds, type TabSwitcherInput, type TabSwitcherState } from "../lib/tab-switcher";
 import { compareHistory, historyMatches, type HistoryEdit, type HistoryQuery, type HistoryReply, type HistoryVisit } from "../lib/history";
@@ -284,9 +284,10 @@ export const useBrowser = defineStore("browser", () => {
         && source.spaceId === peek.value.spaceId && /^https?:\/\//i.test(source.url)
         && !source.splitWith && !state.value.tabs.some((tab) => tab.splitWith === source.id));
   });
-  const splitPartner = computed(() =>
-    state.value.tabs.find((tab) => tab.id === active.value?.splitWith),
-  );
+  const splitPartner = computed(() => {
+    const id = active.value?.splitWith;
+    return id ? state.value.tabs.find(tab => tab.id === id) : undefined;
+  });
   const nowPlaying = useNowPlaying(
     () => state.value.tabs,
     (id) => Boolean(audio.value[id]),
@@ -298,17 +299,18 @@ export const useBrowser = defineStore("browser", () => {
       state.value.spaces.find((s) => s.id === state.value.activeSpace) ||
       state.value.spaces[0],
   );
+  const favoriteById = computed(() => new Map(state.value.favorites.map(mark => [mark.id, mark])));
   const tabs = computed(() =>
-    state.value.tabs.filter((t) => t.spaceId === state.value.activeSpace && !state.value.favorites.some((f) => f.id === t.bookmarkId)),
+    state.value.tabs.filter(t => t.spaceId === state.value.activeSpace && !(t.bookmarkId && favoriteById.value.has(t.bookmarkId))),
   );
-  const liveBookmarks = computed(() => new Map(state.value.tabs
-    .filter(tab => tab.bookmarkId).map(tab => [tab.bookmarkId!, tab])));
-  const pinnedTabs = computed<Tab[]>((previous) => shareSnapshot(previous, (state.value.pins || [])
-    .filter((f) => f.spaceId === state.value.activeSpace)
-    .map((f) => {
-      const live = liveBookmarks.value.get(f.id);
-      return { ...(live || { id: f.id, spaceId: f.spaceId!, url: f.url, unloaded: true }), title: f.title, favicon: live?.favicon || f.favicon, pinned: true, bookmarkId: f.id };
-    })));
+  // A regular tab update need not rebuild every pinned row in the sidebar.
+  const liveBookmarks = computed<Map<string, Tab>>((previous) => {
+    const live = new Map<string, Tab>();
+    for (const tab of state.value.tabs) if (tab.bookmarkId) live.set(tab.bookmarkId, tab);
+    if (previous?.size !== live.size) return live;
+    for (const [id, tab] of live) if (previous.get(id) !== tab) return live;
+    return previous;
+  });
   const savedBookmarks = computed(() => new Map([...(state.value.pins || []), ...state.value.favorites].map(mark => [mark.id, mark])));
   const activeBookmark = computed(() => active.value?.bookmarkId ? savedBookmarks.value.get(active.value.bookmarkId) : undefined);
   const activeDownloads = computed(() => activeDownloadCount(downloads.value));
@@ -669,10 +671,7 @@ export const useBrowser = defineStore("browser", () => {
           ? state.value.tabs.map((tab) => ({ ...tab }))
           : [];
         const beforeActive = state.value.activeTab;
-        state.value = reduce(
-          structuredClone(JSON.parse(JSON.stringify(state.value))),
-          c,
-        );
+        state.value = reduce(JSON.parse(JSON.stringify(state.value)), c);
         if ((c.type === "new" || c.type === "navigate") && settings.value.rememberHistory) {
           const tab = c.id ? state.value.tabs.find((tab) => tab.id === c.id) : active.value;
           if (tab && host(tab.url)) {
@@ -732,7 +731,10 @@ export const useBrowser = defineStore("browser", () => {
   function cycle(reverse = false) {
     const list = [
       ...state.value.favorites.flatMap((f) => liveBookmarks.value.get(f.id) || []),
-      ...pinnedTabs.value.filter((t) => !t.unloaded),
+      ...(state.value.pins || []).flatMap(f => {
+        const tab = f.spaceId === state.value.activeSpace && liveBookmarks.value.get(f.id);
+        return tab && !tab.unloaded ? tab : [];
+      }),
       ...tabs.value.filter((t) => !t.pinned),
     ];
     const i = list.findIndex((t) => t.id === state.value.activeTab);
@@ -1318,7 +1320,7 @@ export const useBrowser = defineStore("browser", () => {
     splitPartner,
     space,
     tabs,
-    pinnedTabs,
+    favoriteById,
     liveBookmarks,
     savedBookmarks,
     activeBookmark,

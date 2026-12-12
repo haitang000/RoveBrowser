@@ -62,6 +62,34 @@ test("the Space editor pushes the tab list left and slides back to the right", a
   await expect(currentName(page)).toBeFocused();
 });
 
+test("the color wheel repaints for depth changes but keeps its dots when moving a knob", async ({ page }) => {
+  await currentName(page).click();
+  await page.getByRole("button", { name: "主题…", exact: true }).click();
+  const canvas = page.locator(".color-wheel canvas");
+  await expect(canvas).toBeVisible();
+  await expect.poll(() => canvas.getAttribute("width")).not.toBeNull();
+  const draws = await canvas.evaluate(async element => {
+    const context = (element as HTMLCanvasElement).getContext("2d")!;
+    const fill = context.fill.bind(context);
+    let dots = 0;
+    context.fill = () => { dots++; fill(); };
+    const knob = element.parentElement!.querySelector<HTMLButtonElement>(".wheel-knob")!;
+    const oldStyle = knob.style.cssText;
+    knob.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await Promise.resolve();
+    const moved = knob.style.cssText !== oldStyle;
+    const hueDots = dots;
+    const shade = document.querySelector<HTMLInputElement>('.space-look input[type="range"]')!;
+    shade.value = Number(shade.value) > 0.5 ? "0.2" : "0.8";
+    shade.dispatchEvent(new Event("input", { bubbles: true }));
+    await Promise.resolve();
+    return { moved, hueDots, depthDots: dots - hueDots };
+  });
+  expect(draws.moved).toBe(true);
+  expect(draws.hueDots).toBe(0);
+  expect(draws.depthDots).toBeGreaterThan(0);
+});
+
 test("a right swipe drags the editor and exits without switching Spaces", async ({ page }) => {
   await chooseBrowserMenuItem(page, "工作区 Work");
   await settled(page);

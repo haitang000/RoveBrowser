@@ -19,8 +19,15 @@ const agentTab = computed(() => {
   const id = b.codexSharedTab;
   return id ? pages.value.find((tab) => tab.id === id) : undefined;
 });
-const favorites = computed(() => pages.value.filter((t) => b.state.favorites.some((f) => f.id === t.bookmarkId)));
-const tabs = computed(() => pages.value.filter((t) => !t.pinned && !favorites.value.includes(t)));
+const grouped = computed(() => {
+  const regular: Tab[] = [], favorites: Tab[] = [];
+  for (const tab of pages.value) {
+    if (tab.bookmarkId && b.favoriteById.has(tab.bookmarkId)) favorites.push(tab);
+    else if (!tab.pinned) regular.push(tab);
+  }
+  return { regular, favorites };
+});
+const tabs = computed(() => grouped.value.regular);
 const pins = computed<Tab[]>((previous) => shareSnapshot(previous, (b.state.pins || []).filter((f) => f.spaceId === props.spaceId)
   .map((f) => {
     const live = b.liveBookmarks.get(f.id);
@@ -33,7 +40,7 @@ const rows = computed(() => {
   return sidebarTabRows(
     outsideAgentGroup(pins.value),
     outsideAgentGroup(tabs.value),
-    outsideAgentGroup(favorites.value),
+    outsideAgentGroup(grouped.value.favorites),
     b.state.activeTab,
     folders.value,
   );

@@ -106,6 +106,10 @@ pub struct Cache {
     bytes: usize,
 }
 impl Cache {
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
     /// Returns whether the displayed image changed.
     pub fn insert(&mut self, id: String, url: String, image: String, fully_loaded: bool) -> bool {
         if image.len() > 220 * 1024 {

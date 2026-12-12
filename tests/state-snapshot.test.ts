@@ -86,3 +86,31 @@ it("reuses equal upserts and keeps patch ordering, insertion and removal authori
   applySnapshotPatch(state, { type: "statePatch", fields: {}, removed: [], lists: { tabs: { upsert: [], order: [] } } });
   expect(state.tabs).toEqual([]);
 });
+
+it("a single replacement stops looking up IDs at the matching row in both snapshots", () => {
+  let reads = 0;
+  const before = { tabs: [{ id: "a", title: "old" }, { get id() { reads++; return "b"; }, title: "B" }] };
+  const state = reactive({ ...before });
+  const replacement = { id: "a", title: "new" };
+  const patch = { type: "statePatch" as const, fields: {}, removed: [], lists: { tabs: { upsert: [replacement] } } };
+  const transport = expandSnapshot(before, patch);
+  applySnapshotPatch(state, patch);
+  expect(reads).toBe(0);
+  expect(before.tabs[0].title).toBe("old");
+  expect(transport.tabs[0]).toBe(replacement);
+  expect(state.tabs[0].title).toBe("new");
+  expect(transport.tabs[1]).toBe(before.tabs[1]);
+});
+
+it("multiple replacements preserve the original order and reuse equal UI rows", () => {
+  const before = { tabs: [{ id: "a", title: "A" }, { id: "b", title: "B" }] };
+  const state = reactive({ ...before });
+  const first = state.tabs[0];
+  const upsert = [{ id: "b", title: "new" }, { ...before.tabs[0] }];
+  const patch = { type: "statePatch" as const, fields: {}, removed: [], lists: { tabs: { upsert } } };
+  const transport = expandSnapshot(before, patch);
+  applySnapshotPatch(state, patch);
+  expect(transport.tabs).toEqual([upsert[1], upsert[0]]);
+  expect(state.tabs).toEqual(transport.tabs);
+  expect(state.tabs[0]).toBe(first);
+});

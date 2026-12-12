@@ -10,13 +10,20 @@ const b = useBrowser();
 const grid = ref<HTMLElement>();
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const layoutAnimations = new Set<Animation>();
-const tiles = computed(() => b.state.favorites.filter((f, i, all) => !f.splitWith || !all.slice(0, i).some((p) => p.id === f.splitWith)));
+const tiles = computed(() => {
+  const seen = new Set<string>();
+  return b.state.favorites.filter(f => {
+    const visible = !f.splitWith || !seen.has(f.splitWith);
+    seen.add(f.id);
+    return visible;
+  });
+});
 const live = (f: Favorite) => b.liveBookmarks.get(f.id);
 const favicon = (f: Favorite) => {
   const tab = live(f);
   return f.favicon || (tab && sameOrigin(tab.url, f.url) ? tab.favicon : undefined);
 };
-const partner = (f: Favorite) => b.state.favorites.find((p) => p.id === f.splitWith);
+const partner = (f: Favorite) => f.splitWith ? b.favoriteById.get(f.splitWith) : undefined;
 function open(f: Favorite, e: MouseEvent) {
   const target = e.currentTarget as HTMLElement;
   const other = partner(f);

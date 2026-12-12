@@ -49,6 +49,7 @@ const RETRY_AFTER: Duration = Duration::from_secs(10 * 60);
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 pub use crate::model::same_origin;
+use crate::model::matches_origin;
 
 /// The site key icons are cached by: scheme, host and port, never a path.
 pub fn origin_of(url: &str) -> Option<String> {
@@ -746,28 +747,23 @@ impl crate::model::State {
         else {
             return false;
         };
-        let mut changed = false;
         // A sharper icon already on the tab (a declared SVG fetched above) must
         // not be replaced by WebView2's smaller bitmap on a later read.
-        let sharper = tab
-            .favicon
-            .as_deref()
-            .is_none_or(|current| side(&icon) >= side(current));
-        if sharper && tab.favicon.as_deref() != Some(icon.as_str()) {
-            tab.favicon = Some(icon.clone());
-            changed = true;
-        }
-        for mark in self.pins.iter_mut().chain(&mut self.favorites) {
-            if !same_origin(&mark.url, page_url) {
-                continue;
+        let mut incoming_side = None;
+        let mut update = |slot: &mut Option<String>| {
+            if let Some(current) = slot {
+                if *current == icon || *incoming_side.get_or_insert_with(|| side(&icon)) < side(current) {
+                    return false;
+                }
             }
-            let sharper = mark
-                .favicon
-                .as_deref()
-                .is_none_or(|current| side(&icon) >= side(current));
-            if sharper && mark.favicon.as_deref() != Some(icon.as_str()) {
-                mark.favicon = Some(icon.clone());
-                changed = true;
+            *slot = Some(icon.clone());
+            true
+        };
+        let mut changed = update(&mut tab.favicon);
+        let matches = matches_origin(page_url);
+        for mark in self.pins.iter_mut().chain(&mut self.favorites) {
+            if matches(&mark.url) {
+                changed |= update(&mut mark.favicon);
             }
         }
         changed
@@ -777,10 +773,11 @@ impl crate::model::State {
     /// site icons when a front page speaks for its whole site (or one has no icon).
     pub fn cache_page_icon(&mut self, id: &str, page_url: &str, icon: String) -> bool {
         let mut changed = false;
+        let matches = matches_origin(page_url);
         if let Some(tab) = self
             .tabs
             .iter_mut()
-            .find(|t| t.id == id && same_origin(&t.url, page_url))
+            .find(|t| t.id == id && matches(&t.url))
         {
             if tab.favicon.as_deref() != Some(icon.as_str()) {
                 tab.favicon = Some(icon.clone());
@@ -789,7 +786,7 @@ impl crate::model::State {
         }
         let speaks = speaks_for_site(page_url);
         for mark in self.pins.iter_mut().chain(&mut self.favorites) {
-            if !same_origin(&mark.url, page_url) || !(speaks || mark.favicon.is_none()) {
+            if !(speaks || mark.favicon.is_none()) || !matches(&mark.url) {
                 continue;
             }
             if mark.favicon.as_deref() != Some(icon.as_str()) {
@@ -804,14 +801,15 @@ impl crate::model::State {
     /// to every saved page of that site.
     pub fn cache_site_icon(&mut self, page_url: &str, icon: String) -> bool {
         let mut changed = false;
+        let matches = matches_origin(page_url);
         for tab in &mut self.tabs {
-            if same_origin(&tab.url, page_url) && tab.favicon.as_deref() != Some(icon.as_str()) {
+            if tab.favicon.as_deref() != Some(icon.as_str()) && matches(&tab.url) {
                 tab.favicon = Some(icon.clone());
                 changed = true;
             }
         }
         for mark in self.pins.iter_mut().chain(&mut self.favorites) {
-            if same_origin(&mark.url, page_url) && mark.favicon.as_deref() != Some(icon.as_str()) {
+            if mark.favicon.as_deref() != Some(icon.as_str()) && matches(&mark.url) {
                 mark.favicon = Some(icon.clone());
                 changed = true;
             }
@@ -966,6 +964,27 @@ mod tests {
         let mut state = crate::model::State::default();
         state.favorites[0].favicon = Some(icon.into());
         state
+    }
+
+    #[test]
+    fn repeated_and_stale_captures_leave_the_cache_unchanged() {
+        let icon = icon_url(&png(32, 32)).unwrap();
+        let mut state = crate::model::State::default();
+        let page_url = "https://example.org/one";
+        let tab = state.tabs[0].id.clone();
+        state.tabs[0].url = page_url.into();
+        state.tabs[0].favicon = Some(icon.clone());
+        state.favorites[0].url = "https://example.org:443/two".into();
+        state.favorites[1].url = "https://example.org:444/three".into();
+        state.pins.push(state.favorites[0].clone());
+        assert!(state.cache_favicon(&tab, page_url, icon.clone()));
+        assert_eq!(state.favorites[0].favicon.as_ref(), Some(&icon));
+        assert_eq!(state.pins.last().unwrap().favicon.as_ref(), Some(&icon));
+        assert!(state.favorites[1].favicon.is_none());
+        assert!(!state.cache_favicon(&tab, page_url, icon.clone()));
+        state.tabs[0].url = "https://example.org/new".into();
+        assert!(!state.cache_favicon(&tab, page_url, icon_url(&png(64, 64)).unwrap()));
+        assert_eq!(state.favorites[0].favicon.as_ref(), Some(&icon));
     }
 
     #[test]

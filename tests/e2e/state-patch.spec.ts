@@ -18,6 +18,26 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator(".sidebar")).toBeVisible();
 });
 
+test("regular tab updates preserve the bookmark index while pinned tab changes refresh it", async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { useBrowser } = await import("/src/stores/browser.ts");
+    const b = useBrowser();
+    const send = (window as Window & { dispatchNative(data: unknown): void }).dispatchNative;
+    const state = JSON.parse(JSON.stringify(b.state));
+    send({ type: "state", state });
+    const update = (id: string) => {
+      const row = state.tabs.find((tab: { id: string }) => tab.id === id);
+      send({ type: "statePatch", fields: {}, removed: [], lists: { tabs: { upsert: [{ ...row, title: "Updated" }] } } });
+    };
+    const initial = b.liveBookmarks;
+    update("start");
+    const reused = b.liveBookmarks === initial;
+    update("github");
+    return { reused, title: b.liveBookmarks.get("pin-github")?.title };
+  });
+  expect(result).toEqual({ reused: true, title: "Updated" });
+});
+
 test("native title patches retain runtime caches and closing a tab prunes them", async ({ page }) => {
   const result = await page.evaluate(async () => {
     const { useBrowser } = await import("/src/stores/browser.ts");

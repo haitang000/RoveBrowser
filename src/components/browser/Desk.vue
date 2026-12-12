@@ -5,6 +5,7 @@ import Favicon from "../common/Favicon.vue";
 import Icon from "../common/Icon.vue";
 import SpaceGlyph from "../common/SpaceGlyph.vue";
 import { tabDisplayTitle } from "../../lib/tab-meta";
+import type { Tab } from "../../lib/types";
 import { frameOf } from "../../lib/space-look";
 const b = useBrowser(),
   query = ref(""),
@@ -25,19 +26,21 @@ const backdropBounds = computed(() => ({
   left: `${b.popupArea.x}px`, top: `${b.popupArea.y}px`,
   width: `${b.popupArea.width}px`, height: `${b.popupArea.height}px`,
 }));
-const spaces = computed(() =>
-  b.state.spaces.map((s) => ({
-    ...s,
-    tabs: b.state.tabs.filter(
-      (t) =>
-        t.spaceId === s.id &&
-        `${tabDisplayTitle(t, b.language)} ${t.title} ${t.url}`.toLowerCase().includes(query.value.toLowerCase()),
-    ),
-  })),
-);
+const tabsById = computed(() => new Map(b.state.tabs.map(tab => [tab.id, tab])));
+const spaces = computed(() => {
+  const search = query.value.toLowerCase();
+  const bySpace = new Map<string, Tab[]>();
+  for (const tab of b.state.tabs) {
+    if (search && !`${tabDisplayTitle(tab, b.language)} ${tab.title} ${tab.url}`.toLowerCase().includes(search)) continue;
+    const group = bySpace.get(tab.spaceId);
+    if (group) group.push(tab);
+    else bySpace.set(tab.spaceId, [tab]);
+  }
+  return b.state.spaces.map(space => ({ ...space, tabs: bySpace.get(space.id) ?? [] }));
+});
 /** A split half may be a live tab or the card's own tab; either way a rename wins. */
 function titleFor(id: string, fallback: string) {
-  const tab = b.state.tabs.find((x) => x.id === id);
+  const tab = tabsById.value.get(id);
   return tab ? tabDisplayTitle(tab, b.language) : fallback;
 }
 watch(
@@ -142,7 +145,7 @@ watch(
                   />
                   <div v-else class="snapshot-empty">
                     <Favicon
-                      :url="b.state.tabs.find((x) => x.id === id)?.url || t.url"
+                      :url="tabsById.get(id)?.url || t.url"
                     /><span>{{
                       titleFor(id, t.title)
                     }}</span
