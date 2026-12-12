@@ -166,7 +166,14 @@ test("the glass guide follows the pointer across the midpoint and drops the tab 
     const fraction = side === "left" ? 0.25 : 0.75;
     await page.mouse.move(bounds.x + bounds.width * fraction, bounds.y + bounds.height / 2);
     await expect(guide).toHaveAttribute("data-side", side);
-    await expect(guide).toHaveCSS("backdrop-filter", /blur/);
+    const glass = await guide.evaluate(el => {
+      const style = getComputedStyle(el, "::before");
+      return { filter: style.backdropFilter, inset: style.inset, radius: style.borderRadius, shadow: style.boxShadow };
+    });
+    expect(glass.filter).toContain("blur(");
+    expect(glass.inset).toBe("12px");
+    expect(glass.radius).toBe("14px");
+    expect(glass.shadow).not.toBe("none");
     await expect(guide).toHaveCSS("width", await area.evaluate(el => el.clientWidth / 2 + "px"));
     const rect = (await guide.boundingBox())!;
     expect(Math.abs(rect.x + rect.width / 2 - (bounds.x + bounds.width * fraction))).toBeLessThan(1);

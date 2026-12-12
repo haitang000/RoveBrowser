@@ -400,7 +400,7 @@ function resize(e: PointerEvent) {
     <SplitControls v-if="!b.nativePopup" />
     <Transition v-if="b.dragging" :key="lastDropSide" name="split-drop" appear>
       <div v-if="b.tabSplitGuide" class="split-drop-target" :data-side="b.tabSplitGuide">
-        <Icon name="split" :size="24" /><span>{{ b.t('拖到这里，打开左右分屏') }}</span>
+        <span class="split-drop-label"><Icon name="split" :size="18" />{{ b.t('拖到这里，打开左右分屏') }}</span>
       </div>
     </Transition>
     <Peek v-if="!b.native" />
