@@ -22,6 +22,26 @@ test("new tab follows the reference layout and opens a suggested site", async ({
   await expect(page.locator(".preview-page")).toContainText("https://github.com/");
 });
 
+test("the clock stays idle between minute boundaries and corrects itself on visibility changes", async ({ page }) => {
+  const clock = page.locator(".nt-widget-grid .nt-clock time");
+  const datetime = await clock.getAttribute("datetime");
+  await page.clock.runFor(59_000);
+  await expect(clock).toHaveAttribute("datetime", datetime!);
+  await page.clock.runFor(1000);
+  await expect(clock).toHaveText("12:48");
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.clock.runFor(120_000);
+  await expect(clock).toHaveText("12:48");
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(clock).toHaveText("12:50");
+});
+
 test("edit moves the original widgets and fades in the pegboard before the catalog slides in", async ({ page }) => {
   const transition = await page.getByRole("button", { name: "编辑小组件", exact: true }).evaluate(async (button) => {
     const card = document.querySelector(".nt-widget-grid article")!;
@@ -96,7 +116,8 @@ test("the selected widget flies from its preview to its final grid slot below th
 
 test("discover renders read-only widgets and updates the clock and calendar across midnight", async ({ page }) => {
   await page.clock.setSystemTime(new Date("2026-12-01T04:59:00Z"));
-  await page.clock.runFor(1000);
+  // Simulate returning to the page after the system clock changed.
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await page.getByRole("button", { name: "编辑小组件", exact: true }).click();
   const previews = page.locator(".nt-catalog-preview[inert]");
   await expect(previews).toHaveCount(4);
@@ -108,8 +129,7 @@ test("discover renders read-only widgets and updates the clock and calendar acro
 
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "添加GitHub 贡献图", exact: true })).toBeFocused();
-  await page.clock.setSystemTime(new Date("2026-12-01T05:00:00Z"));
-  await page.clock.runFor(1000);
+  await page.clock.runFor(60_000);
   await expect(previews.locator(".nt-clock time")).toHaveText("00:00");
   await expect(page.locator(".nt-widget-grid .nt-clock time")).toHaveText("00:00");
   await expect(previews.locator(".nt-month-title")).toHaveText("December 2026");

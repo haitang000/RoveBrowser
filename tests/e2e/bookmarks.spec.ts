@@ -65,9 +65,9 @@ test("favorite close unloads its page, while removal returns the open page to or
   const favorite = page.locator('.favorites').getByRole('button', { name: 'Figma', exact: true });
   await favorite.click();
   await expect(favorite).toHaveClass(/chosen/);
-  await page.locator('.favorites').getByRole('button', { name: '卸载 Figma', exact: true }).click({ force: true });
+  await page.locator('.favorites').getByRole('button', { name: '卸载网页 Figma', exact: true }).click({ force: true });
   await expect(favorite).toBeVisible();
-  await expect(page.locator('.favorites').getByRole('button', { name: '卸载 Figma', exact: true })).toHaveCount(0);
+  await expect(page.locator('.favorites').getByRole('button', { name: '卸载网页 Figma', exact: true })).toHaveCount(0);
   await favorite.click();
   await favorite.click({ button: "right" });
   await page.getByRole('menuitem', { name: '移除常用网站', exact: true }).click();

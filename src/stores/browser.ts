@@ -27,7 +27,7 @@ import type { LookFields } from "../lib/space-look";
 import type { ImportRequest, ImportSource } from "../lib/import";
 import { NEW_TAB_STORAGE_KEY, newTabSettings, type NewTabSettings } from "../lib/new-tab";
 import { interfaceLanguage, LANGUAGE_STORAGE_KEY, translate, translateMessage } from "../lib/language";
-import { applySnapshot, expandSnapshot, shareSnapshot, type StatePatch } from "../lib/state-snapshot";
+import { applySnapshot, applySnapshotPatch, expandSnapshot, shareSnapshot, type StatePatch } from "../lib/state-snapshot";
 import { useNowPlaying } from "../lib/now-playing";
 import { tabSwitcherIds, type TabSwitcherInput, type TabSwitcherState } from "../lib/tab-switcher";
 import { compareHistory, historyMatches, type HistoryEdit, type HistoryQuery, type HistoryReply, type HistoryVisit } from "../lib/history";
@@ -1031,29 +1031,39 @@ export const useBrowser = defineStore("browser", () => {
       };
     }
     if (e.type === "state" && e.state) {
+      const receivedPatch = e.patch;
+      let patch = receivedPatch;
       const sources = (s: typeof state.value) => new Map([...s.tabs, ...(s.pins || []), ...s.favorites].map(t => [t.id, t.url]));
-      const previous = sources(state.value);
-      const incoming = upgradeLibrary({ ...e.state });
+      const sourceChanges = !receivedPatch || ["tabs", "pins", "favorites"].some(key => key in receivedPatch.fields || key in receivedPatch.lists || receivedPatch.removed.includes(key));
+      const previous = sourceChanges && Object.keys(thumbnails.value).length ? sources(state.value) : undefined;
+      // Full snapshots can contain legacy sessions. Native patches have already
+      // passed model repair and must not migrate the entire library again.
+      const incoming = patch ? e.state : upgradeLibrary(structuredClone(e.state));
       // A blur save and a subsequent resize/name change can be in flight at
       // once. Keep the newest local draft until Rust acknowledges its value.
-      const acknowledged = JSON.stringify(newTabSettings(incoming.newTab));
-      const index = pendingNewTab.findIndex((value) => JSON.stringify(value) === acknowledged);
-      if (index >= 0) pendingNewTab.splice(0, index + 1);
-      if (pendingNewTab.length) incoming.newTab = pendingNewTab.at(-1);
-      applySnapshot(state.value, incoming);
-      const current = sources(state.value);
-      thumbnails.value = Object.fromEntries(
-        Object.entries(thumbnails.value).filter(([id]) => current.has(id) && current.get(id) === previous.get(id)),
-      );
-      // Sound is runtime state; a closed tab must not leave a stale speaker.
-      const live = new Set(state.value.tabs.map((tab) => tab.id));
-      audio.value = Object.fromEntries(
-        Object.entries(audio.value).filter(([id, playing]) => playing && live.has(id)),
-      );
-      // Sleeping is runtime state too; a closed tab must not leave a stale ring.
-      asleep.value = Object.fromEntries(
-        Object.entries(asleep.value).filter(([id, sleeping]) => sleeping && live.has(id)),
-      );
+      if (pendingNewTab.length) {
+        const acknowledged = JSON.stringify(newTabSettings(incoming.newTab));
+        const index = pendingNewTab.findIndex((value) => JSON.stringify(value) === acknowledged);
+        if (index >= 0) pendingNewTab.splice(0, index + 1);
+        const newTab = pendingNewTab.at(-1) ?? incoming.newTab;
+        if (patch) patch = { ...patch, fields: { ...patch.fields, newTab }, removed: patch.removed.filter(key => key !== "newTab") };
+        else incoming.newTab = newTab;
+      }
+      if (patch) applySnapshotPatch(state.value, patch);
+      else applySnapshot(state.value, incoming);
+      if (previous) {
+        const current = sources(state.value);
+        for (const id of Object.keys(thumbnails.value)) {
+          if (!current.has(id) || current.get(id) !== previous.get(id)) delete thumbnails.value[id];
+        }
+      }
+      // Only membership changes can leave runtime state behind. Keep unchanged
+      // maps so title/activation patches do not invalidate media and previews.
+      if (!patch || "tabs" in patch.fields || patch.lists.tabs?.order) {
+        const live = new Set(state.value.tabs.map(tab => tab.id));
+        for (const id of Object.keys(audio.value)) if (!audio.value[id] || !live.has(id)) delete audio.value[id];
+        for (const id of Object.keys(asleep.value)) if (!asleep.value[id] || !live.has(id)) delete asleep.value[id];
+      }
     }
     if (e.type === "history" && e.entries) {
       if (e.ticket === undefined) history.value = e.entries;
@@ -1172,8 +1182,9 @@ export const useBrowser = defineStore("browser", () => {
     const message = (event: MessageEvent<unknown>) => {
       if (!event.data || typeof event.data !== "object" || !("type" in event.data)) return;
       if (event.data.type === "statePatch") {
-        snapshot = expandSnapshot(snapshot, event.data as StatePatch);
-        window.__ERA_RECEIVE__?.({ type: "state", state: snapshot });
+        const patch = event.data as StatePatch;
+        snapshot = expandSnapshot(snapshot, patch);
+        window.__ERA_RECEIVE__?.({ type: "state", state: snapshot, patch: snapshot.libraryVersion === 1 ? patch : undefined });
         return;
       }
       if (event.data.type === "state" && "state" in event.data) snapshot = event.data.state as typeof snapshot;

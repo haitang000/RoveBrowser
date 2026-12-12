@@ -2148,10 +2148,16 @@ impl App {
         self.focus_page_or_ui();
         self.toast(&format!("已恢复 {count} 个标签"), None);
     }
-    fn publish_downloads(&self) {
+    fn publish_downloads(&self, refresh_files: bool) {
         self.download_sources.borrow_mut()
             .retain(|id, _| self.download_ops.borrow().contains_key(id));
-        let items = self.downloads.borrow_mut().publish_items();
+        // Progress ticks must not stat every completed file on the window
+        // thread, especially when old downloads point at an offline drive.
+        let items = if refresh_files {
+            self.downloads.borrow_mut().publish_items()
+        } else {
+            self.downloads.borrow().items.clone()
+        };
         self.emit(json!({"type": "downloads", "items": items}));
     }
     fn save_downloads(&mut self) {
@@ -2176,7 +2182,7 @@ impl App {
         self.download_ops
             .borrow_mut()
             .retain(|id, _| self.downloads.borrow().get(id).is_some());
-        self.publish_downloads();
+        self.publish_downloads(true);
         Ok(())
     }
     fn clear_browsing_data(
@@ -2277,7 +2283,7 @@ impl App {
         if persist {
             self.save_downloads();
         }
-        self.publish_downloads();
+        self.publish_downloads(persist);
     }
     /// A cancelled or failed download leaves a partial file; Zigzag discards it
     /// when the row goes, so Clear never leaves hidden debris behind.
@@ -2375,7 +2381,7 @@ impl App {
                     item.state = DownloadState::Paused;
                 }
                 self.save_downloads();
-                self.publish_downloads();
+                self.publish_downloads(true);
             }
             "resume" => {
                 let Some(operation) = operation else {
@@ -2399,7 +2405,7 @@ impl App {
                     item.state = DownloadState::InProgress;
                 }
                 self.save_downloads();
-                self.publish_downloads();
+                self.publish_downloads(true);
             }
             "cancel" => {
                 if let Some(operation) = &operation {
@@ -2413,7 +2419,7 @@ impl App {
                 }
                 self.download_ops.borrow_mut().remove(&id);
                 self.save_downloads();
-                self.publish_downloads();
+                self.publish_downloads(true);
             }
             "remove" => {
                 if let Some(item) = self.downloads.borrow_mut().remove(&id) {
@@ -2421,7 +2427,7 @@ impl App {
                 }
                 self.download_ops.borrow_mut().remove(&id);
                 self.save_downloads();
-                self.publish_downloads();
+                self.publish_downloads(true);
             }
             "open" | "reveal" => {
                 let Some(item) = self.downloads.borrow().get(&id)
@@ -5165,7 +5171,7 @@ impl App {
                     self.error(e);
                 }
                 self.publish();
-                self.publish_downloads();
+                self.publish_downloads(true);
                 self.publish_default_browser();
                 self.publish_sleep_state();
                 self.publish_reader();
@@ -5304,7 +5310,7 @@ impl App {
                 } else {
                     self.publish_extensions(None);
                 }
-                self.publish_downloads();
+                self.publish_downloads(true);
                 self.publish_peek();
                 self.publish_sleep_state();
                 self.sync_permissions();
@@ -5670,9 +5676,12 @@ impl App {
                 return;
             }
             Command::DownloadsPanel { open } => {
-                // Only used so the page accelerator knows whether Esc belongs to
-                // the panel; the UI owns its visibility.
+                // The UI owns visibility; refresh files when the user looks at
+                // the list, rather than on every download's progress event.
                 self.downloads_open.set(open);
+                if open {
+                    self.publish_downloads(true);
+                }
                 return;
             }
             Command::CopyText { text } => {
@@ -6490,7 +6499,7 @@ impl ApplicationHandler<Event> for App {
                 if persist {
                     self.save_downloads();
                 }
-                self.publish_downloads();
+                self.publish_downloads(persist);
             }
             Event::DownloadStarted => {
                 // A small/cached download may already be complete by the time

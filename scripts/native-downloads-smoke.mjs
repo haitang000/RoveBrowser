@@ -8,9 +8,9 @@ import { chromium } from '@playwright/test';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createServer } from 'node:http';
-import { access, mkdtemp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 
 const execFileAsync = promisify(execFile);
@@ -127,6 +127,7 @@ async function openHistory() {
   await popup.getByRole('menuitem', { name: '下载', exact: true }).click();
   await panel().waitFor();
 }
+let launches = 0;
 async function launch() {
   child = spawn(resolve(process.env.ERA_SMOKE_EXE || 'native/target/debug/rove.exe'), [], {
     env: { ...process.env, ERA_DATA_DIR: profile, ERA_DEBUG_PORT: String(port) },
@@ -157,10 +158,13 @@ async function launch() {
     settings: { ...settings, downloadFolder: downloadsDir, askBeforeQuit: false },
   });
   await ui.evaluate((folder) => (window.__expectedFolder = folder), downloadsDir);
-  await send({ type: 'new', url: `${base}/page` });
+  // A restored page with the same URL can be hidden behind this fresh tab.
+  // Use a unique address so CDP always drives the active fixture after restart.
+  const fixtureUrl = `${base}/page?launch=${++launches}`;
+  await send({ type: 'new', url: fixtureUrl });
   pageBrowser = await waitFor(() => chromium.connectOverCDP(`http://127.0.0.1:${port + 1}`), 'page debugger');
   page = await waitFor(async () =>
-    pageBrowser.contexts().flatMap((c) => c.pages()).find((p) => p.url() === `${base}/page`),
+    pageBrowser.contexts().flatMap((c) => c.pages()).find((p) => p.url() === fixtureUrl),
   'fixture page');
   await page.waitForSelector('#small');
   const session = await page.context().newCDPSession(page);
@@ -355,17 +359,42 @@ try {
     settings: { ...downloadSettings, downloadFolder: downloadsDir, askBeforeQuit: false, organizeDownloads: true },
   });
   await downloadSmall();
-  assert.equal((await items())[0].path, join(downloadsDir, 'Documents', 'small.txt'));
-  assert.equal(await readFile(join(downloadsDir, 'Documents', 'small.txt'), 'utf8'), smallText);
+  const organizedFirst = (await items())[0];
+  assert.equal(dirname(organizedFirst.path), join(downloadsDir, 'Documents'));
+  assert.equal(await readFile(organizedFirst.path, 'utf8'), smallText);
   await downloadSmall();
-  assert.equal((await items())[0].path, join(downloadsDir, 'Documents', 'small (1).txt'));
+  const organizedSecond = (await items())[0];
+  assert.equal(dirname(organizedSecond.path), join(downloadsDir, 'Documents'));
+  assert.notEqual(organizedSecond.path, organizedFirst.path);
+  assert.equal(await readFile(organizedFirst.path, 'utf8'), smallText);
+  assert.equal(await readFile(organizedSecond.path, 'utf8'), smallText);
   const known = new Set((await items()).map((entry) => entry.id));
   await page.click('#empty');
   const unclassified = await waitFor(async () => (await items()).find(
-    (entry) => !known.has(entry.id) && entry.filename === 'empty.bin' && entry.state === 'finished',
+    (entry) => !known.has(entry.id) && entry.url === `${base}/empty.bin` && entry.state === 'finished',
   ), 'unclassified download completes');
-  assert.equal(unclassified.path, join(downloadsDir, 'empty.bin'));
+  // Earlier checks already saved these names in the root. WebView2 may have
+  // uniquified the suggested filename before the organization hook runs.
+  assert.equal(unclassified.path, join(downloadsDir, unclassified.filename));
   checks.push('开启实验性下载归类后，文本下载进入 Documents，重名改名，未知扩展名仍留在根目录');
+
+  // Pure progress, including the one-second watchdog, reuses file status.
+  // Reopening the panel must still notice a file removed outside the browser.
+  if (await panel().count()) await panel().getByRole('button', { name: '关闭下载面板' }).click();
+  await page.click('#slow');
+  const running = await waitFor(async () => (await items()).find(
+    (entry) => entry.filename === 'slow.bin' && entry.state === 'inProgress',
+  ), 'progress cache fixture starts');
+  await unlink(unclassified.path);
+  await waitFor(async () => (await items()).find((entry) => entry.id === running.id)?.received >= running.received + 1024 * 1024,
+    'progress crosses watchdog interval');
+  assert.equal((await items()).find((entry) => entry.id === unclassified.id).exists, true);
+  await openHistory();
+  await waitFor(async () => (await items()).find((entry) => entry.id === unclassified.id)?.exists === false,
+    'opening panel refreshes a deleted file');
+  await send({ type: 'downloadAction', action: 'cancel', id: running.id });
+  await waitFor(async () => (await items()).find((entry) => entry.id === running.id)?.state === 'cancelled', 'cache fixture cancelled');
+  checks.push('下载进度与兜底轮询复用文件状态，重开面板会发现已在外部删除的文件');
 
   const result = { passed: true, profile, checks };
   await writeFile(join(output, 'native-downloads-smoke.json'), JSON.stringify(result, null, 2));

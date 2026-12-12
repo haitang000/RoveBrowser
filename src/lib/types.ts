@@ -185,6 +185,7 @@ declare global {
       reset?: boolean;
       resizing?: boolean;
       state?: BrowserState;
+      patch?: import("./state-snapshot").StatePatch;
       entries?: HistoryEntry[];
       requestId?: string;
       historyPage?: import("./history").HistoryPageData;

@@ -1,6 +1,6 @@
 import { computed, effect, reactive } from "vue";
 import { expect, it } from "vitest";
-import { applySnapshot, expandSnapshot } from "../src/lib/state-snapshot";
+import { applySnapshot, applySnapshotPatch, expandSnapshot } from "../src/lib/state-snapshot";
 
 it("a tab change updates its consumers without rerunning unrelated effects", () => {
   const state = reactive({ activeTab: "a", tabs: [{ id: "a", title: "First" }, { id: "b", title: "Second" }], settings: { reduceMotion: false }, spaces: [{ id: "home", name: "Home" }] });
@@ -50,4 +50,39 @@ it("native patches preserve unchanged rows, replace complete rows, and remove st
   expect(reordered.tabs.map(row => row.id)).toEqual(["new", "b"]);
   expect(reordered.tabs[1]).toBe(before.tabs[1]);
   expect(reordered.pins).toEqual([]);
+});
+
+it("applies patches without reading unchanged row payloads or invalidating unrelated consumers", () => {
+  let payloadReads = 0;
+  const state = reactive({
+    activeTab: "a", optional: true,
+    tabs: [{ id: "a", title: "A", favicon: "old" }, { id: "b", get title() { payloadReads++; return "B"; } }],
+    settings: { reduceMotion: false },
+  });
+  const second = state.tabs[1];
+  let settingRuns = 0;
+  effect(() => { settingRuns++; void state.settings.reduceMotion; });
+  applySnapshotPatch(state, { type: "statePatch", fields: { activeTab: "b" }, removed: ["optional"], lists: { tabs: { upsert: [{ id: "a", title: "Changed" } as { id: string }] } } });
+  expect(state.activeTab).toBe("b");
+  expect(state).not.toHaveProperty("optional");
+  expect(state.tabs[0]).toEqual({ id: "a", title: "Changed" });
+  expect(state.tabs[1]).toBe(second);
+  expect(payloadReads).toBe(0);
+  expect(settingRuns).toBe(1);
+});
+
+it("reuses equal upserts and keeps patch ordering, insertion and removal authoritative", () => {
+  const state = reactive({ tabs: [{ id: "a", title: "A" }, { id: "b", title: "B" }], settings: { reduceMotion: false } });
+  const tabs = state.tabs, first = state.tabs[0], second = state.tabs[1], settings = state.settings;
+  applySnapshotPatch(state, { type: "statePatch", fields: { settings: { reduceMotion: false } }, removed: [], lists: { tabs: { upsert: [{ id: "a", title: "A" } as { id: string }] } } });
+  expect(state.tabs).toBe(tabs);
+  expect(state.settings).toBe(settings);
+  applySnapshotPatch(state, { type: "statePatch", fields: {}, removed: [], lists: { tabs: { upsert: [{ id: "c", title: "C" } as { id: string }], order: ["b", "c", "a"] } } });
+  expect(state.tabs[0]).toBe(second);
+  expect(state.tabs[2]).toBe(first);
+  expect(state.tabs[1]).toEqual({ id: "c", title: "C" });
+  applySnapshotPatch(state, { type: "statePatch", fields: {}, removed: [], lists: { tabs: { upsert: [], order: ["c"] } } });
+  expect(state.tabs).toEqual([{ id: "c", title: "C" }]);
+  applySnapshotPatch(state, { type: "statePatch", fields: {}, removed: [], lists: { tabs: { upsert: [], order: [] } } });
+  expect(state.tabs).toEqual([]);
 });
