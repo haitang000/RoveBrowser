@@ -70,7 +70,11 @@ jobs:
 
       - run: npm ci
       - run: npm run build
-      - run: bash scripts/package-linux.sh
+      - name: Build the Linux package
+        env:
+          ROVE_CANARY_RUN: ${{ github.ref == 'refs/heads/main' && github.repository == 'haitang000/RoveBrowser' && github.run_number || '' }}
+          ROVE_CANARY_ATTEMPT: ${{ github.ref == 'refs/heads/main' && github.repository == 'haitang000/RoveBrowser' && github.run_attempt || '' }}
+        run: bash scripts/package-linux.sh
 
       - name: Upload Linux package
         uses: actions/upload-artifact@v7
@@ -156,7 +160,7 @@ jobs:
   canary:
     name: Publish Canary
     if: github.ref == 'refs/heads/main' && github.repository == 'haitang000/RoveBrowser'
-    needs: windows
+    needs: [windows, linux-package]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -172,10 +176,14 @@ jobs:
         with:
           name: canary-windows
           path: canary-packages
+      - uses: actions/download-artifact@v8
+        with:
+          name: rove-linux-x64
+          path: canary-linux
       - name: Publish Canary packages
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG }}
-        run: bash scripts/publish-canary.sh canary-packages
+        run: bash scripts/publish-canary.sh canary-packages canary-linux

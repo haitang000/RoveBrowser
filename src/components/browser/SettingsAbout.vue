@@ -44,13 +44,13 @@ function changeSource(event: Event) {
         </div>
       </div>
 
-      <div v-if="!b.linux" class="about-update" :data-phase="b.updateStatus.phase">
+      <div class="about-update" :data-phase="b.updateStatus.phase">
         <span class="about-update-icon">
           <Icon :name="statusIcon" :size="19" :class="{ 'reload-spinner': b.updating }" />
         </span>
         <div class="setting-description">
           <strong>{{ b.t('软件更新') }}</strong>
-          <p role="status">{{ b.message(b.updateStatus.message || '检查所选通道是否有新版本。') }}</p>
+          <p role="status">{{ b.message(b.updateStatus.message || (b.linux ? '检查 GitHub 上的 Linux Canary 更新。' : '检查所选通道是否有新版本。')) }}</p>
         </div>
         <div class="about-update-actions">
           <button v-if="b.updateStatus.phase === 'ready' && b.updateStatus.offerId" class="primary-button" @click="emit('confirmUpdate', b.updateStatus.offerId)">
