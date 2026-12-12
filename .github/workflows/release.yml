@@ -106,10 +106,64 @@ jobs:
           "installer=$($installers[0].Name)" >> $env:GITHUB_OUTPUT
           "archive=$($archives[0].Name)" >> $env:GITHUB_OUTPUT
 
+  linux:
+    name: Build and publish Linux x64 portable package
+    if: startsWith(github.event.release.tag_name || inputs.tag, 'v')
+    runs-on: ubuntu-24.04
+    container: rust:1.99.1-bookworm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+          key: debian-bookworm-linux-package
+
+      - name: Install Linux packaging dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gh pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      - run: npm ci
+      - run: npm run build
+      - run: bash scripts/package-linux.sh
+
+      - name: Verify the Linux package
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          test "$RELEASE_TAG" = "v$version"
+          package="Rove-$version-linux-x64.tar.gz"
+          cd release
+          test -s "$package"
+          sha256sum --check --strict "$package.sha256"
+
+      - name: Upload the portable package and checksum to the GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          package="release/Rove-$version-linux-x64.tar.gz"
+          gh release upload "$RELEASE_TAG" "$package" "$package.sha256" --clobber
+
   update_feed:
     name: Publish update feed
     if: github.repository == 'haitang000/RoveBrowser'
-    needs: windows
+    needs: [windows, linux]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
