@@ -3613,9 +3613,11 @@ impl App {
         let Some((window, secondary)) = self.window.as_ref().zip(self.secondary) else { return Ok(()); };
         let scale = window.scale_factor();
         let layout = crate::split::Layout { primary: self.primary, secondary };
-        let swapped = layout.swapped();
         self.state.apply(&Command::SwapSplit { id: id.into(), other: other.into() })?;
         if self.state.active_tab != other { return Ok(()); }
+        // Match PageArea's floored left edge. Exchanging rounded widths can
+        // differ by one CSS pixel and cancel both snapshots on the next layout.
+        let swapped = layout.with_ratio(self.state.active_split_ratio());
         self.pending_layout.take();
         self.primary = swapped.primary;
         self.secondary = Some(swapped.secondary);

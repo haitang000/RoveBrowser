@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useBrowser } from "../../stores/browser";
-import { displayFilePath, host, isHistoryUrl } from "../../lib/address";
-import { isSettingsUrl } from "../../lib/settings";
 import type { Tab } from "../../lib/types";
 import Icon from "../common/Icon.vue";
 import SpaceGlyph from "../common/SpaceGlyph.vue";
@@ -17,10 +15,6 @@ import SpaceEditor from "./SpaceEditor.vue";
 import { provideTabDrag } from "../../lib/tab-drag";
 import { SPACE_SWIPE, settleFrames, type SwipeSurface } from "../../lib/space-swipe";
 const b = useBrowser();
-const splitAddress = computed(() => isSettingsUrl(b.active?.url) ? b.t("设置")
-  : isHistoryUrl(b.active?.url) ? b.t("历史记录")
-  : b.active?.url.startsWith("chrome-extension:") ? b.active.title || b.t("扩展")
-  : displayFilePath(b.active?.url) || host(b.active?.url || "") || b.t("搜索或输入地址"));
 const sidebar = ref<HTMLElement>();
 const tabDrag = provideTabDrag(sidebar);
 const spaceDeck = ref<InstanceType<typeof SpaceDeck>>();
@@ -141,12 +135,6 @@ function showMenu(e: MouseEvent, tab: Tab) {
           <Icon name="sidebar" :size="14" />
         </button>
       </div>
-      <button class="address-field split-sidebar-address" :aria-label="b.t('搜索或输入地址')" data-chrome-motion="sidebar-address"
-        :title="b.shortcutTitle(b.t('搜索或输入地址'), 'address')" @click="b.openCommand('edit', b.active?.id)">
-        <span :key="b.active?.id" class="address-loading" :class="{ 'is-loading': b.active?.loading }" aria-hidden="true" />
-        <span class="address-label">{{ splitAddress }}</span>
-        <Icon name="settings" :size="13" />
-      </button>
     </template>
     <SpaceCreatePage v-if="b.spaceCreation" />
     <div v-else class="sidebar-pages">

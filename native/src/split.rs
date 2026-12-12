@@ -148,34 +148,24 @@ impl Layout {
     pub fn ratio(self) -> f64 {
         self.primary.width / self.width().max(1.)
     }
-    pub fn swapped(self) -> Self {
-        Self {
-            primary: Rect { width: self.secondary.width, ..self.primary },
-            secondary: Rect {
-                x: self.primary.x + self.secondary.width + self.gap(),
-                width: self.primary.width,
-                ..self.secondary
-            },
-        }
-    }
     /// Zigzag: a 20–80% share, at least 260 points per pane, equal halves when
     /// the available width cannot fit those minima. Round once, share the seam.
     fn resized(self, x: f64) -> (Self, f64) {
         let width = self.width();
         let ratio = crate::layout::clamp_split_ratio((x - self.primary.x) / width.max(1.), width);
-        let left_width = (width * ratio).floor();
-        let layout = Self {
-            primary: Rect {
-                width: left_width,
-                ..self.primary
-            },
+        (self.with_ratio(ratio), ratio)
+    }
+    pub fn with_ratio(self, ratio: f64) -> Self {
+        let width = self.width();
+        let left_width = crate::layout::split_left_width(ratio, width);
+        Self {
+            primary: Rect { width: left_width, ..self.primary },
             secondary: Rect {
                 x: self.primary.x + left_width + self.gap(),
                 width: width - left_width,
                 ..self.secondary
             },
-        };
-        (layout, ratio)
+        }
     }
 }
 #[derive(Clone)]
@@ -539,6 +529,18 @@ unsafe extern "system" fn procedure(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn swap_matches_shell_rounding_for_odd_and_unequal_panes() {
+        let layout = Layout {
+            primary: Rect { x: 308., width: 477., ..Rect::default() },
+            secondary: Rect { x: 793., width: 478., ..Rect::default() },
+        };
+        let equal = layout.with_ratio(0.5);
+        assert_eq!((equal.primary.width, equal.secondary.x), (477., 793.));
+        let swapped = layout.with_ratio(0.55).with_ratio(1. - 0.55);
+        assert_eq!((swapped.primary.width, swapped.secondary.width), (429., 526.));
+        assert_eq!(swapped.secondary.x, 745.);
+    }
     #[test]
     fn zigzag_ratio_limits_minimum_panes_and_shared_seam() {
         let layout = Layout {

@@ -461,10 +461,6 @@ kbd {
   padding-left: calc(var(--split-caption-width) + 8px);
   margin-top: 1px;
 }
-.split-sidebar-address {
-  flex-shrink: 0;
-  margin-bottom: 6px;
-}
 .address-field {
   app-region: no-drag;
   position: relative;

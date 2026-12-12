@@ -157,6 +157,7 @@ test("split controls swap the panes and toggle the sidebar focus mode", async ({
   await expect(page.locator(".split .preview-page")).toHaveCount(2);
   await expect(controls).toHaveCount(0);
   await expect(divider).toHaveAttribute("aria-valuenow", "45");
+  await expect(page.locator(".sidebar .address-field")).toHaveCount(0);
   await expect(page.getByRole("region", { name: "左侧窗格" }).locator(".address-field")).toHaveText("en.wikipedia.org");
   await expect(page.getByRole("region", { name: "右侧窗格" }).locator(".address-field")).toHaveText("github.com");
   await divider.press("Enter");
