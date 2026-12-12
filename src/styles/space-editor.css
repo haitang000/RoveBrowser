@@ -80,7 +80,9 @@
 .look-slider {
   position: relative;
   display: block;
-  height: 30px;
+  --look-track-height: 28px;
+  --look-thumb-size: 22px;
+  height: calc(var(--look-track-height) + 2px);
   border-radius: 15px;
   overflow: hidden;
   border: 1px solid var(--panel-edge, var(--edge));
@@ -104,36 +106,40 @@
 .look-slider input[type="range"] {
   position: relative;
   z-index: 1;
+  display: block;
   width: 100%;
-  height: 30px;
+  height: var(--look-track-height);
   margin: 0;
+  padding: 0 4px;
   appearance: none;
   background: transparent;
   border: 0;
 }
 .look-slider input[type="range"]::-webkit-slider-runnable-track {
-  height: 30px;
+  height: var(--look-track-height);
   background: transparent;
   border: 0;
 }
 .look-slider input[type="range"]::-webkit-slider-thumb {
   appearance: none;
-  width: 22px;
-  height: 22px;
-  margin-top: 4px;
+  box-sizing: border-box;
+  width: var(--look-thumb-size);
+  height: var(--look-thumb-size);
+  margin-top: calc((var(--look-track-height) - var(--look-thumb-size)) / 2);
   border-radius: 50%;
   background: #fff;
   border: 1px solid #00000014;
   box-shadow: 0 1px 3px #00000040;
 }
 .look-slider input[type="range"]::-moz-range-track {
-  height: 30px;
+  height: var(--look-track-height);
   background: transparent;
   border: 0;
 }
 .look-slider input[type="range"]::-moz-range-thumb {
-  width: 22px;
-  height: 22px;
+  box-sizing: border-box;
+  width: var(--look-thumb-size);
+  height: var(--look-thumb-size);
   border-radius: 50%;
   background: #fff;
   border: 1px solid #00000014;
@@ -158,9 +164,6 @@
   min-height: 28px;
   padding: 0;
 }
-.look-disclosure svg {
-  transition: transform 160ms var(--ease-out);
-}
 .look-disclosure[aria-expanded="true"] {
   color: var(--ink);
 }
@@ -170,10 +173,28 @@
 .look-reset:disabled {
   opacity: 0.35;
 }
+.look-effects-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+}
+.look-effects-fold.is-open {
+  grid-template-rows: 1fr;
+  margin-block-start: 8px;
+}
 .look-effects {
   display: flex;
   flex-direction: column;
-  margin-top: 8px;
+  min-height: 0;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion="true"]) .look-effects-fold {
+    transition: grid-template-rows var(--motion-standard) var(--ease-out),
+      margin-block-start var(--motion-standard) var(--ease-out);
+  }
+  :root:not([data-reduce-motion="true"]) .look-disclosure svg {
+    transition: transform 160ms var(--ease-out);
+  }
 }
 .look-effects .look-row:last-child {
   margin-bottom: 0;
