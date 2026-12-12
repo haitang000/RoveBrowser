@@ -23,7 +23,9 @@ fn webkit_desktop_smoke() {
     state.settings.ask_before_quit = false;
     state.settings.download_folder = profile.to_string_lossy().into_owned();
     storage.save(&state).unwrap();
+
     let app = App::new(&profile, vec![fixture.url("first")]).unwrap();
+    dismiss_preview_notice(&app);
     let ui = app.borrow().ui.webview();
     until("Vue shell loaded through bundled protocol", || {
         js(&ui, "document.documentElement.dataset.platform === 'linux'") == Some(json!(true))
@@ -161,6 +163,7 @@ fn webkit_desktop_smoke() {
         .is_ok_and(|entries| !entries.is_empty()));
     drop((ui, first, other, app));
     let restored = App::new(&profile, vec![]).unwrap();
+    dismiss_preview_notice(&restored);
     until(
         "a new host restores both views and persistent site data",
         || {
@@ -186,6 +189,31 @@ fn webkit_desktop_smoke() {
     drop(restored);
     drop(storage);
     std::fs::remove_dir_all(profile).unwrap();
+}
+
+fn dismiss_preview_notice(app: &Rc<RefCell<App>>) {
+    let window = app.borrow().window.clone();
+    let notice = gtk::Window::list_toplevels()
+        .into_iter()
+        .filter_map(|widget| widget.downcast::<gtk::MessageDialog>().ok())
+        .find(|dialog| dialog.transient_for().as_ref() == Some(&window))
+        .expect("each Linux launch displays the preview notice");
+    assert!(notice.is_mapped());
+    assert!(notice.is_modal());
+    assert_eq!(
+        notice.secondary_text().as_deref(),
+        Some("此版本可能不稳定，部分功能仍在开发中。")
+    );
+    notice
+        .widget_for_response(gtk::ResponseType::Ok)
+        .unwrap()
+        .downcast::<gtk::Button>()
+        .unwrap()
+        .clicked();
+    until(
+        "dismissing the Linux preview notice closes the dialog",
+        || !notice.is_visible(),
+    );
 }
 
 fn command(ui: &GtkWebView, command: Value) {

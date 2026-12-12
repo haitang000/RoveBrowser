@@ -224,6 +224,7 @@ impl App {
             glib::Propagation::Proceed
         });
         window.show();
+        show_preview_notice(&window, &app.borrow().state.settings.language);
         Ok(app)
     }
 
@@ -616,6 +617,44 @@ impl App {
         }
         glib::Propagation::Stop
     }
+}
+
+fn show_preview_notice(window: &gtk::Window, language: &str) {
+    let (title, description, dismiss) = match language {
+        "en" => (
+            "Rove for Linux is in preview",
+            "This version may be unstable. Some features are still in development.",
+            "Got it",
+        ),
+        "zh-TW" => (
+            "Rove Linux 版仍處於預覽階段",
+            "此版本可能不穩定，部分功能仍在開發中。",
+            "我知道了",
+        ),
+        _ => (
+            "Rove Linux 版仍处于预览阶段",
+            "此版本可能不稳定，部分功能仍在开发中。",
+            "我知道了",
+        ),
+    };
+    let dialog = gtk::MessageDialog::builder()
+        .title("Rove")
+        .transient_for(window)
+        .destroy_with_parent(true)
+        .window_position(gtk::WindowPosition::CenterOnParent)
+        .modal(true)
+        .message_type(gtk::MessageType::Warning)
+        .text(title)
+        .secondary_text(description)
+        .build();
+    dialog.add_button(dismiss, gtk::ResponseType::Ok);
+    dialog.set_default_response(gtk::ResponseType::Ok);
+    dialog.connect_response(|dialog, response| {
+        if response == gtk::ResponseType::Ok {
+            dialog.close();
+        }
+    });
+    dialog.show();
 }
 
 fn library_command(command: &Command) -> bool {

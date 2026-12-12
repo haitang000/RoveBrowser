@@ -7,13 +7,23 @@ window.__roveReader = {
   prepare: () => {
     const r = window.__roveReader;
     if (r.cached && r.cached.url === location.href) return;
-    const run = () => { try { r.cached = { url: location.href, json: r.parse() }; } catch (e) {} };
+    if (r.pending && r.pending.url === location.href) return;
+    const pending = r.pending = { url: location.href };
+    const run = () => {
+      if (r.pending !== pending) return;
+      r.pending = null;
+      if (location.href !== pending.url || (r.cached && r.cached.url === pending.url)) return;
+      r.take();
+    };
     (window.requestIdleCallback || ((f) => setTimeout(f, 300)))(run, { timeout: 3000 });
   },
   take: () => {
     const r = window.__roveReader;
+    r.pending = null;
     if (r.cached && r.cached.url === location.href && r.cached.json) return r.cached.json;
-    return r.parse();
+    const json = r.parse();
+    r.cached = { url: location.href, json };
+    return json;
   },
   parse: () => {
     try {

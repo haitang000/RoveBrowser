@@ -138,6 +138,28 @@ test("middle click closes regular and pinned background tabs without activating 
   await expect(page.locator(".tab-row.selected")).toHaveAttribute("data-tab-id", "beta");
 });
 
+test("overview search keeps space order and the other pane's title when only one half matches", async ({ page }) => {
+  const state = initialState();
+  state.tabs.push(
+    { id: "left", spaceId: "work", title: "Report", customTitle: "Budget", url: "https://left.example", pinned: false, splitWith: "right" },
+    { id: "right", spaceId: "work", title: "Calendar", url: "https://right.example", pinned: false },
+  );
+  await page.goto("/");
+  await page.evaluate(state => window.__ERA_RECEIVE__?.({ type: "state", state }), state);
+  await page.getByRole("button", { name: "全部标签页", exact: true }).click();
+  const groups = page.locator(".desk-space");
+  const search = page.locator(".desk-search input");
+  await search.fill("bUdGeT");
+  await expect(groups.locator("h2 span")).toHaveText(["Personal", "Work", "Studio"]);
+  await expect(page.locator(".desk-card")).toHaveCount(1);
+  const work = groups.nth(1);
+  await expect(work.locator(".snapshot-empty span")).toHaveText(["Budget", "Calendar"]);
+  await search.fill("REPORT");
+  await expect(work.locator(".desk-caption")).toHaveText("Budget");
+  await search.clear();
+  await expect(work.locator(".desk-caption")).toHaveText(["Budget", "Calendar"]);
+});
+
 test("middle click over the close icon and in the overview closes the intended tab", async ({ page }) => {
   await setup(page);
   await page.locator('[data-tab-id="alpha"] .tab-close').click({ button: "middle", force: true });

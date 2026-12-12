@@ -53,6 +53,7 @@ function commit() {
 
 const shown = computed(() => spotsOf(draft.value, props.dark));
 const selectedSpot = computed(() => shown.value.spots[draft.value.selected] ?? shown.value.spots[0]!);
+const wheelDepth = computed(() => shown.value.depths[draft.value.selected] ?? shown.value.depths[0]!);
 const colors = computed(() => {
   const spot = selectedSpot.value;
   return [0, 0.2, 0.4, 0.6, 0.8, 1].map((depth) => paint(spot.hue, depth, spot.amount));
@@ -86,7 +87,7 @@ function paintWheel() {
   if (!context) return;
   context.setTransform(scale, 0, 0, scale, 0, 0);
   context.clearRect(0, 0, width, height);
-  const depth = shown.value.depths[draft.value.selected] ?? shown.value.depths[0]!;
+  const depth = wheelDepth.value;
   const cx = width / 2;
   const cy = height / 2;
   const radius = Math.min(width, height) / 2 - 14;
@@ -240,14 +241,14 @@ function second() {
 
 let observer: ResizeObserver | undefined;
 onMounted(() => {
-  paintWheel();
   if (wheel.value) {
-    observer = new ResizeObserver(() => paintWheel());
+    observer = new ResizeObserver(paintWheel);
     observer.observe(wheel.value);
   }
 });
 onBeforeUnmount(() => observer?.disconnect());
-watch(shown, () => paintWheel(), { deep: true });
+// Hue and saturation move the knobs over an unchanged canvas.
+watch(wheelDepth, paintWheel);
 watch(
   () => props.dark,
   (dark) => {

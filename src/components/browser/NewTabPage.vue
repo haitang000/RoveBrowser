@@ -39,13 +39,25 @@ const logos: Record<string, string> = { "github.com": githubLogo, "chatgpt.com":
 const hostnameFor = (url: string) => new URL(url).hostname.replace(/^www\./, "");
 const logoFor = (url: string) => logos[hostnameFor(url)];
 const widgetTitle = (kind: WidgetKind) => b.t(WIDGET_CATALOG.find((entry) => entry.kind === kind)!.title);
-let clock: ReturnType<typeof setInterval>;
+let clock: ReturnType<typeof setTimeout>;
+function refreshClock() {
+  clearTimeout(clock);
+  if (document.hidden) return;
+  now.value = new Date();
+  // Widgets display minutes. Align to the next boundary and correct timer drift
+  // or a sleeping machine when the page becomes visible again.
+  clock = setTimeout(refreshClock, 60_000 - now.value.getTime() % 60_000);
+}
 onMounted(() => {
   b.send({ type: "history", query: "" });
-  clock = setInterval(() => { now.value = new Date(); }, 1000);
+  refreshClock();
+  document.addEventListener("visibilitychange", refreshClock);
 });
 watch(() => b.historyVersion, () => b.send({ type: "history", query: "" }));
-onBeforeUnmount(() => clearInterval(clock));
+onBeforeUnmount(() => {
+  clearTimeout(clock);
+  document.removeEventListener("visibilitychange", refreshClock);
+});
 function save(widgets = settings.value.widgets) {
   b.send({ type: "newTabUpdate", settings: { ...settings.value, widgets } });
 }

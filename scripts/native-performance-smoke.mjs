@@ -131,7 +131,16 @@ try {
   await close();
   const sorted = [...samples].sort((a, b) => a - b);
   const median = values => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
-  const result = { executable, profile, tabs: 200, pins: 200, sessionBytes: Buffer.byteLength(JSON.stringify(state)), startupMs, activationMedianMs: Math.round(sorted[Math.floor(sorted.length / 2)]), activationP95Ms: Math.round(sorted[Math.floor(sorted.length * .95)]), nativeRoundTripMedianMs: Math.round(median(measurements.samples.map(sample => sample.native))), receiveMedianMs: Math.round(median(measurements.samples.map(sample => sample.receive))), ...measurements.stats, burst60Ms: Math.round(burstMs), checks: ['last update flushed on graceful quit', 'active tab restored on restart'] };
+  const result = {
+    executable, profile, tabs: 200, pins: 200,
+    sessionBytes: Buffer.byteLength(JSON.stringify(state)), startupMs,
+    activationMedianMs: Math.round(sorted[Math.floor(sorted.length / 2)]),
+    activationP95Ms: Math.round(sorted[Math.floor(sorted.length * .95)]),
+    nativeRoundTripMedianMs: Number(median(measurements.samples.map(sample => sample.native)).toFixed(3)),
+    receiveMedianMs: Number(median(measurements.samples.map(sample => sample.receive)).toFixed(3)),
+    ...measurements.stats, burst60Ms: Math.round(burstMs),
+    checks: ['last update flushed on graceful quit', 'active tab restored on restart'],
+  };
   await writeFile(join(output, 'result.json'), JSON.stringify(result, null, 2));
   console.log(JSON.stringify(result, null, 2));
 } finally {

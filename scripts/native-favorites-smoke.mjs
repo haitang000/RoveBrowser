@@ -89,6 +89,8 @@ try {
   await waitFor(() => ui.evaluate(() => window.__favoriteState?.tabs.some(t => t.url.endsWith('/other') && t.favicon?.startsWith('data:image/png;base64,'))), 'native favicon capture');
   await ui.getByRole('tab', { name: /^Cached icon fixture/ }).click({ button: 'right' });
   await ui.context().pages().find(p => p.url().endsWith('?popup')).getByRole('menuitem', { name: '添加到顶部常用网站', exact: true }).click();
+  // The popup click completes before the main WebView receives the host patch.
+  await ui.locator('.favorite-tile').nth(7).waitFor({ state: 'visible' });
   assert.equal(await ui.locator('.favorite-tile').count(), 8);
   const favorite = () => ui.locator('.favorite-tile').filter({ has: ui.getByRole('button', { name: '本地图标', exact: true }) });
   const cached = await favorite().locator('img').getAttribute('src');

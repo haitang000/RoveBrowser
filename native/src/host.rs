@@ -2148,10 +2148,16 @@ impl App {
         self.focus_page_or_ui();
         self.toast(&format!("已恢复 {count} 个标签"), None);
     }
-    fn publish_downloads(&self) {
+    fn publish_downloads(&self, refresh_files: bool) {
         self.download_sources.borrow_mut()
             .retain(|id, _| self.download_ops.borrow().contains_key(id));
-        let items = self.downloads.borrow_mut().publish_items();
+        // Progress ticks must not stat every completed file on the window
+        // thread, especially when old downloads point at an offline drive.
+        let items = if refresh_files {
+            self.downloads.borrow_mut().publish_items()
+        } else {
+            self.downloads.borrow().items.clone()
+        };
         self.emit(json!({"type": "downloads", "items": items}));
     }
     fn save_downloads(&mut self) {
@@ -2176,7 +2182,7 @@ impl App {
         self.download_ops
             .borrow_mut()
             .retain(|id, _| self.downloads.borrow().get(id).is_some());
-        self.publish_downloads();
+        self.publish_downloads(true);
         Ok(())
     }
     fn clear_browsing_data(
@@ -2277,7 +2283,7 @@ impl App {
         if persist {
             self.save_downloads();
         }
-        self.publish_downloads();
+        self.publish_downloads(persist);
     }
     /// A cancelled or failed download leaves a partial file; Zigzag discards it
     /// when the row goes, so Clear never leaves hidden debris behind.
@@ -2375,7 +2381,7 @@ impl App {
                     item.state = DownloadState::Paused;
                 }
                 self.save_downloads();
-                self.publish_downloads();
+                self.publish_downloads(true);
             }
             "resume" => {
                 let Some(operation) = operation else {
@@ -2399,7 +2405,7 @@ impl App {
                     item.state = DownloadState::InProgress;
                 }
                 self.save_downloads();
-                self.publish_downloads();
+                self.publish_downloads(true);
             }
             "cancel" => {
                 if let Some(operation) = &operation {
@@ -2413,7 +2419,7 @@ impl App {
                 }
                 self.download_ops.borrow_mut().remove(&id);
                 self.save_downloads();
-                self.publish_downloads();
+                self.publish_downloads(true);
             }
             "remove" => {
                 if let Some(item) = self.downloads.borrow_mut().remove(&id) {
@@ -2421,7 +2427,7 @@ impl App {
                 }
                 self.download_ops.borrow_mut().remove(&id);
                 self.save_downloads();
-                self.publish_downloads();
+                self.publish_downloads(true);
             }
             "open" | "reveal" => {
                 let Some(item) = self.downloads.borrow().get(&id)
@@ -3325,31 +3331,26 @@ impl App {
             tab_positions.get(id).is_some_and(|&index| model::is_tab_page(&self.state.tabs[index].url))
         });
         self.discard_closed_tab_captures();
-        let saved_sources: HashMap<_, _> = self.state.pins.iter().chain(&self.state.favorites)
-            .map(|saved| (saved.id.as_str(), saved.url.as_str()))
-            .collect();
-        self.thumbnails.retain_sources(|id, url| {
-            saved_sources.get(id).copied()
-                .or_else(|| tab_positions.get(id).map(|&index| self.state.tabs[index].url.as_str()))
-                == Some(url)
-        });
-        let active = tab_positions.get(&self.state.active_tab)
-            .map(|&index| self.state.tabs[index].clone());
-        let second = active
-            .as_ref()
-            .and_then(|t| t.split_with.as_ref())
-            .and_then(|id| tab_positions.get(id))
-            .map(|&index| self.state.tabs[index].clone());
-        let visible: Vec<_> = active
-            .into_iter()
-            .chain(second)
-            .filter(|t| model::is_tab_page(&t.url))
-            .collect();
+        if !self.thumbnails.is_empty() {
+            let saved_sources: HashMap<_, _> = self.state.pins.iter().chain(&self.state.favorites)
+                .map(|saved| (saved.id.as_str(), saved.url.as_str()))
+                .collect();
+            self.thumbnails.retain_sources(|id, url| {
+                saved_sources.get(id).copied()
+                    .or_else(|| tab_positions.get(id).map(|&index| self.state.tabs[index].url.as_str()))
+                    == Some(url)
+            });
+        }
+        let active = tab_positions.get(&self.state.active_tab).copied();
+        let second = active.and_then(|index| self.state.tabs[index].split_with.as_ref())
+            .and_then(|id| tab_positions.get(id)).copied();
         // Create on first activation. Previously opened pages stay alive but are hidden.
-        for tab in &visible {
-            if !self.pages.contains_key(&tab.id) {
-                let page = self.build_page(tab)?;
-                self.pages.insert(tab.id.clone(), page);
+        for index in active.into_iter().chain(second) {
+            let tab = &self.state.tabs[index];
+            if !self.pages.contains_key(&tab.id) && model::is_tab_page(&tab.url) {
+                let tab = tab.clone();
+                let page = self.build_page(&tab)?;
+                self.pages.insert(tab.id, page);
             }
         }
         let changed: Vec<_> = self
@@ -5215,6 +5216,7 @@ impl App {
                 return;
             }
             Command::Ready => {
+                self.state_publisher.receiver_ready();
                 self.ready = true;
                 self.apply_codex_access();
                 if self.web_preference_failures.web_rtc {
@@ -5237,7 +5239,7 @@ impl App {
                     self.error(e);
                 }
                 self.publish();
-                self.publish_downloads();
+                self.publish_downloads(true);
                 self.publish_default_browser();
                 self.publish_sleep_state();
                 self.publish_reader();
@@ -5368,7 +5370,8 @@ impl App {
                 self.publish_reader();
                 self.publish_read_aloud();
                 self.publish_codex();
-                self.emit(json!({"type":"state","state":self.state}));
+                self.state_publisher.receiver_ready();
+                self.publish();
                 self.emit(json!({"type":"popupState","popup":self.popup_state}));
                 self.emit(json!({"type":"quitConfirmation","visible":self.quit_pending}));
                 if self.ready && self.state.onboarding.completed && !self.state.extension_pins.is_empty() {
@@ -5376,7 +5379,7 @@ impl App {
                 } else {
                     self.publish_extensions(None);
                 }
-                self.publish_downloads();
+                self.publish_downloads(true);
                 self.publish_peek();
                 self.publish_sleep_state();
                 self.sync_permissions();
@@ -5742,9 +5745,12 @@ impl App {
                 return;
             }
             Command::DownloadsPanel { open } => {
-                // Only used so the page accelerator knows whether Esc belongs to
-                // the panel; the UI owns its visibility.
+                // The UI owns visibility; refresh files when the user looks at
+                // the list, rather than on every download's progress event.
                 self.downloads_open.set(open);
+                if open {
+                    self.publish_downloads(true);
+                }
                 return;
             }
             Command::CopyText { text } => {
@@ -5843,8 +5849,8 @@ impl App {
                 }
                 // A tab closed through the generic path stops being "playing".
                 self.playing.retain(|id| self.state.tabs.iter().any(|tab| &tab.id == id));
-                *self.live_settings.borrow_mut() = self.state.settings.clone();
                 if matches!(c, Command::UpdateSettings { .. }) {
+                    *self.live_settings.borrow_mut() = self.state.settings.clone();
                     if !self.state.settings.workspace_number_hints {
                         self.workspace_hint_tracking = false;
                         self.set_workspace_hints(false);
@@ -5929,6 +5935,7 @@ impl ApplicationHandler<Event> for App {
             let proxy = self.proxy.clone();
             let pending_layout = self.pending_layout.clone();
             let dark = self.state.theme == "dark";
+            self.state_publisher = crate::state_snapshot::Publisher::initialized(&self.state);
             let initialization = format!(
                 // Document-created scripts may run before documentElement exists.
                 // App.onMounted sets the DOM attribute before the hidden window is shown.
@@ -6566,7 +6573,7 @@ impl ApplicationHandler<Event> for App {
                 if persist {
                     self.save_downloads();
                 }
-                self.publish_downloads();
+                self.publish_downloads(persist);
             }
             Event::DownloadStarted => {
                 // A small/cached download may already be complete by the time
@@ -6615,21 +6622,29 @@ impl ApplicationHandler<Event> for App {
             }
             Event::Shortcut(key, shift, source) => self.shortcut(key, shift, source),
             Event::Open(id, url) => self.command(Command::OpenAfter { id, url }, Some(event_loop)),
-            Event::Title(id, title) => {
-                let failed = self.pages.get(&id).is_some_and(|p| p.error_page.is_failed());
+            Event::Title(id, mut title) => {
+                if let Some((end, _)) = title.char_indices().nth(512) {
+                    title.truncate(end);
+                }
                 if let Some(p) = self.peek.as_mut().filter(|p| p.tab.id == id) {
-                    p.tab.title = title.chars().take(512).collect();
-                    self.publish_peek();
+                    if p.tab.title != title {
+                        p.tab.title = title;
+                        self.publish_peek();
+                    }
                     return;
                 }
                 if let Some(t) = self.state.tabs.iter_mut().find(|t| t.id == id && model::is_tab_page(&t.url)) {
-                    t.title = title.chars().take(512).collect();
+                    // The new URL can have the same title as the previous page.
+                    let failed = self.pages.get(&id).is_some_and(|p| p.error_page.is_failed());
                     if !failed && self.state.settings.remember_history && model::is_web(&t.url) {
-                        self.session_writer.update_history_title(&t.title, &t.url);
+                        self.session_writer.update_history_title(&title, &t.url);
+                    }
+                    if t.title != title {
+                        t.title = title;
+                        self.publish();
+                        self.save();
                     }
                 }
-                self.publish();
-                self.save();
             }
             Event::Load(id, hwnd, phase) => {
                 if self.page_with_handle(&id, hwnd).is_none() { return; }
@@ -6799,14 +6814,16 @@ impl ApplicationHandler<Event> for App {
             }
             Event::Favicon(id, page_url, icon) => {
                 if let Some(p) = self.peek.as_mut().filter(|p| p.tab.id == id) {
-                    if p.tab.url == page_url {
+                    if p.tab.url == page_url && p.tab.favicon.as_ref() != Some(&icon) {
                         p.tab.favicon = Some(icon);
                         self.publish_peek();
                     }
                     return;
                 }
-                if self.state.cache_favicon(&id, &page_url, icon) { self.save(); }
-                self.publish();
+                if self.state.cache_favicon(&id, &page_url, icon) {
+                    self.save();
+                    self.publish();
+                }
             }
             Event::FaviconLinks(id, page_url, links) => self.start_site_icon(id, page_url, links),
             Event::SiteIcon(id, page_url, icon) => {
@@ -6817,8 +6834,10 @@ impl ApplicationHandler<Event> for App {
                     .as_mut()
                     .filter(|p| p.tab.id == id && crate::favicon::same_origin(&p.tab.url, &page_url))
                 {
-                    p.tab.favicon = Some(icon);
-                    self.publish_peek();
+                    if p.tab.favicon.as_ref() != Some(&icon) {
+                        p.tab.favicon = Some(icon);
+                        self.publish_peek();
+                    }
                     return;
                 }
                 if self.state.cache_page_icon(&id, &page_url, icon) {

@@ -19,7 +19,7 @@ pub fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-#[derive(Clone, Serialize, Deserialize, Debug)]
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Tab {
     pub id: String,
@@ -50,7 +50,7 @@ pub struct Tab {
     pub last_activated: u64,
 }
 /// A custom space color, from Zigzag's space editor. Absent fields keep the named color.
-#[derive(Clone, Serialize, Deserialize, Debug, Default)]
+#[derive(Clone, Serialize, Deserialize, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SpacePaint {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -86,7 +86,7 @@ impl SpacePaint {
         }
     }
 }
-#[derive(Clone, Serialize, Deserialize, Debug)]
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 pub struct Space {
     pub id: String,
     pub name: String,
@@ -104,7 +104,7 @@ pub struct Space {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
 }
-#[derive(Clone, Serialize, Deserialize, Debug)]
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Favorite {
     #[serde(default = "new_id")]
@@ -744,9 +744,18 @@ pub fn normalize_with(input: &str, settings: &crate::settings::Settings) -> Resu
     Ok(u.to_string())
 }
 pub fn same_origin(a: &str, b: &str) -> bool {
-    match (url::Url::parse(a), url::Url::parse(b)) {
-        (Ok(a), Ok(b)) => matches!(a.scheme(), "http" | "https") && a.origin() == b.origin(),
-        _ => false,
+    matches_origin(b)(a)
+}
+
+/// Parse the reference URL once when applying an icon to many saved pages.
+pub fn matches_origin(reference: &str) -> impl Fn(&str) -> bool {
+    let origin = url::Url::parse(reference).ok().map(|url| url.origin());
+    move |candidate| {
+        origin.as_ref().is_some_and(|origin| {
+            url::Url::parse(candidate).is_ok_and(|url| {
+                matches!(url.scheme(), "http" | "https") && url.origin() == *origin
+            })
+        })
     }
 }
 
@@ -1016,20 +1025,12 @@ impl State {
         self.active().is_some_and(|tab| tab.id == id || tab.split_with.as_deref() == Some(id))
     }
     pub fn activate(&mut self, id: &str) {
-        let favorite = self
-            .tabs
-            .iter()
-            .find(|t| t.id == id)
-            .and_then(|t| t.bookmark_id.as_ref())
-            .is_some_and(|id| self.favorites.iter().any(|f| &f.id == id));
-        if favorite {
-            if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
-                t.space_id = self.active_space.clone();
-            }
-        }
         if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
-            self.active_tab = t.id.clone();
-            self.active_space = t.space_id.clone();
+            if t.bookmark_id.as_ref().is_some_and(|id| self.favorites.iter().any(|f| &f.id == id)) {
+                t.space_id.clone_from(&self.active_space);
+            }
+            self.active_tab.clone_from(&t.id);
+            self.active_space.clone_from(&t.space_id);
             t.last_activated = now_secs();
         }
         self.remember_active();
@@ -1132,13 +1133,13 @@ impl State {
     /// Remembers the tab the current space is showing, so a later switch back
     /// restores that tab rather than the space's first one.
     fn remember_active(&mut self) {
-        let space_id = self.active_space.clone();
-        let tab_id = self.active_tab.clone();
-        if !self.tabs.iter().any(|t| t.id == tab_id) {
+        if !self.tabs.iter().any(|t| t.id == self.active_tab) {
             return;
         }
-        if let Some(space) = self.spaces.iter_mut().find(|s| s.id == space_id) {
-            space.active_tab = Some(tab_id);
+        if let Some(space) = self.spaces.iter_mut().find(|s| s.id == self.active_space) {
+            if space.active_tab.as_ref() != Some(&self.active_tab) {
+                space.active_tab = Some(self.active_tab.clone());
+            }
         }
     }
     /// The tab to show when entering a space: the one it was showing when the
@@ -1492,6 +1493,8 @@ impl State {
                     self.open_bookmark(id)?;
                 } else {
                     self.activate(id);
+                    // Activating a live tab already remembers it and cannot remove a split.
+                    return Ok(());
                 }
             }
             Command::Close { id } => self.close(&id.clone().unwrap_or(self.active_tab.clone())),
