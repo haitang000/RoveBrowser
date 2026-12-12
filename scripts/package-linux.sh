@@ -20,6 +20,7 @@ staging=$(mktemp -d)
 trap 'rm -rf -- "$staging"' EXIT
 install -D -m 0755 -- "$target_dir/$target/release/rove" "$staging/$bundle/rove"
 cp -- LICENSE README.md THIRD_PARTY_NOTICES.md "$staging/$bundle/"
+printf 'rove-linux-x64-v1\n' > "$staging/$bundle/.rove-linux-portable"
 cp -r -- docs licenses "$staging/$bundle/"
 node scripts/collect-licenses.mjs --target "$target" --output "$staging/$bundle/licenses" --rust-only
 

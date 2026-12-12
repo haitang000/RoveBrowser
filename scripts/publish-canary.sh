@@ -2,6 +2,7 @@
 set -euo pipefail
 
 packages=$1
+linux_packages=$2
 feed_script="$(dirname "$0")/publish-update-feed.sh"
 version=$(jq -er '.version' package.json)
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
@@ -12,6 +13,9 @@ trap 'rm -rf -- "$tmp"' EXIT
 
 setup="Rove-$version-canary.$build-windows-x64-setup.exe"
 portable="Rove-$version-canary.$build-windows-x64.zip"
+linux="Rove-$version-canary.$build-linux-x64.tar.gz"
+test -s "$linux_packages/Rove-$version-linux-x64.tar.gz"
+cp -- "$linux_packages/Rove-$version-linux-x64.tar.gz" "$tmp/$linux"
 for suffix in -setup.exe .zip; do
   test -s "$packages/Rove-$version-windows-x64$suffix"
   cp -- "$packages/Rove-$version-windows-x64$suffix" "$tmp/Rove-$version-canary.$build-windows-x64$suffix"
@@ -43,11 +47,11 @@ if (( previous_run > GITHUB_RUN_NUMBER || (previous_run == GITHUB_RUN_NUMBER && 
   exit 0
 fi
 
-gh release upload canary "$tmp/$setup" "$tmp/$portable" --clobber
+gh release upload canary "$tmp/$setup" "$tmp/$portable" "$tmp/$linux" --clobber
 
-# Verify both assets before switching the build advertised to the updater.
+# Verify all platform assets before advertising the new build to updaters.
 assets=$(gh release view canary --json assets)
-for file in "$setup" "$portable"; do
+for file in "$setup" "$portable" "$linux"; do
   digest=$(sha256sum "$tmp/$file" | cut -d ' ' -f 1)
   jq -e --arg name "$file" --arg digest "sha256:$digest" \
     '.assets | any(.name == $name and .state == "uploaded" and .digest == $digest)' <<<"$assets" >/dev/null
@@ -86,7 +90,7 @@ manifest=$(jq -cn --arg commit "$GITHUB_SHA" --arg version "$version" \
   --arg setupDrive "$setup_drive" --arg portableDrive "$portable_drive" \
   '{commit:$commit, version:$version, run:$run, attempt:$attempt, setupDrive:$setupDrive, portableDrive:$portableDrive}')
 {
-  printf 'Windows builds from the latest packaged push to main.\n\n'
+  printf 'Windows and Linux builds from the latest packaged push to main.\n\n'
   printf 'Build [%.8s](%s/%s/actions/runs/%s) · %s\n\n' "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$version"
   if [[ -n "$setup_drive" ]]; then printf '[Google Drive installer](%s)\n\n' "$setup_drive"; fi
   if [[ -n "$portable_drive" ]]; then printf '[Google Drive portable ZIP](%s)\n\n' "$portable_drive"; fi
@@ -97,9 +101,9 @@ bash "$feed_script"
 
 # Keep the previous GitHub build available for download requests already in flight.
 jq -r '.assets[].name' <<<"$assets" | while IFS= read -r file; do
-  if [[ "$file" =~ ^Rove-[0-9A-Za-z.-]+-canary\.[0-9]+\.[0-9]+-windows-x64(-setup\.exe|\.zip)$ &&
-        "$file" != *"-canary.$build-windows-x64"* &&
-        "$file" != *"-canary.$previous_run.$previous_attempt-windows-x64"* ]]; then
+  if [[ "$file" =~ ^Rove-[0-9A-Za-z.-]+-canary\.[0-9]+\.[0-9]+-(windows-x64(-setup\.exe|\.zip)|linux-x64\.tar\.gz)$ &&
+        "$file" != *"-canary.$build-"* &&
+        "$file" != *"-canary.$previous_run.$previous_attempt-"* ]]; then
     gh release delete-asset canary "$file" --yes || echo '::warning::Could not remove an obsolete Canary asset.'
   fi
 done
