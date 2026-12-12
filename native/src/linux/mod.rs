@@ -36,6 +36,7 @@ type Sender = UnboundedSender<Event>;
 enum Event {
     Command(Command),
     Page(pages::Event),
+    DismissSidebarMenu,
     Download(downloads::Event),
     HistorySearch(history_search::Request, rusqlite::Result<Vec<Entry>>),
     HistoryPage(String, rusqlite::Result<history::Page>),
@@ -248,6 +249,7 @@ impl App {
     fn handle(&mut self, event: Event) -> Result<()> {
         match event {
             Event::Command(command) => self.command(command)?,
+            Event::DismissSidebarMenu => self.emit(json!({"type":"sidebarMenuDismissed"})),
             Event::Page(event) => match self.pages.handle(event, &mut self.state, &self.writer) {
                 Some(pages::Update::State) => {
                     self.save();
@@ -345,9 +347,12 @@ impl App {
                 self.layout = Some((primary, secondary));
                 self.place_pages();
             }
-            Command::Overlay { visible, .. } => {
-                self.overlay = visible;
-                self.place_pages();
+            Command::Overlay { visible, sidebar_menu, .. } => {
+                self.pages.set_sidebar_menu(sidebar_menu && !visible);
+                if self.overlay != visible {
+                    self.overlay = visible;
+                    self.place_pages();
+                }
             }
             Command::Window { action } if action == "close" => self.request_quit()?,
             Command::QuitResponse { confirm, always } => {

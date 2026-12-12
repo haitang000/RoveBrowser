@@ -25,12 +25,16 @@ watchPostEffect((cleanup) => {
   const { x, y, side } = props.anchor;
   const scrim = element?.parentElement;
   if (!element || !scrim) return;
+  const sidebar = b.sidebarContextMenu ? document.querySelector(".sidebar-track") : null;
 
   const place = () => {
     const viewport = scrim.getBoundingClientRect();
+    const track = sidebar?.getBoundingClientRect();
+    const right = Math.min(viewport.right, track?.right ?? viewport.right) - 8;
+    const left = Math.max(viewport.left, track?.left ?? viewport.left) + 8;
+    if (track) element.style.setProperty("--context-menu-fit", `${Math.max(1, right - left)}px`);
+    else element.style.removeProperty("--context-menu-fit");
     const width = element.offsetWidth;
-    const right = viewport.right - 8;
-    const left = viewport.left + 8;
     const top = viewport.top + 8;
     let start = x;
     if (side) {
@@ -47,6 +51,7 @@ watchPostEffect((cleanup) => {
   const resize = new ResizeObserver(place);
   resize.observe(scrim);
   resize.observe(element);
+  if (sidebar) resize.observe(sidebar);
   cleanup(() => resize.disconnect());
 });
 </script>
