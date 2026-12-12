@@ -3234,6 +3234,46 @@ impl App {
             .into(),
         }
     }
+    // A warm switch between regular pages in the same space changes only
+    // the active ID. Structural changes and transient surfaces need full sync.
+    fn warm_switch_from(&self, id: &str) -> Option<String> {
+        if !self.state.onboarding.completed || self.window.is_none()
+            || self.overlay || self.space_form_open() || self.quit_pending
+            || self.reader.is_some() || self.reader_request.is_some()
+            || self.peek.is_some() || self.tab_preview.is_some() || !self.preview_renders.is_empty()
+            || self.fullscreen_page.is_some() || self.page_menu.is_some()
+            || self.split_exit.is_some() || self.split_entry_pending || self.presented_split.is_some()
+            || self.sidebar_motion || self.live_resize || self.sidebar_expected_width.is_some()
+            || self.sidebar_handle.as_ref().is_some_and(|handle| handle.busy())
+            || self.split_handle.as_ref().is_some_and(|handle| handle.busy())
+            || self.primary.width <= 0. || self.primary.height <= 0.
+        {
+            return None;
+        }
+        let from = self.state.active()?;
+        if from.id == id || self.state.bookmark(id).is_some() {
+            return None;
+        }
+        let to = self.state.tabs.iter().find(|tab| tab.id == id)?;
+        for tab in [from, to] {
+            let page = self.pages.get(&tab.id)?;
+            if tab.space_id != self.state.active_space || tab.split_with.is_some()
+                || tab.pinned || tab.bookmark_id.is_some() || !model::is_web(&tab.url)
+                || page.url != tab.url || page.resize_surface.dragging()
+                || page.resize_surface.relocating()
+            {
+                return None;
+            }
+        }
+        (self.pages[&from.id].visible.get() && !self.pages[id].visible.get())
+            .then(|| from.id.clone())
+    }
+    fn sync_warm_switch(&mut self, from: &str) -> Result<(), Box<dyn std::error::Error>> {
+        // Keep the site-bound grant tied to the active page even on the fast path.
+        self.reconcile_codex_share();
+        let to = self.state.active_tab.clone();
+        self.sync_layout_for(Some([from, &to]))
+    }
     fn sync(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         self.reconcile_codex_share();
         if self.window.is_none() {
@@ -3350,6 +3390,9 @@ impl App {
     // Layout messages arrive every frame during sidebar motion. They must not
     // create/navigate pages, touch profile settings, or repeat ShowWindow calls.
     fn sync_page_bounds(&self) -> Result<bool, Box<dyn std::error::Error>> {
+        self.sync_page_bounds_for(None)
+    }
+    fn sync_page_bounds_for<'a>(&'a self, switched: Option<[&'a str; 2]>) -> Result<bool, Box<dyn std::error::Error>> {
         if let Some((id, hwnd)) = &self.fullscreen_page {
             if let (Some(window), Some(page)) = (&self.window, self.page_with_handle(id, *hwnd)) {
                 let size = window.inner_size();
@@ -3396,10 +3439,10 @@ impl App {
             .as_ref()
             .and_then(|(id, _)| self.preview_tabs(id))
             .unwrap_or_default();
-        for (id, page) in &self.pages {
-            let r = if id == &self.state.active_tab {
+        let mut layout_page = |id: &'a str, page: &'a Page| -> Result<(), Box<dyn std::error::Error>> {
+            let r = if id == self.state.active_tab.as_str() {
                 Some(self.primary)
-            } else if second == Some(id) {
+            } else if second.is_some_and(|second| second == id) {
                 self.secondary
             } else {
                 None
@@ -3419,14 +3462,22 @@ impl App {
                     page.clip.apply_with_cutouts(page.view.hwnd(), r.corners, window.scale_factor(), drag_cutouts(r))?;
                 }
                 visibility_changed |= !page.visible.get();
-                visibility.push((Some(id.as_str()), page, true));
+                visibility.push((Some(id), page, true));
             } else {
                 // WebView2 stops painting IsVisible=false controllers. Let only the
                 // watched pages render behind the trusted UI while their card is up.
-                let visible = watched.contains(id);
+                let visible = watched.iter().any(|watched| watched == id);
                 visibility_changed |= page.visible.get() != visible;
-                visibility.push((Some(id.as_str()), page, visible));
+                visibility.push((Some(id), page, visible));
             }
+            Ok(())
+        };
+        if let Some(ids) = switched {
+            for id in ids {
+                if let Some(page) = self.pages.get(id) { layout_page(id, page)?; }
+            }
+        } else {
+            for (id, page) in &self.pages { layout_page(id.as_str(), page)?; }
         }
         if let Some(peek) = &self.peek {
             if let Some(r) = peek.rect.filter(|r| r.width > 0. && r.height > 0.) {
@@ -3466,8 +3517,12 @@ impl App {
             } else { reader.original.set_visible(false)?; }
         }
         // Both live edges move together before either renderer reflows.
-        for page in self.pages.values().chain(self.peek.iter().map(|p| &p.page)) {
-            page.sync_viewport()?;
+        if switched.is_some() {
+            for (_, page, _) in &visibility { page.sync_viewport()?; }
+        } else {
+            for page in self.pages.values().chain(self.peek.iter().map(|p| &p.page)) {
+                page.sync_viewport()?;
+            }
         }
         // Newly shown pages need their first viewport before becoming visible.
         // A page that was asleep wakes here, and the sidebar's ring goes away.
@@ -3789,9 +3844,12 @@ impl App {
         if let Some(error) = update.error { self.error(error); }
     }
     fn sync_layout(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        self.sync_layout_for(None)
+    }
+    fn sync_layout_for(&mut self, switched: Option<[&str; 2]>) -> Result<(), Box<dyn std::error::Error>> {
         self.reconcile_page_fullscreen()?;
         if self.reader.is_some() { self.publish_reader(); }
-        self.sync_page_bounds()?;
+        self.sync_page_bounds_for(switched)?;
         if self.fullscreen_page.is_some() {
             self.raise_fullscreen_surface(self.page_menu.is_some())?;
             return Ok(());
@@ -4852,6 +4910,10 @@ impl App {
                 | Command::Split { .. }
                 | Command::Unsplit
         );
+        let warm_switch = match &c {
+            Command::Activate { id } => self.warm_switch_from(id),
+            _ => None,
+        };
         let reopen_history = matches!(c, Command::OpenHistory);
         let focus_after_transition = self.peek.is_some()
             && matches!(
@@ -5823,7 +5885,11 @@ impl App {
                 self.publish();
             }
         }
-        if let Err(e) = self.sync() {
+        let sync = match warm_switch {
+            Some(from) => self.sync_warm_switch(&from).or_else(|_| self.sync()),
+            None => self.sync(),
+        };
+        if let Err(e) = sync {
             self.error(e)
         }
         if reopen_history {
