@@ -41,7 +41,8 @@ const suffix = computed(() => {
   if (!match || match.text.length <= typed.value.length) return "";
   return match.text.toLowerCase().startsWith(typed.value.toLowerCase()) ? match.text.slice(typed.value.length) : "";
 });
-const kept = () => [...b.state.tabs.map((tab) => tab.url), ...b.state.favorites.map((item) => item.url), ...(b.state.pins || []).map((item) => item.url)];
+const kept = computed(() => [...b.state.tabs.map((tab) => tab.url), ...b.state.favorites.map((item) => item.url), ...(b.state.pins || []).map((item) => item.url)]);
+const foundCompletion = computed(() => completionFor(typed.value, b.commandHistory, kept.value));
 const results = computed(() => {
   if (scope.value) return scopedResults(scope.value, typed.value, b.suggestions, b.commandHistory);
   const editing = b.commandMode === "edit" && typed.value === currentUrl.value;
@@ -71,7 +72,7 @@ function onInput(event: Event) {
   const caretAtEnd = input.selectionStart === text.length && input.selectionEnd === text.length;
   const allowed = !scope.value && completionAllowed(text, typed.value + suffix.value, typed.value, deleting, caretAtEnd, composing.value);
   typed.value = text;
-  completion.value = allowed ? nextCompletion(previousMatch, completionFor(text, b.commandHistory, kept()), text) : undefined;
+  completion.value = allowed ? nextCompletion(previousMatch, foundCompletion.value, text) : undefined;
   selected.value = 0;
   refreshRemote();
 }
@@ -195,7 +196,7 @@ function key(event: KeyboardEvent) {
 }
 watch([typed, scope, () => b.commandHistory], () => {
   if (scope.value || !completion.value) return;
-  completion.value = nextCompletion(completion.value, completionFor(typed.value, b.commandHistory, kept()), typed.value);
+  completion.value = nextCompletion(completion.value, foundCompletion.value, typed.value);
 });
 watch(() => b.historyVersion, () => { if (b.commandOpen) refreshRemote(); });
 watch(selected, async () => {

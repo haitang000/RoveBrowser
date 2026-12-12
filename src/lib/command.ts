@@ -218,7 +218,18 @@ export function tabsToDismiss(state: BrowserState, mode: "others" | "below", bas
   const last = findLastIndex(pages, (id) => id === anchor.id || id === partner);
   return pages.slice(last + 1);
 }
+function recentTabs(tabs: Tab[], recent: string[]): Tab[] {
+  if (!recent.length) return [];
+  const byId = new Map<string, Tab>();
+  for (const tab of tabs) byId.set(tab.id, tab);
+  return recent.map(id => byId.get(id)).filter((tab): tab is Tab => Boolean(tab));
+}
+
 export function commandContext(state: BrowserState, recent: string[]): CommandContext {
+  return contextForTabs(state, recentTabs(state.tabs, recent));
+}
+
+function contextForTabs(state: BrowserState, recent: Tab[]): CommandContext {
   const active = state.tabs.find((tab) => tab.id === state.activeTab);
   const saved = active?.bookmarkId ? [...(state.pins || []), ...state.favorites].find((item) => item.id === active.bookmarkId) : undefined;
   const favorite = Boolean(saved && state.favorites.some((item) => item.id === saved.id));
@@ -226,7 +237,7 @@ export function commandContext(state: BrowserState, recent: string[]): CommandCo
   const partner = active ? partnerId(state, active.id) : undefined;
   const last = active ? findLastIndex(pages, (id) => id === active.id || id === partner) : -1;
   const splitPartner = active && active.url && active.url !== "era://newtab" && !partner
-    ? recent.map((id) => state.tabs.find((tab) => tab.id === id)).find((tab) => tab && tab.id !== active.id && tab.spaceId === active.spaceId && tab.url && tab.url !== "era://newtab" && !tab.splitWith && !state.tabs.some((item) => item.splitWith === tab.id))
+    ? recent.find((tab) => tab.id !== active.id && tab.spaceId === active.spaceId && tab.url && tab.url !== "era://newtab" && !tab.splitWith && !state.tabs.some((item) => item.splitWith === tab.id))
     : undefined;
   return {
     hasPage: Boolean(active?.url && active.url !== "era://newtab"),
@@ -266,19 +277,20 @@ export function rankCommands(text: string, input: {
       ? [row({ type: "open", url }, query, "", "globe", "Open", url)]
       : [row({ type: "note" }, query, LOCAL_PATH_ERROR, "globe", "", "local-path")];
   }
-  const context = commandContext(input.state, input.recent);
+  const recent = recentTabs(input.state.tabs, input.recent);
   const results: CommandRow[] = [];
   const seen = new Set<string>();
   const add = (item: CommandRow) => { if (!seen.has(item.key)) { seen.add(item.key); results.push(item); } };
   if (!query) {
-    const tabs = input.recent.map((id) => input.state.tabs.find((tab) => tab.id === id)).filter((tab): tab is Tab => Boolean(tab));
-    for (const tab of tabs) {
-      if (results.length >= 6 || tab.id === input.state.activeTab || !tab.url || tab.url === "era://newtab") continue;
+    for (const tab of recent) {
+      if (results.length >= 6) break;
+      if (tab.id === input.state.activeTab || !tab.url || tab.url === "era://newtab") continue;
       add(row({ type: "switchTo", id: tab.id }, tabDisplayTitle(tab), displayUrl(tab.url), "globe", "Switch to Tab", normalizeKey(tab.url)));
     }
     return results;
   }
   const words = wordsOf(query);
+  const context = contextForTabs(input.state, recent);
   const matched = matchingActions(query, context);
   const named = matched.filter((action) => isNamed(action, words));
   const addActions = (list: Action[]) => {
@@ -298,27 +310,37 @@ export function rankCommands(text: string, input: {
   else add(row({ type: "search", query }, query, searchName(input.state.settings), "search", "Search", `search:${query}`));
   addActions(matched.filter((action) => !isNamed(action, words)));
   let tabCount = 0;
-  const ordered = [...input.recent.map((id) => input.state.tabs.find((tab) => tab.id === id)), ...input.state.tabs].filter((tab): tab is Tab => Boolean(tab));
-  for (const tab of ordered) {
-    if (tabCount >= 3 || !tab.url || tab.url === "era://newtab" || !containsWords(words, tabDisplayTitle(tab), tab.url)) continue;
-    const key = normalizeKey(tab.url);
-    if (seen.has(key)) continue;
-    add(row({ type: "switchTo", id: tab.id }, tabDisplayTitle(tab), displayUrl(tab.url), "globe", "Switch to Tab", key));
-    tabCount++;
+  if (results.length >= COMMAND_LIMIT) return results.slice(0, COMMAND_LIMIT);
+  for (const tabs of [recent, input.state.tabs]) {
+    for (const tab of tabs) {
+      if (tabCount >= 3) break;
+      if (!tab.url || tab.url === "era://newtab" || !containsWords(words, tabDisplayTitle(tab), tab.url)) continue;
+      const key = normalizeKey(tab.url);
+      if (seen.has(key)) continue;
+      add(row({ type: "switchTo", id: tab.id }, tabDisplayTitle(tab), displayUrl(tab.url), "globe", "Switch to Tab", key));
+      if (results.length === COMMAND_LIMIT) return results;
+      tabCount++;
+    }
   }
   let marks = 0;
-  const favorites = new Set(input.state.favorites.map((item) => item.id));
-  for (const mark of [...input.state.favorites, ...(input.state.pins || [])]) {
-    if (marks >= 3 || !containsWords(words, mark.title, mark.url)) continue;
-    const key = normalizeKey(mark.url);
-    if (seen.has(key)) continue;
-    add(row({ type: "bookmark", id: mark.id, favorite: favorites.has(mark.id) }, mark.title, displayUrl(mark.url), "globe", favorites.has(mark.id) ? "Open Favorite" : "Open Pinned Tab", key));
-    marks++;
+  for (const list of [input.state.favorites, input.state.pins || []]) {
+    const favorite = list === input.state.favorites;
+    for (const mark of list) {
+      if (marks >= 3) break;
+      if (!containsWords(words, mark.title, mark.url)) continue;
+      const key = normalizeKey(mark.url);
+      if (seen.has(key)) continue;
+      add(row({ type: "bookmark", id: mark.id, favorite }, mark.title, displayUrl(mark.url), "globe", favorite ? "Open Favorite" : "Open Pinned Tab", key));
+      if (results.length === COMMAND_LIMIT) return results;
+      marks++;
+    }
   }
   let historyCount = 0;
   for (const entry of input.history) {
-    if (historyCount >= 4 || seen.has(normalizeKey(entry.url)) || isSearchPage(entry.url)) continue;
-    add(row({ type: "history", url: entry.url }, entry.title || displayUrl(entry.url), displayUrl(entry.url), "history", "Open", normalizeKey(entry.url)));
+    if (historyCount >= 4 || results.length === COMMAND_LIMIT) break;
+    const key = normalizeKey(entry.url);
+    if (seen.has(key) || isSearchPage(entry.url)) continue;
+    add(row({ type: "history", url: entry.url }, entry.title || displayUrl(entry.url), displayUrl(entry.url), "history", "Open", key));
     historyCount++;
   }
   if (!address) for (const suggestion of input.suggestions.slice(0, 4)) {
@@ -365,22 +387,20 @@ export function completionAllowed(text: string, shown: string, typed: string, de
   const deletion = deleting || (text === typed && shown !== typed);
   return caretAtEnd && !composing && looksLikeHost(text) && !isLocalPath(text) && !deletion;
 }
-function normalizedHost(value: string): string {
-  try { return new URL(value).hostname.replace(/^www\./, ""); } catch { return ""; }
-}
-function completionAddress(value: string): string {
-  const url = new URL(value);
-  let text = normalizedHost(value);
+function completionAddress(url: URL): string {
+  let text = url.hostname.replace(/^www\./, "");
   if (url.port) text += `:${url.port}`;
   if (url.pathname.length > 1) text += url.pathname.replace(/\/$/, "");
   return text;
 }
-function completionTarget(value: string, wholePage: boolean): string | undefined {
+function completionTarget(value: string, wholePage: boolean, hostPart?: string): string | undefined {
   let url: URL;
   try { url = new URL(value); } catch { return; }
   if (url.protocol !== "http:" && url.protocol !== "https:" || !url.hostname) return;
-  const next = new URL(`${url.protocol}//${url.host}`);
-  if (wholePage && !url.search && !url.hash && url.pathname.length > 1) next.pathname = url.pathname;
+  if (hostPart && !url.hostname.replace(/^www\./, "").includes(hostPart)) return;
+  if (!wholePage || url.search || url.hash || url.pathname.length <= 1) return url.origin + "/";
+  const next = new URL(url.origin);
+  next.pathname = url.pathname;
   return next.href;
 }
 function shortenedHosts(host: string): string[] {
@@ -399,11 +419,11 @@ export function mergeSites(sites: CompletionSite[]): CompletionSite[] {
   const order: string[] = [];
   for (const site of sites) {
     let address = "";
-    try { address = completionAddress(site.url); } catch { continue; }
+    try { address = completionAddress(new URL(site.url)); } catch { continue; }
     const key = address.split("/")[0];
     const existing = merged.get(key);
     if (existing) {
-      const longer = completionAddress(existing.url).length >= address.length ? existing.url : site.url;
+      const longer = completionAddress(new URL(existing.url)).length >= address.length ? existing.url : site.url;
       merged.set(key, { url: longer, score: existing.score + site.score });
     } else { merged.set(key, site); order.push(key); }
   }
@@ -424,16 +444,16 @@ export function bestCompletion(typed: string, sites: CompletionSite[]): Completi
     best = { site, address, whole };
   };
   for (const site of sites) {
-    let address = "";
-    try { address = completionAddress(site.url); } catch { continue; }
+    let source: URL;
+    try { source = new URL(site.url); } catch { continue; }
+    const address = completionAddress(source);
     const host = address.split("/")[0];
     if (host === bare && (!exact || site.score > exact.score)) exact = site;
     if (host.startsWith(bare)) consider(site, address, true);
     else {
-      const hosts = shortenedHosts(normalizedHost(site.url));
+      const hosts = shortenedHosts(source.hostname.replace(/^www\./, ""));
       const short = hosts.find((item, index) => item.startsWith(bare) && hosts.slice(index + 1).every((later) => !later.startsWith(bare)));
       if (!short) continue;
-      const source = new URL(site.url);
       const url = `${source.protocol}//${www ? "www." : ""}${short}${source.port ? `:${source.port}` : ""}/`;
       consider({ url, score: site.score }, short + (source.port ? `:${source.port}` : ""), false);
     }
@@ -453,10 +473,14 @@ export function nextCompletion(previous: CompletionMatch | undefined, found: Com
 export function completionFor(typed: string, history: HistoryEntry[], kept: string[]): CompletionMatch | undefined {
   const bare = typed.toLowerCase().replace(/^www\./, "");
   if (!bare || !looksLikeHost(typed)) return;
-  const fromHistory = history.flatMap((entry, index) => {
-    const target = completionTarget(entry.url, true);
-    return target && normalizedHost(entry.url).includes(bare) ? [{ url: target, score: history.length - index }] : [];
+  const sites: CompletionSite[] = [];
+  history.forEach((entry, index) => {
+    const url = completionTarget(entry.url, true, bare);
+    if (url) sites.push({ url, score: history.length - index });
   });
-  const remembered = kept.flatMap((url) => normalizedHost(url).includes(bare) && completionTarget(url, false) ? [{ url: completionTarget(url, false)!, score: 1 }] : []);
-  return bestCompletion(typed, mergeSites([...fromHistory, ...remembered]));
+  for (const value of kept) {
+    const url = completionTarget(value, false, bare);
+    if (url) sites.push({ url, score: 1 });
+  }
+  return bestCompletion(typed, mergeSites(sites));
 }

@@ -50,6 +50,16 @@ describe("command addresses and site search", () => {
 });
 
 describe("command ranking", () => {
+  it("prioritizes recent tabs and fills remaining slots with unique URLs in tab order", () => {
+    const state = initialState();
+    state.tabs = ["a", "b", "c", "d", "e"].map(id => ({
+      id, title: "sample " + id, spaceId: state.activeSpace, pinned: false,
+      url: id === "b" ? "https://d.example/#other" : "https://" + id + ".example/",
+    }));
+    state.activeTab = "a";
+    const rows = rankCommands("sample", { ...blank, state, recent: ["missing", "d", "d"] });
+    expect(rows.flatMap(({ kind }) => kind.type === "switchTo" ? [kind.id] : [])).toEqual(["d", "a", "c"]);
+  });
   it("opens local paths without ranking or requesting searches", () => {
     const input = { ...blank, suggestions: ["unrelated suggestion"] };
     for (const path of ["C:\\My Docs\\index.html", "C:/My Docs/index.html", "file:///C:/My%20Docs/index.html"]) {
@@ -99,6 +109,13 @@ describe("command ranking", () => {
 });
 
 describe("inline completion", () => {
+  it("keeps clean history paths but strips queries, fragments and saved page paths", () => {
+    const match = (url: string) => completionFor("docs", [{ title: "", url }], [])?.url;
+    expect(match("https://docs.example:8443/guide")).toBe("https://docs.example:8443/guide");
+    expect(match("https://docs.example/guide?q=1")).toBe("https://docs.example/");
+    expect(match("https://docs.example/guide#part")).toBe("https://docs.example/");
+    expect(completionFor("docs", [], ["invalid", "file:///docs", "https://docs.example/guide"])?.url).toBe("https://docs.example/");
+  });
   it("completes the site you use, and stops when text is deleted", () => {
     const match = bestCompletion("wiki", [{ url: "https://en.wikipedia.org/wiki/Type", score: 4 }]);
     expect(match).toEqual({ text: "wikipedia.org", url: "https://wikipedia.org/" });

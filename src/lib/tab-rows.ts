@@ -5,9 +5,14 @@ export interface TabRow {
   panes?: [Tab, Tab];
 }
 
-export function sidebarTabRows(pins: Tab[], tabs: Tab[], favorites: Tab[], activeId: string, folders?: ReadonlyMap<string, string>) {
+export function sidebarTabRows(pins: Tab[], tabs: Tab[], favorites: Tab[], activeId: () => string, folders?: ReadonlyMap<string, string>) {
   const visible = [...pins, ...tabs];
   const pages = [...visible, ...favorites];
+  // Without split links, switching tabs only changes selection, not row grouping.
+  if (!pages.some(tab => tab.splitWith)) {
+    const single = (tab: Tab): TabRow => ({ tab });
+    return { pins: pins.map(single), tabs: tabs.map(single) };
+  }
   const byId = new Map(pages.map((tab) => [tab.id, tab]));
   const visibleIds = new Set(visible.map((tab) => tab.id));
   const claimed = new Set<string>();
@@ -15,7 +20,7 @@ export function sidebarTabRows(pins: Tab[], tabs: Tab[], favorites: Tab[], activ
 
   // A live split can be one-way. Start with the active tab's outgoing link
   // so the displayed pair matches the actual panes if older links overlap.
-  for (const primary of [byId.get(activeId), ...pages]) {
+  for (const primary of [byId.get(activeId()), ...pages]) {
     const secondary = primary && byId.get(primary.splitWith ?? "");
     if (!primary || !secondary || primary === secondary ||
         Boolean(primary.unloaded) !== Boolean(secondary.unloaded) ||

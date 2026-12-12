@@ -9,7 +9,7 @@ import { tabDisplayTitle, tabFreshness } from "../../lib/tab-meta";
 import Favicon from "../common/Favicon.vue";
 import Icon from "../common/Icon.vue";
 
-const props = defineProps<{ tab: Tab; panes?: [Tab, Tab]; doomedIds?: string[] }>();
+const props = defineProps<{ tab: Tab; panes?: [Tab, Tab]; doomedIds?: ReadonlySet<string> }>();
 const emit = defineEmits<{ menu: [event: MouseEvent, tab: Tab] }>();
 const b = useBrowser();
 const primary = computed(() => props.panes?.[0] ?? props.tab);
@@ -27,7 +27,7 @@ const labels = computed(() => (props.panes ?? [props.tab]).map((tab) => {
     sleeping,
     audio: Boolean(b.audio[tab.id] || tab.muted),
     permission: b.permissionTabs.has(tab.id),
-    doomed: props.doomedIds?.includes(tab.id),
+    doomed: props.doomedIds?.has(tab.id),
     fade: tabFreshness(tab.lastActivated, b.now),
   };
 }));

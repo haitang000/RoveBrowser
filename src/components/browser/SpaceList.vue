@@ -41,7 +41,7 @@ const rows = computed(() => {
     outsideAgentGroup(pins.value),
     outsideAgentGroup(tabs.value),
     outsideAgentGroup(grouped.value.favorites),
-    b.state.activeTab,
+    () => b.state.activeTab,
     folders.value,
   );
 });
@@ -111,7 +111,7 @@ function stepClear() {
 // For a few seconds after a batch close the same spot offers Zigzag's Undo
 // instead of Clear, so the action and its reversal live in one place.
 const undoActive = computed(() => b.undoAvailable);
-const doomedIds = computed(() => previewing.value && !undoActive.value ? clearPlan.value.ids : undefined);
+const doomedIds = computed(() => previewing.value && !undoActive.value ? new Set(clearPlan.value.ids) : undefined);
 const clearLabel = computed(() =>
   undoActive.value ? "Undo" : clearPlan.value.faded ? "Clear Old" : "Clear",
 );

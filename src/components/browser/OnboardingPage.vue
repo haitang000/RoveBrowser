@@ -5,6 +5,7 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useBrowser } from "../../stores/browser";
 import { ONBOARDING_SITES, ONBOARDING_STEPS, otherFavorites, selectedSiteIds } from "../../lib/onboarding";
 import { MAX_FAVORITES } from "../../lib/favorites";
+import "../../styles/onboarding.css";
 import Icon from "../common/Icon.vue";
 import OnboardingLogo from "./OnboardingLogo.vue";
 import OnboardingGreeting from "./OnboardingGreeting.vue";

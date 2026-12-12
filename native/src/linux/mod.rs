@@ -37,6 +37,7 @@ type Sender = UnboundedSender<Event>;
 enum Event {
     Command(Command),
     Page(pages::Event),
+    OpenApp(String, url::Url),
     DismissSidebarMenu,
     UpdateDownloading(String),
     UpdateChecked(std::result::Result<updates::Check, String>),
@@ -284,6 +285,13 @@ impl App {
                         self.update_download = Some(download);
                     }
                     Err(message) => self.update_status("error", &message, None, None),
+                }
+            }
+            Event::OpenApp(id, url) => {
+                if self.state.visible_tab(&id) {
+                    let sender = self.sender.clone();
+                    crate::external_uri::confirm(&self.window, url, &self.state.settings.language,
+                        move |error| send(&sender, Event::Error(error)));
                 }
             }
             Event::Page(event) => match self.pages.handle(event, &mut self.state, &self.writer) {

@@ -8,6 +8,5 @@ import "./styles/downloads.css";
 import "./styles/palette.css";
 import "./styles/typography.css";
 import "./styles/animations.css";
-import "./styles/onboarding.css";
 import "./styles/new-tab.css";
 createApp(window.__ERA_POPUP__ ? PopupRoot : App).use(createPinia()).mount("#app");

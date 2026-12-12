@@ -201,14 +201,26 @@ impl Pages {
             settings.set_javascript_can_open_windows_automatically(false);
             settings.set_enable_back_forward_navigation_gestures(true);
         }
-        view.connect_decide_policy(|_, decision, kind| {
+        let sender = self.sender.clone();
+        let id = tab.id.clone();
+        view.connect_decide_policy(move |_, decision, kind| {
             if kind == PolicyDecisionType::NavigationAction {
                 let allowed = decision
                     .downcast_ref::<NavigationPolicyDecision>()
                     .and_then(|decision| decision.navigation_action())
-                    .and_then(|action| action.request())
-                    .and_then(|request| request.uri())
-                    .is_some_and(|url| allowed_navigation(&url));
+                    .is_some_and(|mut action| {
+                        let Some(url) = action.request().and_then(|request| request.uri()) else {
+                            return false;
+                        };
+                        if allowed_navigation(&url) {
+                            return true;
+                        }
+                        let gesture = action.is_user_gesture() && !action.is_redirect();
+                        if let Some(uri) = crate::external_uri::request(&url, gesture) {
+                            send(&sender, super::Event::OpenApp(id.clone(), uri));
+                        }
+                        false
+                    });
                 if !allowed {
                     decision.ignore();
                     return true;
@@ -238,8 +250,13 @@ impl Pages {
                     if let Some(url) = action
                         .request()
                         .and_then(|req| req.uri())
-                        .filter(|url| model::is_web(url))
                     {
+                        if !model::is_web(&url) {
+                            if let Some(uri) = crate::external_uri::request(&url, true) {
+                                send(&sender, super::Event::OpenApp(id.clone(), uri));
+                            }
+                            return None;
+                        }
                         send(
                             &sender,
                             super::Event::Command(Command::OpenAfter {

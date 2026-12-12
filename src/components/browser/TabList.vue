@@ -5,7 +5,7 @@ import { computed, ref } from "vue";
 import { useTabDrag } from "../../lib/tab-drag";
 import type { TabRow } from "../../lib/tab-rows";
 
-const props = defineProps<{ rows: TabRow[]; folders?: PinFolder[]; order?: string[]; doomedIds?: string[] }>();
+const props = defineProps<{ rows: TabRow[]; folders?: PinFolder[]; order?: string[]; doomedIds?: ReadonlySet<string> }>();
 const emit = defineEmits<{ menu: [event: MouseEvent, tab: Tab] }>();
 const group = ref<{ $el: HTMLElement }>();
 const drag = useTabDrag();

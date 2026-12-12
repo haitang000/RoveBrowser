@@ -10,6 +10,7 @@ mod agent_page;
 #[cfg(windows)]
 mod agent_tabs;
 mod bookmarks;
+mod external_uri;
 #[cfg(windows)]
 mod caption;
 #[cfg(windows)]

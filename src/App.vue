@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import { useBrowser } from "./stores/browser";
 import Sidebar from "./components/browser/Sidebar.vue";
 import SidebarResize from "./components/browser/SidebarResize.vue";
@@ -14,7 +14,6 @@ import FindBar from "./components/browser/FindBar.vue";
 import StatusToast from "./components/browser/StatusToast.vue";
 import ActionToast from "./components/browser/ActionToast.vue";
 import ErrorToast from "./components/browser/ErrorToast.vue";
-import OnboardingPage from "./components/browser/OnboardingPage.vue";
 import QuitDialog from "./components/browser/QuitDialog.vue";
 import Icon from "./components/common/Icon.vue";
 import { browserKey, browserKeyUp } from "./lib/browser-key";
@@ -26,6 +25,7 @@ import DownloadsPanel from "./components/browser/DownloadsPanel.vue";
 import BrowserMenu from "./components/browser/BrowserMenu.vue";
 import { shareSnapshot } from "./lib/state-snapshot";
 import { useChromeTransition } from "./lib/chrome-transition";
+const OnboardingPage = defineAsyncComponent(() => import("./components/browser/OnboardingPage.vue"));
 const b = useBrowser();
 const split = computed(() => !b.onboardingOpen && Boolean(b.splitPartner));
 const shell = ref<HTMLElement>();

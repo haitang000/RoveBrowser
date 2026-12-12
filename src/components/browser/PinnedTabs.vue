@@ -8,7 +8,7 @@ import type { TabRow } from "../../lib/tab-rows";
 import Icon from "../common/Icon.vue";
 import TabList from "./TabList.vue";
 
-const props = defineProps<{ spaceId: string; rows: TabRow[]; agentTab?: Tab; doomedIds?: string[] }>();
+const props = defineProps<{ spaceId: string; rows: TabRow[]; agentTab?: Tab; doomedIds?: ReadonlySet<string> }>();
 const emit = defineEmits<{ menu: [event: MouseEvent, tab: Tab] }>();
 const b = useBrowser();
 const drag = useTabDrag();

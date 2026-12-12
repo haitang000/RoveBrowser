@@ -211,6 +211,7 @@ enum Event {
     IconsRefreshed(Vec<(String, Option<String>)>),
     Shortcut(String, bool, isize),
     Open(String, String),
+    OpenApp(String, url::Url),
     PeekRequest(String, String, Option<Point>),
     PeekSurface(String, u64, Option<String>),
     Suggestions(u64, Vec<String>),
@@ -6695,6 +6696,15 @@ impl ApplicationHandler<Event> for App {
             }
             Event::Shortcut(key, shift, source) => self.shortcut(key, shift, source),
             Event::Open(id, url) => self.command(Command::OpenAfter { id, url }, Some(event_loop)),
+            Event::OpenApp(id, url) => {
+                if self.state.visible_tab(&id) && self.pages.get(&id).is_some_and(|p| p.visible.get()) {
+                    if let Some(owner) = self.window_hwnd() {
+                        if let Err(error) = crate::external_uri::confirm(owner, &url, &self.state.settings.language) {
+                            self.error(error);
+                        }
+                    }
+                }
+            }
             Event::Title(id, mut title) => {
                 if let Some((end, _)) = title.char_indices().nth(512) {
                     title.truncate(end);
@@ -7271,6 +7281,11 @@ fn register_page_events(
                     return Ok(());
                 }
                 if !model::is_web(&url) {
+                    let mut user = BOOL::default();
+                    args.IsUserInitiated(&mut user)?;
+                    if let Some(uri) = crate::external_uri::request(&url, user.as_bool()) {
+                        let _ = p.send_event(Event::OpenApp(source_id.clone(), uri));
+                    }
                     return Ok(());
                 }
                 let mut name = PWSTR::null();
@@ -7371,17 +7386,23 @@ fn register_page_events(
                     return Ok(());
                 }
                 local_navigation.set(None);
-                if host_navigation || !navigation.bookmarked.get()
-                    || kind != COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT
-                {
+                if host_navigation || kind != COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT {
                     return Ok(());
                 }
                 let mut user = BOOL::default();
                 let mut redirected = BOOL::default();
                 args.IsUserInitiated(&mut user)?;
                 args.IsRedirected(&mut redirected)?;
-                if user.as_bool()
-                    && !redirected.as_bool()
+                if !user.as_bool() || redirected.as_bool() {
+                    return Ok(());
+                }
+                // Keep app links out of tab history and show the prompt outside the callback.
+                if !model::is_web(&url) {
+                    if let Some(uri) = crate::external_uri::request(&url, true) {
+                        args.SetCancel(true)?;
+                        let _ = p.send_event(Event::OpenApp(source_id.clone(), uri));
+                    }
+                } else if navigation.bookmarked.get()
                     && crate::bookmarks::leaves_site(&navigation.current.borrow(), &url)
                 {
                     args.SetCancel(true)?;
