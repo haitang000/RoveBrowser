@@ -30,6 +30,14 @@ fn webkit_desktop_smoke() {
     until("Vue shell loaded through bundled protocol", || {
         js(&ui, "document.documentElement.dataset.platform === 'linux'") == Some(json!(true))
     });
+    assert!(!app.borrow().window.titlebar().unwrap().is_visible());
+    until("onboarding has draggable titlebar space", || {
+        !app.borrow().drag_regions.is_empty()
+    });
+    assert_eq!(
+        js(&ui, "[...document.querySelectorAll('.window-controls button svg')].filter(icon => getComputedStyle(icon).visibility === 'visible' && icon.getBoundingClientRect().width > 0).length"),
+        Some(json!(3))
+    );
     for step in ["hello", "bring", "spaces", "search", "sites", "ready"] {
         command(
             &ui,
@@ -147,7 +155,7 @@ fn webkit_desktop_smoke() {
     );
     command(&ui, json!({"type":"activate","id":other_id}));
 
-    command(&ui, json!({"type":"window","action":"close"}));
+    js(&ui, "document.querySelector('.window-close').click(), true");
     until("trusted UI can close the window", || {
         !app.borrow().window.is_visible()
     });

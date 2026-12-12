@@ -196,7 +196,7 @@ kbd {
 }
 /* Native caption ink shares the shell's live background. Keep only one set of
    glyphs while retaining the DOM buttons for layout and accessibility. */
-:root[data-native] .window-controls svg {
+:root[data-native]:not([data-platform="linux"]) .window-controls svg {
   visibility: hidden;
 }
 .browser-shell.glass {

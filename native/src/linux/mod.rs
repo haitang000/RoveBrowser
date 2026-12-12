@@ -26,7 +26,7 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
 };
-use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtUnix};
+use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
 
 const UI_URL: &str = "era://ui/index.html";
 static ASSETS: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../dist");
@@ -46,6 +46,7 @@ enum Event {
 
 struct App {
     window: gtk::Window,
+    drag_regions: Vec<Rect>,
     ui: WebView,
     pages: pages::Pages,
     downloads: downloads::Downloads,
@@ -109,6 +110,8 @@ impl App {
         })?;
         let window = gtk::Window::new(gtk::WindowType::Toplevel);
         window.set_title("Rove");
+        // A hidden custom titlebar keeps GTK's client-side resize borders and shadow.
+        window.set_titlebar(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0)));
         if let Ok(icon) =
             gtk::gdk_pixbuf::Pixbuf::from_read(Cursor::new(include_bytes!("../../assets/icon.png")))
         {
@@ -150,6 +153,7 @@ impl App {
 
         let mut app = Self {
             window: window.clone(),
+            drag_regions: Vec::new(),
             ui,
             pages,
             downloads,
@@ -169,6 +173,7 @@ impl App {
         };
         app.open_external_urls();
         let app = Rc::new(RefCell::new(app));
+        Self::connect_titlebar(&app);
         let weak = Rc::downgrade(&app);
         glib::MainContext::default().spawn_local(async move {
             while let Some(event) = receiver.next().await {
@@ -298,6 +303,73 @@ impl App {
         Ok(())
     }
 
+    fn toggle_maximize(&self) {
+        if self.window.is_maximized() {
+            self.window.unmaximize();
+        } else {
+            self.window.maximize();
+        }
+    }
+
+    fn connect_titlebar(app: &Rc<RefCell<Self>>) {
+        let ui = app.borrow().ui.webview();
+        let weak = Rc::downgrade(app);
+        let start = Cell::new(None);
+        ui.connect_event(move |view, event| {
+            use gdk::EventType::*;
+            use glib::Propagation::{Proceed, Stop};
+            match event.event_type() {
+                ButtonPress | DoubleButtonPress if event.button() == Some(1) => {
+                    start.set(None);
+                    let (Some(app), Some((x, y))) = (weak.upgrade(), event.coords()) else {
+                        return Proceed;
+                    };
+                    let Ok(app) = app.try_borrow() else {
+                        return Proceed;
+                    };
+                    if app.overlay
+                        || app.quit_pending
+                        || !app.drag_regions.iter().any(|r| {
+                            x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
+                        })
+                    {
+                        return Proceed;
+                    }
+                    if event.event_type() == DoubleButtonPress {
+                        app.toggle_maximize();
+                    } else {
+                        start.set(event.root_coords());
+                    }
+                    Stop
+                }
+                MotionNotify => {
+                    let Some((sx, sy)) = start.get() else {
+                        return Proceed;
+                    };
+                    // Wait for real movement so the compositor doesn't swallow double clicks.
+                    if !event
+                        .state()
+                        .is_some_and(|s| s.contains(gdk::ModifierType::BUTTON1_MASK))
+                    {
+                        start.set(None);
+                        return Proceed;
+                    }
+                    if let Some((x, y)) = event.root_coords() {
+                        if view.drag_check_threshold(sx as i32, sy as i32, x as i32, y as i32) {
+                            start.set(None);
+                            if let Some(window) = view.toplevel().and_downcast::<gtk::Window>() {
+                                window.begin_move_drag(1, x as i32, y as i32, event.time());
+                            }
+                        }
+                    }
+                    Stop
+                }
+                ButtonRelease if event.button() == Some(1) && start.take().is_some() => Stop,
+                _ => Proceed,
+            }
+        });
+    }
+
     fn command(&mut self, command: Command) -> Result<()> {
         if self.quit_pending
             && !matches!(
@@ -313,6 +385,7 @@ impl App {
                 Command::Ready
                     | Command::Presented
                     | Command::Window { .. }
+                    | Command::WindowChrome { .. }
                     | Command::QuitResponse { .. }
                     | Command::Overlay { .. }
                     | Command::Layout { .. }
@@ -349,7 +422,13 @@ impl App {
                 self.overlay = visible;
                 self.place_pages();
             }
-            Command::Window { action } if action == "close" => self.request_quit()?,
+            Command::WindowChrome { drag_regions, .. } => self.drag_regions = drag_regions,
+            Command::Window { action } => match action.as_str() {
+                "minimize" => self.window.iconify(),
+                "maximize" => self.toggle_maximize(),
+                "close" => self.request_quit()?,
+                _ => {}
+            },
             Command::QuitResponse { confirm, always } => {
                 self.quit_pending = false;
                 if confirm {
