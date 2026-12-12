@@ -5,7 +5,33 @@
       "draft": false,
       "prerelease": true,
       "body": "# Rove 0.1.6-beta1\n\n这是 Rove 0.1.6 的首个预发行版，适合提前体验；正式版仍是 0.1.5。\n\n## 新增与改进\n\n- **Linux x64 预览**：新增 WebKitGTK 版，支持工作区、侧栏标签、分屏、网页查找、下载、历史和会话恢复。修复打开侧栏右键菜单和编辑工作区时网页空白的问题。\n- **标签与分屏**：支持从 Peek 转入右侧分屏、把标签拖到左侧或右侧分屏，以及自定义对调左右分屏的快捷键。标签右键菜单可离线生成网页二维码。\n- **设置**：新增统一的语言页面；可设置新标签的位置和站点保持唤醒。下载自动归类与按住 Ctrl 显示工作区数字提示均为默认关闭的实验功能。\n- **更新和性能**：Windows 在检查后自动下载，等确认才重启；可为 Preview 和 Canary 分别选择下载来源。减少启动加载和 Windows 普通标签切换时的重复工作。\n\n## 下载\n\n- Windows x64 安装版：`Rove-0.1.6-beta1-windows-x64-setup.exe`\n- Windows x64 便携版：`Rove-0.1.6-beta1-windows-x64.zip`\n- Linux x64 便携版：`Rove-0.1.6-beta1-linux-x64.tar.gz`\n- 校验：Windows 使用 `SHA256SUMS.txt`；Linux 使用同名 `.sha256` 文件。\n\nWindows 需要 Edge WebView2 Evergreen Runtime。Linux 以 Debian 12（glibc 2.36）为最低构建基线，需要 GTK 3 和 WebKitGTK 4.1；解压后运行 `./rove`。\n\n此 Linux Beta 包采用手动更新。需要在「设置 → 关于 Rove」里检查、下载并确认安装的用户，请使用 [Linux Canary](https://github.com/haitang000/RoveBrowser/releases/tag/canary)；修复后的 Canary 更新器不依赖 `curl` 或 `tar` 命令。\n",
-      "assets": []
+      "assets": [
+        {
+          "name": "Rove-0.1.6-beta1-linux-x64.tar.gz",
+          "digest": "sha256:016e4ca37b9e1827b9f689f66e2a5ce2ce424f34f9c18a8b71effa66f0201ec8",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.6-beta1/Rove-0.1.6-beta1-linux-x64.tar.gz"
+        },
+        {
+          "name": "Rove-0.1.6-beta1-linux-x64.tar.gz.sha256",
+          "digest": "sha256:88c480509e90e1bbfb52f6327281d4bf1b3dfcaf0cb6c72b22e03dff588fdbfc",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.6-beta1/Rove-0.1.6-beta1-linux-x64.tar.gz.sha256"
+        },
+        {
+          "name": "Rove-0.1.6-beta1-windows-x64-setup.exe",
+          "digest": "sha256:f95a0f49352706a435216f6430e615188c8aa58c16e7bb418e8b9d543bc0bac6",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.6-beta1/Rove-0.1.6-beta1-windows-x64-setup.exe"
+        },
+        {
+          "name": "Rove-0.1.6-beta1-windows-x64.zip",
+          "digest": "sha256:5ec3f5f7364ea2175ac1429cd8dca6cf18f4f0e259a66fddccdaf2560ff1a035",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.6-beta1/Rove-0.1.6-beta1-windows-x64.zip"
+        },
+        {
+          "name": "SHA256SUMS.txt",
+          "digest": "sha256:b20764d54885f3884ac58f91e9e197735681135a1c50d438a97febaa00bbba40",
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.6-beta1/SHA256SUMS.txt"
+        }
+      ]
     },
     {
       "tag_name": "v0.1.5",
