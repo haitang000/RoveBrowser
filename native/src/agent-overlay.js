@@ -21,15 +21,13 @@
     section { position:absolute; width:max-content; max-width:min(260px,70vw); filter:drop-shadow(0 3px 12px #14253d35) }
     span { display:block; width:fit-content; max-width:100%; border-radius:6px; padding:0 6px;
       background:#007aff; color:white; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; unicode-bidi:plaintext }
-    span + span { margin-top:3px; background:#fffffff5; color:#586171; white-space:normal; overflow-wrap:anywhere;
-      display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical }
-    span.activity { padding:0 6px; border-radius:5px; color:transparent; background-color:white; box-shadow:0 0 0 3px white;
-      background-image:linear-gradient(100deg,#586171 28%,#a3afbf 46%,#586171 64%);
-      background-size:220% 100%; background-clip:text; animation:activity-shimmer 2.8s ease-in-out infinite }
+    .activity { position:relative; width:fit-content; max-width:100%; padding:3px 9px }
+    .backdrop { position:absolute; inset:0; border-radius:8px; background:white }
+    .step { position:relative; color:#586171; overflow:hidden; overflow-wrap:anywhere; unicode-bidi:plaintext;
+      display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; mask-size:250% 100% }
     main[data-pressed="true"] svg { transform:scale(.84) }
     svg { transition:transform 105ms cubic-bezier(.23,1,.32,1) }
-    @keyframes activity-shimmer { to { background-position-x:-220% } }
-    @media (prefers-reduced-motion:reduce) { span.activity { color:#586171; background:none; animation:none } svg { transition:none } }
+    @media (prefers-reduced-motion:reduce) { svg { transition:none } }
   `);
   root.adoptedStyleSheets = [sheet];
   const make = (tag, parent) => parent.appendChild(document.createElement(tag));
@@ -54,13 +52,12 @@
   cursor.append(svg);
   const labels = make("section", cursor);
   const name = make("span", labels);
-  const action = make("span", labels);
-  action.className = "activity";
-  if (reduce) {
-    action.style.color = "#586171";
-    action.style.backgroundImage = "none";
-    action.style.animation = "none";
-  }
+  const bubble = make("div", labels);
+  bubble.className = "activity";
+  const backdrop = make("div", bubble);
+  backdrop.className = "backdrop";
+  const action = make("div", bubble);
+  action.className = "step";
   document.documentElement.append(host);
 
   let x = innerWidth * .45, y = innerHeight * .48, timer;
@@ -81,6 +78,8 @@
   const onPointerUp = () => press(false);
   function close(id = scope) {
     if (id !== scope) return;
+    fade?.cancel();
+    resize?.cancel();
     clearTimeout(timer);
     window.removeEventListener("resize", place);
     window.removeEventListener("pagehide", onHide);
@@ -101,11 +100,54 @@
     ]);
     return true;
   }
+  let latest, fade, resize;
+  function replaceStep() {
+    // Size the background independently so the new text wraps only once.
+    const before = bubble.getBoundingClientRect();
+    action.textContent = latest;
+    place();
+    const after = bubble.getBoundingClientRect();
+    if (before.width === after.width && before.height === after.height) return 0;
+    resize = backdrop.animate([
+      { width: before.width + "px", height: before.height + "px" },
+      { width: after.width + "px", height: after.height + "px" },
+    ], { duration: 190, easing: "cubic-bezier(.23,1,.32,1)" });
+    // Give extra lines room to appear inside the growing background.
+    return after.height > before.height ? 80 : 0;
+  }
+  function sweep(entering, delay = 0) {
+    action.style.maskImage = entering
+      ? "linear-gradient(to right, black 40%, transparent 60%)"
+      : "linear-gradient(to right, transparent 40%, black 60%)";
+    fade = action.animate({ maskPosition: ["100% 0%", "0% 0%"] },
+      { duration: entering ? 210 : 150, delay, fill: "both" });
+    fade.onfinish = event => {
+      if (event.target !== fade) return;
+      fade.cancel();
+      fade = null;
+      action.style.maskImage = "";
+      if (entering) {
+        if (latest !== action.textContent) sweep(false);
+      } else {
+        const lead = replaceStep();
+        sweep(true, lead);
+      }
+    };
+  }
   function update(id, info) {
     if (id !== scope || !host.isConnected) return false;
     host.style.removeProperty("visibility");
     name.textContent = info.agent;
-    action.textContent = info.action;
+    latest = info.action ?? "";
+    if (reduce || matchMedia("(prefers-reduced-motion: reduce)").matches || !action.textContent) {
+      fade?.cancel();
+      resize?.cancel();
+      fade = null;
+      action.style.maskImage = "";
+      action.textContent = latest;
+    } else if (!fade && latest !== action.textContent) {
+      sweep(false);
+    }
     clearTimeout(timer);
     timer = setTimeout(close, 15000);
     place();
@@ -127,9 +169,18 @@
     });
     const duration = Math.min(480, 180 + distance * .32);
     const flight = cursor.animate(frames, { duration, easing: "cubic-bezier(.36,0,.18,1)" });
+    // Let the tail lag behind the tip on launch, then swing back as the cursor brakes.
+    const tilt = 8 * (dx - dy) / (Math.SQRT2 * Math.max(distance, 240));
+    const lean = svg.animate([
+      { rotate: "0deg", easing: "ease-out" },
+      { rotate: tilt + "deg", offset: .22, easing: "ease-in-out" },
+      { rotate: -tilt * .45 + "deg", offset: .57, easing: "ease-in-out" },
+      { rotate: "0deg" },
+    ], { duration });
     // A hidden or minimized WebView may suspend animation frames.
     await Promise.race([flight.finished.catch(() => {}), new Promise(resolve => setTimeout(resolve, duration + 80))]);
     flight.cancel();
+    lean.cancel();
   }
   window.addEventListener("resize", place);
   window.addEventListener("pagehide", onHide);

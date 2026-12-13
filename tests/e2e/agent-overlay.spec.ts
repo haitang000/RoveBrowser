@@ -27,36 +27,71 @@ test("MCP cursor follows an eased arc without intercepting page input", async ({
     const input = document.querySelector("input")!;
     const motion = __roveActivity.move(input);
     const cursor = root.querySelector("main");
+    const arrow = cursor.querySelector("svg");
+    const lean = arrow.getAnimations()[0].effect.getKeyframes().map((frame: Keyframe) => parseFloat(String(frame.rotate)));
     const frames = cursor.getAnimations()[0].effect.getKeyframes();
     const [a, m, b] = [0, 12, 24].map(i => new DOMMatrix(frames[i].transform));
     await motion;
     const rect = input.getBoundingClientRect();
     return {
+      lean,
+      resting: getComputedStyle(arrow).rotate,
       bend: Math.hypot(m.m41 - (a.m41 + b.m41)/2, m.m42 - (a.m42 + b.m42)/2),
       target: [rect.x + rect.width / 2, rect.y + rect.height / 2],
       end: [b.m41, b.m42],
-      labels: root.querySelector("section").textContent,
       hit: document.elementFromPoint(b.m41, b.m42) === input,
       hosts: document.querySelectorAll("html > div").length,
     };
   });
   expect(result.hosts).toBe(1);
+  expect(result.lean[1]).toBeGreaterThan(0);
+  expect(result.lean[2]).toBeLessThan(0);
+  expect(result.resting).toBe("none");
   expect(result.bend).toBeGreaterThan(10);
   expect(result.end).toEqual(result.target);
-  expect(result.labels).toBe("ChatGPT填写搜索框");
+  const labels = () => page.evaluate(() => {
+    const section = (window as any).root.querySelector("section");
+    return [section.textContent, section.getAnimations({ subtree: true }).length];
+  });
+  await expect.poll(labels).toEqual(["ChatGPT填写搜索框", 0]);
+  await show("正在搜索");
+  await show("查看结果");
+  await expect.poll(labels).toEqual(["ChatGPT查看结果", 0]);
+  const longStep = "正在检查页面中的按钮和输入框，确认它们在不同窗口宽度下都能正常显示";
+  const sizes = await page.evaluate(async action => {
+    const { root, __roveActivity } = window as any;
+    const background = root.querySelector(".backdrop");
+    const measure = () => [background.offsetWidth, background.offsetHeight];
+    const start = measure();
+    __roveActivity.update("test", { agent: "ChatGPT", action });
+    const exit = root.querySelector(".step").getAnimations()[0];
+    await new Promise(resolve => exit.addEventListener("finish", resolve, { once: true }));
+    const resize = background.getAnimations()[0];
+    resize.pause();
+    resize.currentTime = resize.effect.getTiming().duration / 4;
+    const middle = measure();
+    resize.finish();
+    return [start, middle, measure()];
+  }, longStep);
+  for (const axis of [0, 1]) {
+    expect(sizes[1][axis]).toBeGreaterThan(sizes[0][axis]);
+    expect(sizes[1][axis]).toBeLessThan(sizes[2][axis]);
+  }
+  await expect.poll(labels).toEqual(["ChatGPT" + longStep, 0]);
   expect(result.hit).toBe(true);
   await page.mouse.click(result.end[0], result.end[1]);
   await page.keyboard.type("user input");
   await expect(page.locator("input")).toHaveValue("user input");
   await page.emulateMedia({ reducedMotion: "reduce" });
+  await show("完成");
   const reduced = await page.evaluate(async () => {
     const { root, __roveActivity } = window as any;
     await __roveActivity.move(document.querySelector("button"));
     const cursor = root.querySelector("main");
     const rect = cursor.getBoundingClientRect();
-    return [cursor.getAnimations().length, rect.x, rect.y];
+    return [cursor.getAnimations({ subtree: true }).length, rect.x, rect.y, cursor.querySelector(".activity").textContent];
   });
-  expect(reduced).toEqual([0, 640, 410]);
+  expect(reduced).toEqual([0, 640, 410, "完成"]);
   await page.evaluate(() => (window as any).__roveActivity.close("test"));
   await expect(page.locator("html > div")).toHaveCount(0);
 });
