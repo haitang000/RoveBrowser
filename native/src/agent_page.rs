@@ -149,6 +149,7 @@ impl Execution {
         params["expires"] = json!(expires);
         params["minimized"] = json!(self.minimized);
         params["scope"] = json!(self.scope.map(|scope| scope.to_string()));
+        let input_session = frame.and_then(|frame| frame.session.clone());
         let request = self.clone();
         let reply: Reply = Rc::new(move |result| {
             let Some(mut value) = result else {
@@ -160,6 +161,7 @@ impl Execution {
                 let done = request.clone();
                 input.clone().send(
                     &request.core,
+                    input_session.clone(),
                     request.guard.clone(),
                     Rc::new(move |result| {
                         done.finish(result.ok_or(if Instant::now() >= done.deadline {
@@ -302,7 +304,14 @@ fn parameters(command: PageCommand) -> Result<Operation, &'static str> {
             if text.len() > MAX_FILL_BYTES {
                 return Err("text_too_large");
             }
-            (snapshot, element, json!({"op": "fill", "text": text}))
+            let snapshot = Uuid::parse_str(&snapshot).map_err(|_| "invalid_element")?;
+            if element == 0 {
+                return Err("invalid_element");
+            }
+            return Ok(Operation::Script {
+                params: json!({"op": "fill", "snapshot": snapshot.to_string(), "element": element, "text": text}),
+                input: Some(Rc::new(Input::fill(&text))),
+            });
         }
         PageCommand::Scroll { dx, dy, .. } => {
             if dx.unsigned_abs() > MAX_SCROLL || dy.unsigned_abs() > MAX_SCROLL {

@@ -8,8 +8,7 @@ use std::rc::Rc;
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
 
 pub struct Input {
-    method: &'static str,
-    steps: Vec<Value>,
+    steps: Vec<(&'static str, Value)>,
 }
 
 impl Input {
@@ -36,9 +35,23 @@ impl Input {
             down["text"] = json!(text);
         }
         Ok(Self {
-            method: "Input.dispatchKeyEvent",
-            steps: vec![down, up],
+            steps: vec![
+                ("Input.dispatchKeyEvent", down),
+                ("Input.dispatchKeyEvent", up),
+            ],
         })
+    }
+
+    pub fn fill(text: &str) -> Self {
+        let select_all = Self::key("a", &[KeyModifier::Ctrl]).expect("fixed key is valid");
+        let mut steps = select_all.steps;
+        if text.is_empty() {
+            let backspace = Self::key("Backspace", &[]).expect("fixed key is valid");
+            steps.extend(backspace.steps);
+        } else {
+            steps.push(("Input.insertText", json!({"text": text})));
+        }
+        Self { steps }
     }
 
     pub fn pointer(event: PointerEvent) -> Result<(Self, Value), &'static str> {
@@ -127,19 +140,31 @@ impl Input {
         };
         Ok((
             Self {
-                method: "Input.dispatchMouseEvent",
-                steps,
+                steps: steps.into_iter().map(|step| ("Input.dispatchMouseEvent", step)).collect(),
             },
             points,
         ))
     }
 
-    pub fn send(self: Rc<Self>, core: &ICoreWebView2, guard: Guard, reply: Reply) {
-        self.send_step(core, guard, reply, 0);
+    pub fn send(
+        self: Rc<Self>,
+        core: &ICoreWebView2,
+        session: Option<String>,
+        guard: Guard,
+        reply: Reply,
+    ) {
+        self.send_step(core, session, guard, reply, 0);
     }
 
-    fn send_step(self: Rc<Self>, core: &ICoreWebView2, guard: Guard, reply: Reply, index: usize) {
-        let Some(step) = self.steps.get(index) else {
+    fn send_step(
+        self: Rc<Self>,
+        core: &ICoreWebView2,
+        session: Option<String>,
+        guard: Guard,
+        reply: Reply,
+        index: usize,
+    ) {
+        let Some((method, step)) = self.steps.get(index) else {
             reply(Some(json!({"applied": true})));
             return;
         };
@@ -150,15 +175,20 @@ impl Input {
         let next_core = core.clone();
         protocol(
             core,
-            None,
-            self.method,
+            session.as_deref(),
+            method,
             step.clone(),
             Rc::new(move |value| {
                 if value.is_none() {
                     reply(None);
                 } else {
-                    self.clone()
-                        .send_step(&next_core, guard.clone(), reply.clone(), index + 1);
+                    self.clone().send_step(
+                        &next_core,
+                        session.clone(),
+                        guard.clone(),
+                        reply.clone(),
+                        index + 1,
+                    );
                 }
             }),
         );

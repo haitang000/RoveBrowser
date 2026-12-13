@@ -50,6 +50,7 @@
         !element.parentElement?.isContentEditable) {
       return "editable";
     }
+    if (["textbox", "searchbox"].includes(element.getAttribute("role"))) return "text";
     return element.matches("a[href],button,summary") || ROLES.has(element.getAttribute("role"))
       ? "click" : null;
   }
@@ -271,7 +272,22 @@
 
   if (params.op === "key") {
     const active = document.activeElement;
-    return focusAllowed(active) && element.contains(active) ? { result: {} } : error("focus_rejected");
+    return focusAllowed(active) && (element === active || element.contains(active))
+      ? { result: {} } : error("focus_rejected");
+  } else if (params.op === "fill") {
+    if (!focusAllowed(document.activeElement) ||
+        !(element === document.activeElement || element.contains(document.activeElement))) {
+      return error("focus_rejected");
+    }
+    if (entry.editable) {
+      const selection = document.getSelection();
+      if (!selection || !element.contains(document.activeElement)) return error("edit_rejected");
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+    return { result: { nativeInput: true } };
   } else if (params.op === "click") {
     HTMLElement.prototype.click.call(element);
   } else if (params.op === "select") {
@@ -283,18 +299,15 @@
     range.selectNodeContents(element);
     selection.removeAllRanges();
     selection.addRange(range);
-    // Use Chromium's editing command so the editor receives an input event and
-    // the change is in its undo history.
-    if ((!range.collapsed || params.text) &&
-        !document.execCommand(params.text ? "insertText" : "delete", false, params.text)) {
-      return error("edit_rejected");
-    }
-  } else {
+  } else if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
     const prototype = element instanceof HTMLTextAreaElement
       ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     // The native setter lets framework input listeners see the change.
     Object.getOwnPropertyDescriptor(prototype, "value").set.call(element, params.text);
     dispatchEdit(element);
+  } else {
+    // ARIA textboxes backed by custom editors often only react to trusted keys.
+    return { result: { nativeInput: true } };
   }
   return { result: { applied: true } };
 }
