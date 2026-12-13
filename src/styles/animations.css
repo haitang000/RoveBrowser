@@ -30,13 +30,16 @@ html[data-reduce-motion="true"] :is(.bubble-enter-active, .bubble-leave-active) 
   }
   :root:not([data-reduce-motion="true"]) :is(.sidebar-card-enter-active, .sidebar-card-leave-active) {
     overflow: clip;
+    filter: blur(0);
     transition: grid-template-rows var(--motion-standard) var(--ease-out),
-      margin-block var(--motion-standard) var(--ease-out), opacity var(--motion-selection) ease;
+      margin-block var(--motion-standard) var(--ease-out), opacity var(--motion-selection) ease,
+      filter var(--motion-selection) var(--ease-out);
   }
   :root:not([data-reduce-motion="true"]) :is(.sidebar-card-enter-from, .sidebar-card-leave-to) {
     grid-template-rows: minmax(0, 0fr);
     margin-block: 0;
     opacity: 0;
+    filter: blur(6px);
   }
   :root:not([data-reduce-motion="true"], [data-animations-off~="mediaCard"]) .sidebar-card-move {
     transition: transform var(--motion-standard) var(--ease-out);
