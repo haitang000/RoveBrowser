@@ -92,6 +92,7 @@ function activate() {
           <Favicon v-else :url="label.tab.url" :favicon="label.tab.favicon" />
         </span>
         <span class="tab-title">{{ label.title }}</span>
+        <span v-if="label.tab.id === b.agentActiveTab" class="agent-badge">Agent</span>
         <span v-if="label.permission" class="tab-permission-dot" :title="b.t('有权限请求')" aria-hidden="true" />
         <button
           v-if="label.audio"
@@ -118,5 +119,27 @@ function activate() {
 </template>
 
 <style scoped>
+.agent-badge {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  padding: 0 6px;
+  color: white;
+  background: #007aff;
+  border-radius: 6px;
+  font: 500 12px/20px "Segoe UI", sans-serif;
+}
+.agent-badge::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border: 2px dotted currentColor;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduce-motion="true"]) .agent-badge::before { animation: agent-spin 1.8s linear infinite; }
+}
+@keyframes agent-spin { to { transform: rotate(360deg); } }
 .tab-permission-dot { flex: 0 0 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 </style>

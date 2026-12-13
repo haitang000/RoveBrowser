@@ -56,7 +56,7 @@ async function rpc(method, params) {
   }
 }
 async function call(name, args = {}, error) {
-  const { result } = await rpc("tools/call", { name, arguments: args });
+  const { result } = await rpc("tools/call", { name, arguments: { agent: "Smoke Agent", action: "Testing " + name, ...args } });
   assert.ok(result, `Expected a tool result from ${name}`);
   const text = result.content[0].text;
   assert.equal(result.isError, Boolean(error), text);
@@ -78,7 +78,14 @@ try {
   assert.match(initialized.result.instructions, /do not switch to Chrome/i);
   assert.match(initialized.result.instructions, /do not silently fall back/i);
   helper.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
-  assert.equal((await rpc("tools/list")).result.tools.length, 5);
+  const tools = (await rpc("tools/list")).result.tools;
+  assert.equal(tools.length, 5);
+  for (const tool of tools) {
+    for (const key of ["agent", "action"]) assert.ok(tool.inputSchema.required.includes(key));
+  }
+  for (const args of [{}, { agent: " ", action: "test" }, { agent: "A", action: "a".repeat(81) }]) {
+    assert.equal((await rpc("tools/call", { name: "rove_shared_tab", arguments: args })).error.code, -32602);
+  }
   async function waitForManualAccess() {
     await waitFor(async () => {
       await call("rove_shared_tab", {}, /tab_not_shared/);
@@ -93,6 +100,7 @@ try {
   const send = command => ui.evaluate(command => window.ipc.postMessage(JSON.stringify(command)), command);
   const menu = ui.getByRole("button", { name: "浏览器菜单", exact: true });
   const stop = popup.getByRole("menuitem", { name: "停止与 MCP 共享", exact: true });
+  const badge = ui.locator(".agent-badge");
   const agentGroup = ui.locator(".pinned-area").getByRole("tablist", { name: "Agent 操作中", exact: true });
   const regularTabs = ui.getByRole("tablist", { name: "标签页", exact: true });
   async function share() {
@@ -101,24 +109,18 @@ try {
     await expect(item).toBeVisible();
     await item.click();
     await waitFor(() => call("rove_shared_tab"), "manual MCP grant");
-    await expect(agentGroup).toBeVisible();
+    await expect(badge).toBeVisible();
   }
   await expect(ui.getByRole("tab", { name: "Rove Codex fixture" })).toBeVisible();
   await expect(ui.getByRole("button", { name: "刷新", exact: true })).toBeVisible();
   // Let the initial WebView2 focus handoff finish before opening the native popup.
   await delay(750);
-  await expect(agentGroup).toHaveCount(0);
+  await expect(badge).toHaveCount(0);
   await share();
   const tab = await call("rove_shared_tab");
   assert.equal(tab.url, url);
   const tabSelector = `[data-tab-id="${tab.id}"]`;
-  await expect(agentGroup.locator(tabSelector)).toBeVisible();
-  await expect(regularTabs.locator(tabSelector)).toHaveCount(0);
-  const agentGroupToggle = ui.locator("[data-agent-pin-group] > summary");
-  await agentGroupToggle.click();
-  await expect(agentGroup).toBeHidden();
-  await agentGroupToggle.click();
-  await expect(agentGroup.locator(tabSelector)).toBeVisible();
+  await expect(regularTabs.locator(tabSelector).locator(".agent-badge")).toBeVisible();
   await call("rove_snapshot", { id: "other-tab" }, /tab_not_shared/);
   const frame = await rpc("tools/call", { name: "rove_snapshot", arguments: { id: tab.id, frame: "other-frame" } });
   assert.equal(frame.error.code, -32602);
@@ -132,6 +134,10 @@ try {
     delay(350).then(() => send({ type: "overlay", visible: false })),
   ]);
   assert.match(recovered.text, /Shared test page/);
+  const visibleTarget = label => ({ id: tab.id, snapshot: recovered.snapshot, element: recovered.elements.find(entry => entry.label === label).element });
+  await call("rove_fill", { ...visibleTarget("Message"), text: "visible" });
+  await call("rove_click", visibleTarget("Apply message"));
+  assert.match((await call("rove_snapshot", { id: tab.id })).text, /Applied visible/);
   // Inspect the fixture's native window independently of DOM visibility.
   const windowState = (restore = false) => execFileSync("powershell.exe", [
     "-NoProfile", "-NonInteractive", "-Command",
@@ -148,6 +154,7 @@ try {
   assert.equal(windowState(), "True");
   assert.equal((await call("rove_shared_tab")).id, tab.id);
   const snapshot = await call("rove_snapshot", { id: tab.id });
+  assert.doesNotMatch(snapshot.text, /Smoke Agent|Testing rove/);
   assert.match(snapshot.text, /Shared test page/);
   const target = label => ({ id: tab.id, snapshot: snapshot.snapshot, element: snapshot.elements.find(entry => entry.label === label).element });
   await call("rove_fill", { ...target("Message"), text: "hello" });
@@ -162,14 +169,18 @@ try {
   assert.equal(windowState(), "False");
   await menu.click();
   await stop.click();
-  await expect(agentGroup).toHaveCount(0);
+  await expect(badge).toHaveCount(0);
   await expect(regularTabs.locator(tabSelector)).toBeVisible();
   await call("rove_snapshot", { id: tab.id }, /tab_not_shared/);
   await share();
   await call("rove_click", { ...target("Apply message"), snapshot: latest.snapshot }, /stale_snapshot/);
+  await ui.keyboard.press("Escape");
+  await expect(badge).toHaveCount(0);
+  await call("rove_shared_tab", {}, /tab_not_shared/);
+  await share();
   await send({ type: "navigate", id: tab.id, url: url.replace("127.0.0.1", "localhost") });
   await expect(stop).toHaveCount(0);
-  await expect(agentGroup).toHaveCount(0);
+  await expect(badge).toHaveCount(0);
   await call("rove_shared_tab", {}, /tab_not_shared/);
 
   const spaceId = "personal";
@@ -190,7 +201,7 @@ try {
   await expect(agentGroup.locator(tabSelector)).toHaveAttribute("data-bookmark-id", bookmarkId);
   await send({ type: "new", url });
   await expect(stop).toHaveCount(0);
-  await expect(agentGroup).toHaveCount(0);
+  await expect(badge).toHaveCount(0);
   await expect(folder).toHaveAttribute("aria-expanded", "false");
   await folder.click();
   await expect(savedRow).toHaveAttribute("data-bookmark-id", bookmarkId);
@@ -201,10 +212,10 @@ try {
   await menu.click();
   await expect(popup.getByRole("menuitem", { name: "管理 MCP 网站访问", exact: true })).toBeVisible();
   await popup.keyboard.press("Escape");
-  await expect(agentGroup).toHaveCount(0);
+  await expect(badge).toHaveCount(0);
   const automaticTab = await waitFor(() => call("rove_shared_tab"), "visible tab after closing the menu");
   assert.equal(automaticTab.url, url);
-  await expect(agentGroup.locator(`[data-tab-id="${automaticTab.id}"]`)).toBeVisible();
+  await expect(regularTabs.locator(`[data-tab-id="${automaticTab.id}"] .agent-badge`)).toBeVisible();
   await send({ type: "window", action: "minimize" });
   await delay(500);
   assert.equal(windowState(), "True");
@@ -215,7 +226,7 @@ try {
   assert.equal(windowState(), "True");
   windowState(true);
   await delay(500);
-  await expect(agentGroup).toHaveCount(0);
+  await expect(badge).toHaveCount(0);
   await call("rove_shared_tab", {}, /tab_not_shared/);
 
   const allowAll = ui.getByRole("switch", { name: "允许 MCP 访问所有网站" });
@@ -265,6 +276,10 @@ try {
   await expect(blocklist.getByRole("listitem")).toHaveCount(0);
   await send({ type: "new", url: localUrl });
   await waitFor(async () => (await call("rove_shared_tab")).url === localUrl, "automatic access to an allowlisted site");
+  await expect(badge).toBeVisible();
+  await ui.keyboard.press("Escape");
+  await expect(badge).toHaveCount(0);
+  await call("rove_shared_tab", {}, /agent_cancelled/);
   await send({ type: "new", url });
   await waitFor(async () => {
     await call("rove_shared_tab", {}, /tab_not_shared/);

@@ -25,7 +25,16 @@ pub enum Command {
 #[serde(tag = "op", deny_unknown_fields)]
 pub enum CodexCommand {
     #[serde(rename = "codex_shared_tab")]
-    SharedTab {},
+    SharedTab { activity: Activity },
+    #[serde(rename = "codex_page")]
+    Page { activity: Activity, command: PageCommand },
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Activity {
+    pub agent: String,
+    pub action: String,
 }
 
 #[derive(Debug, Deserialize)]

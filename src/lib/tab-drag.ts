@@ -488,7 +488,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     // An acknowledgement can arrive after a new press has already started.
     if (state.value?.dragging === false) reset();
   });
-  watch([() => b.state.activeSpace, () => b.state.sidebarCollapsed, () => b.spaceFormOpen, () => b.codexSharedTab], reset);
+  watch([() => b.state.activeSpace, () => b.state.sidebarCollapsed, () => b.spaceFormOpen, () => b.agentActiveTab], reset);
   onMounted(() => {
     document.addEventListener("pointerdown", allowClick, true);
     document.addEventListener("pointermove", move);

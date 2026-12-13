@@ -16,8 +16,8 @@ const b = useBrowser(), list = ref<HTMLElement>();
 const space = computed(() => b.state.spaces.find((s) => s.id === props.spaceId));
 const pages = computed(() => b.state.tabs.filter((t) => t.spaceId === props.spaceId));
 const agentTab = computed(() => {
-  const id = b.codexSharedTab;
-  return id ? pages.value.find((tab) => tab.id === id) : undefined;
+  const id = b.agentActiveTab;
+  return id ? pages.value.find((tab) => tab.id === id && (tab.pinned || tab.bookmarkId)) : undefined;
 });
 const grouped = computed(() => {
   const regular: Tab[] = [], favorites: Tab[] = [];

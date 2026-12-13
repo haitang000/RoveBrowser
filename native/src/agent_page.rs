@@ -22,7 +22,21 @@ const MAX_SELECTED_OPTIONS: usize = 32;
 const SCRIPT: &str = include_str!("agent-page.js");
 const WORLD: &str = "Rove Agent Page";
 
+const OVERLAY: &str = include_str!("agent-overlay.js");
+
+pub fn show_activity(view: &WebView, access: McpAccess) {
+    let config = access.overlay;
+    web_script::evaluate(&view.webview(), WORLD, format!("({OVERLAY})({config}); true"),
+        move || (access.allowed)(), Rc::new(|_| {}));
+}
+
+pub fn hide_activity(view: &WebView, scope: Uuid) {
+    web_script::evaluate(&view.webview(), WORLD,
+        format!("globalThis.__roveActivity?.close('{scope}')"), || true, Rc::new(|_| {}));
+}
+
 pub struct McpAccess {
+    pub overlay: Value,
     pub scope: Uuid,
     pub allowed: Guard,
     pub minimized: bool,
@@ -51,6 +65,7 @@ pub fn run(
     let root_url = url.to_owned();
     let scope = access.as_ref().map(|a| a.scope);
     let minimized = access.as_ref().is_some_and(|a| a.minimized);
+    let overlay = access.as_ref().map(|a| a.overlay.clone());
     let guard: Guard = Rc::new(move || {
         let mut visible = BOOL::default();
         let mut url = PWSTR::null();
@@ -67,6 +82,7 @@ pub fn run(
         guard,
         scope,
         minimized,
+        overlay,
         deadline,
         reply,
     });
@@ -113,6 +129,7 @@ struct Execution {
     guard: Guard,
     scope: Option<Uuid>,
     minimized: bool,
+    overlay: Option<Value>,
     deadline: Instant,
     reply: SyncSender<Response>,
 }
@@ -132,7 +149,6 @@ impl Execution {
         params["expires"] = json!(expires);
         params["minimized"] = json!(self.minimized);
         params["scope"] = json!(self.scope.map(|scope| scope.to_string()));
-        let expression = format!("({SCRIPT})({params})");
         let request = self.clone();
         let reply: Reply = Rc::new(move |result| {
             let Some(mut value) = result else {
@@ -157,6 +173,37 @@ impl Execution {
                 request.finish(result);
             }
         });
+        let mut expression = format!("({SCRIPT})({params})");
+        if let Some(config) = &self.overlay {
+            let show = format!("({OVERLAY})({config});");
+            if !self.minimized && matches!(params["op"].as_str(), Some("click" | "fill")) {
+                // Re-enter through the native guard after the animation. A revoked
+                // grant must never commit a click queued before Escape.
+                params["prepare"] = json!(true);
+                let preview = format!("{show}({SCRIPT})({params})");
+                let request = self.clone();
+                let guard = self.guard.clone();
+                let prepared: Reply = Rc::new(move |result| {
+                    if !result.as_ref().is_some_and(|v| v["result"].is_object()) {
+                        reply(result);
+                        return;
+                    }
+                    let guard = request.guard.clone();
+                    let done = reply.clone();
+                    web_script::evaluate(&request.core, WORLD, expression.clone(), move || guard(),
+                        Rc::new(move |mut result| {
+                            // Preparation may already have scrolled. Don't replay it.
+                            if let Some(v) = result.as_mut().filter(|v| v["error"] == "tab_not_visible") {
+                                v["error"] = json!("page_changed");
+                            }
+                            done(result);
+                        }));
+                });
+                web_script::evaluate(&self.core, WORLD, preview, move || guard(), prepared);
+                return;
+            }
+            expression.insert_str(0, &show);
+        }
         if let Some(frame) = frame {
             web_script::evaluate_frame(
                 &self.core,

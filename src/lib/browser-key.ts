@@ -48,6 +48,11 @@ export function browserKey(b: ReturnType<typeof useBrowser>, e: KeyboardEvent) {
     b.send({ type: "readerClose" });
     return;
   }
+  if (e.key === "Escape" && b.agentActiveTab && !b.peek && !b.overlay && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+    e.preventDefault();
+    b.send({ type: "codexStopSharing" });
+    return;
+  }
   // Ctrl+J opens/downloads panel, like Chrome. Fixed rather than a settings
   // binding, alongside page zoom, since it is a browser convention.
   if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "j") {

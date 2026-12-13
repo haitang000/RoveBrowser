@@ -132,6 +132,7 @@ pub fn evaluate_frame(
                 "contextId": context,
                 "expression": expression,
                 "returnByValue": true,
+                "awaitPromise": true,
                 "timeout": 3000,
             });
             let result_reply = reply.clone();

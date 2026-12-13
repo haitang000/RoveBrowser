@@ -527,6 +527,7 @@ struct App {
     agent_data: PathBuf,
     codex_profile: PathBuf,
     codex_listener: Option<crate::codex_mcp::Listener>,
+    cancelled_mcp_tab: Option<String>,
     codex_grant: Option<crate::codex_mcp::Grant>,
     updating: bool,
     update_task: Option<UpdateTask>,
@@ -760,6 +761,7 @@ pub fn run(update_message: Option<String>) -> Result<(), Box<dyn std::error::Err
         agent_data,
         codex_profile: std::path::absolute(&data)?,
         codex_listener: None,
+        cancelled_mcp_tab: None,
         codex_grant: None,
         updating: false,
         update_task: None,
@@ -4259,6 +4261,12 @@ impl App {
     fn shortcut(&mut self, key: String, shift: bool, source: isize) {
         if self.quit_pending { return; }
         if !self.state.onboarding.completed { return; }
+        if key == "cancelMcp" {
+            if self.codex_grant.as_ref().is_some_and(|g| g.displaying_activity() && self.page_with_handle(&g.tab, source).is_some()) {
+                self.command(Command::CodexStopSharing, None);
+            }
+            return;
+        }
         if key == crate::settings::COPY_SCREENSHOT_SHORTCUT {
             if !self.overlay {
                 self.start_screenshot(Some(HWND(source as *mut _)), true);
@@ -4909,12 +4917,18 @@ impl App {
     }
 
     fn stop_codex_share(&mut self) {
-        if self.codex_grant.take().is_some() {
+        if let Some(grant) = self.codex_grant.take() {
+            if let Some(page) = self.pages.get(&grant.tab) {
+                crate::agent_page::hide_activity(&page.view, grant.scope);
+            }
             self.publish_codex();
         }
     }
 
     fn reconcile_codex_share(&mut self) {
+        if self.cancelled_mcp_tab.as_ref() != Some(&self.state.active_tab) {
+            self.cancelled_mcp_tab = None;
+        }
         if self.codex_grant.as_ref().is_some_and(|grant| {
             self.quit_pending || self.updating || !self.state.onboarding.completed
                 || self.state.active().is_none_or(|tab| {
@@ -4974,6 +4988,7 @@ impl App {
         }
         let Some(grant) = crate::codex_mcp::Grant::new(id, &url, false) else { return; };
         if !self.ensure_codex_listener() { return; }
+        self.cancelled_mcp_tab = None;
         self.codex_grant = Some(grant);
         self.publish_codex();
     }
@@ -4990,11 +5005,12 @@ impl App {
             })
     }
 
-    fn codex_target(&mut self, id: &str) -> Result<(&Page, String, &crate::codex_mcp::Grant), &'static str> {
+    fn codex_target(&mut self, id: &str, activity: agent_bridge::Activity) -> Result<(&Page, String, crate::agent_page::McpAccess), &'static str> {
         self.reconcile_codex_share();
         let tab = self.state.active().filter(|tab| tab.id == id).ok_or("tab_not_shared")?;
         let access = self.state.settings.codex_access.for_url(&tab.url);
         if access == SiteAccess::Blocked { return Err("site_blocked"); }
+        if self.cancelled_mcp_tab.as_deref() == Some(id) { return Err("agent_cancelled"); }
         if access == SiteAccess::Automatic && self.codex_grant.is_none() {
             let (_, url) = self.agent_page_target(id)?;
             self.codex_grant = crate::codex_mcp::Grant::new(id.to_owned(), &url, true);
@@ -5003,7 +5019,8 @@ impl App {
         let grant = self.codex_grant.as_ref().ok_or("tab_not_shared")?;
         let (page, url) = self.agent_page_target(id)?;
         if !grant.allows(id, &url) { return Err("tab_not_shared"); }
-        Ok((page, url, grant))
+        self.emit(json!({"type":"codexActivity","id":id}));
+        Ok((page, url, grant.access(self.minimized_mcp_tab(), activity, &self.state.settings)))
     }
 
     fn command(&mut self, mut c: Command, event_loop: Option<&ActiveEventLoop>) {
@@ -5220,6 +5237,9 @@ impl App {
                 return;
             }
             Command::CodexStopSharing => {
+                if self.codex_grant.as_ref().is_some_and(|g| g.automatic) {
+                    self.cancelled_mcp_tab = Some(self.state.active_tab.clone());
+                }
                 self.stop_codex_share();
                 return;
             }
@@ -6422,17 +6442,20 @@ impl ApplicationHandler<Event> for App {
                 } else if !self.ready || !self.state.onboarding.completed || self.quit_pending || self.updating {
                     Err("unavailable")
                 } else {
-                    let minimized = self.minimized_mcp_tab();
+                    use agent_bridge::CodexCommand;
                     match request.command {
-                        AgentCommand::Codex(_) => {
+                        AgentCommand::Codex(CodexCommand::SharedTab { activity }) => {
                             let id = self.state.active_tab.clone();
                             let title = self.state.active().map(|tab| tab.title.chars().take(512).collect::<String>());
-                            self.codex_target(&id).map(|(_, url, _)| json!({"id":id,"url":url,"title":title}))
+                            self.codex_target(&id, activity).map(|(page, url, access)| {
+                                crate::agent_page::show_activity(&page.view, access);
+                                json!({"id":id,"url":url,"title":title})
+                            })
                         }
-                        AgentCommand::Page(command) => match self.codex_target(command.tab_id()) {
-                            Ok((page, url, grant)) => {
+                        AgentCommand::Codex(CodexCommand::Page { activity, command }) => match self.codex_target(command.tab_id(), activity) {
+                            Ok((page, url, access)) => {
                                 crate::agent_page::run(&page.view, &page.agent_frames, &url, command,
-                                    request.deadline, request.reply, Some(grant.access(minimized)));
+                                    request.deadline, request.reply, Some(access));
                                 return;
                             }
                             Err(code) => Err(code),
@@ -7997,7 +8020,10 @@ fn register_accelerators(
                     else if find_open.get() { Some("findEscape".into()) }
                     else if peek_visible.get() { Some("escape".into()) }
                     else if reader { Some("readerEscape".into()) }
-                    else { None }
+                    else {
+                        let _ = p.send_event(Event::Shortcut("cancelMcp".into(), false, source));
+                        None
+                    }
                 }
                     // Ctrl+J opens the downloads panel, like Chrome.
                     else if ctrl && !alt && !shift && key == 74 { Some("downloads".into()) }

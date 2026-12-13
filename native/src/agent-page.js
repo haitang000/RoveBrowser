@@ -254,6 +254,11 @@
   if (issue) return error(issue);
   if (params.op === "options") return { result: listOptions(entry) };
   element.scrollIntoView({ behavior: "instant", block: "nearest", inline: "nearest" });
+  if (params.prepare) {
+    issue = checkElement();
+    if (issue) return error(issue === "tab_not_visible" ? "page_changed" : issue);
+    return globalThis.__roveActivity.move(element).then(() => ({ result: {} }));
+  }
   if (params.op !== "click") element.focus({ preventScroll: true });
   issue = checkElement();
   // Scrolling or focusing can trigger page handlers. Never signal a retryable
