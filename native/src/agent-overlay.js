@@ -17,12 +17,18 @@
       border-radius:16px; padding:12px 23px; color:white; background:#007aff; font-size:15px;
       text-align:center; box-shadow:0 6px 26px #007aff99,0 2px 6px #0055af38 }
     main { position:absolute; left:0; top:0; will-change:transform }
-    svg { position:absolute; left:-3px; top:-3px; filter:drop-shadow(0 1px 9px #007aff) }
+    svg { position:absolute; left:0; top:0; filter:drop-shadow(0 1px 9px #007aff); transform-origin:0 0 }
     section { position:absolute; width:max-content; max-width:min(260px,70vw); filter:drop-shadow(0 3px 12px #14253d35) }
     span { display:block; width:fit-content; max-width:100%; border-radius:6px; padding:0 6px;
       background:#007aff; color:white; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; unicode-bidi:plaintext }
     span + span { margin-top:3px; background:#fffffff5; color:#586171; white-space:normal; overflow-wrap:anywhere;
       display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical }
+    span.activity { color:transparent; background-color:transparent; background-image:linear-gradient(100deg,#586171 28%,#a3afbf 46%,#586171 64%);
+      background-size:220% 100%; background-clip:text; animation:activity-shimmer 2.8s ease-in-out infinite }
+    main[data-pressed="true"] svg { transform:scale(.84) }
+    svg { transition:transform 105ms cubic-bezier(.23,1,.32,1) }
+    @keyframes activity-shimmer { to { background-position-x:-220% } }
+    @media (prefers-reduced-motion:reduce) { span.activity { color:#586171; background:none; animation:none } svg { transition:none } }
   `);
   root.adoptedStyleSheets = [sheet];
   const make = (tag, parent) => parent.appendChild(document.createElement(tag));
@@ -34,7 +40,7 @@
   svg.setAttribute("width", "32");
   svg.setAttribute("height", "32");
   const arrow = document.createElementNS(svg.namespaceURI, "path");
-  arrow.setAttribute("d", "M3 3 Q2 1 5 2 L28 12 Q31 14 28 15 L18 18 15 28 Q14 31 12 28 Z");
+  arrow.setAttribute("d", "M0 0 Q-1 -2 2 -1 L25 9 Q28 11 25 12 L15 15 12 25 Q11 28 9 25 Z");
   arrow.setAttribute("fill", "#23272d");
   arrow.setAttribute("stroke", "white");
   arrow.setAttribute("stroke-width", "2");
@@ -43,6 +49,12 @@
   const labels = make("section", cursor);
   const name = make("span", labels);
   const action = make("span", labels);
+  action.className = "activity";
+  if (reduce) {
+    action.style.color = "#586171";
+    action.style.backgroundImage = "none";
+    action.style.animation = "none";
+  }
   document.documentElement.append(host);
 
   let x = innerWidth * .45, y = innerHeight * .48, timer;
@@ -55,11 +67,20 @@
     labels.style.left = (x + 28 + w < innerWidth ? 22 : Math.max(6 - x, -w - 8)) + "px";
     labels.style.top = (y + 26 + h < innerHeight ? 20 : Math.max(6 - y, -h - 8)) + "px";
   }
+  function press(down) {
+    if (!host.isConnected) return;
+    cursor.dataset.pressed = down ? "true" : "false";
+  }
+  const onPointerDown = event => { if (event.isPrimary && event.button === 0) press(true); };
+  const onPointerUp = () => press(false);
   function close(id = scope) {
     if (id !== scope) return;
     clearTimeout(timer);
     window.removeEventListener("resize", place);
     window.removeEventListener("pagehide", onHide);
+    document.removeEventListener("pointerdown", onPointerDown, true);
+    document.removeEventListener("pointerup", onPointerUp, true);
+    document.removeEventListener("pointercancel", onPointerUp, true);
     host.remove();
     delete globalThis.__roveActivity;
   }
@@ -92,11 +113,12 @@
     // A hidden or minimized WebView may suspend animation frames.
     await Promise.race([flight.finished.catch(() => {}), new Promise(resolve => setTimeout(resolve, duration + 80))]);
     flight.cancel();
-    svg.animate([{transform:"scale(1)"},{transform:"scale(.78)"},{transform:"scale(1)"}],
-      { duration:180, easing:"ease-out" });
   }
   window.addEventListener("resize", place);
   window.addEventListener("pagehide", onHide);
-  globalThis.__roveActivity = { update, close, move };
+  document.addEventListener("pointerdown", onPointerDown, true);
+  document.addEventListener("pointerup", onPointerUp, true);
+  document.addEventListener("pointercancel", onPointerUp, true);
+  globalThis.__roveActivity = { update, close, move, press };
   update(scope, activity);
 }
