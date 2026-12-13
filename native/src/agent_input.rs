@@ -173,6 +173,7 @@ impl Input {
             return;
         }
         let next_core = core.clone();
+        let next_session = session.clone();
         protocol(
             core,
             session.as_deref(),
@@ -184,7 +185,7 @@ impl Input {
                 } else {
                     self.clone().send_step(
                         &next_core,
-                        session.clone(),
+                        next_session.clone(),
                         guard.clone(),
                         reply.clone(),
                         index + 1,
