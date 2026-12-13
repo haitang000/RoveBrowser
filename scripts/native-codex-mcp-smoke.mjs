@@ -30,9 +30,10 @@ const url = `http://127.0.0.1:${server.address().port}/`;
 
 const env = { ...process.env, ERA_DATA_DIR: profile, ERA_DEBUG_PORT: String(debug) };
 delete env.ROVE_DEVTOOLS_MCP;
-const app = spawn(executable, [url], { env, windowsHide: true, stdio: ["ignore", "ignore", "inherit"] });
+const startApp = () => spawn(executable, [url], { env, windowsHide: true, stdio: ["ignore", "ignore", "inherit"] });
+let app = startApp();
 const helper = spawn(executable, ["--mcp", profile], { windowsHide: true, stdio: ["pipe", "pipe", "inherit"] });
-const appExit = once(app, "exit");
+let appExit = once(app, "exit");
 const helperExit = once(helper, "exit");
 const responses = createInterface({ input: helper.stdout })[Symbol.asyncIterator]();
 let requestId = 0;
@@ -78,7 +79,13 @@ try {
   assert.match(initialized.result.instructions, /do not silently fall back/i);
   helper.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
   assert.equal((await rpc("tools/list")).result.tools.length, 5);
-  await call("rove_shared_tab", {}, /share a tab/i);
+  async function waitForManualAccess() {
+    await waitFor(async () => {
+      await call("rove_shared_tab", {}, /tab_not_shared/);
+      return true;
+    }, "MCP listener without automatic site access");
+  }
+  await waitForManualAccess();
   browser = await waitFor(() => chromium.connectOverCDP(`http://127.0.0.1:${debug}`, { timeout: 750 }), "Rove UI");
   const ui = await waitFor(() => browser.contexts().flatMap(ctx => ctx.pages())
     .find(page => page.url() === "https://era.ui/index.html"), "shell page");
@@ -272,7 +279,16 @@ try {
       return true;
     }, "persisted AI Agent settings");
   } finally { db.close(); }
-  console.log("Rove MCP verified manual and automatic access, blacklist precedence, and saved site rules.");
+  await send({ type: "codexAccessUpdate", change: { ...automaticAccess, site: "localhost", add: false } });
+  await share();
+  await send({ type: "window", action: "close" });
+  await waitFor(() => app.exitCode !== null, "Rove shutdown");
+  await call("rove_shared_tab", {}, /not available/i);
+  // Keep the initialized stdio client alive across the browser restart.
+  app = startApp();
+  appExit = once(app, "exit");
+  await waitForManualAccess();
+  console.log("Rove MCP verified site rules, manual and automatic access, and reconnection after restart.");
 } finally {
   helper.stdin.end();
   helper.kill();

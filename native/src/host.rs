@@ -4945,9 +4945,8 @@ impl App {
 
     fn apply_codex_access(&mut self) {
         self.reconcile_codex_share();
-        if self.state.settings.codex_access.has_automatic_access() {
-            self.ensure_codex_listener();
-        }
+        // Existing stdio clients rediscover this endpoint after each browser restart.
+        self.ensure_codex_listener();
     }
 
     fn share_with_codex(&mut self, id: String, expected_url: &str) {
