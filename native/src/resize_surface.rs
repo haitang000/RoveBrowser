@@ -108,6 +108,7 @@ enum Start {
     Drag(Option<crate::resize_motion::Pose>),
     Blur(f32),
     Enter(f32),
+    Split,
     Staged(HWND),
     Swap,
 }
@@ -188,6 +189,8 @@ struct Frame {
     bounds: Cell<[i32; 4]>,
     positioned: Cell<Option<[i32; 4]>>,
     presented: Cell<Option<Presentation>>,
+    pending_show: Cell<Option<HWND>>,
+    pending_exit: Cell<Option<f32>>,
     frozen: Cell<bool>,
     paint_requested: Cell<bool>,
     paint_ready: Cell<bool>,
@@ -301,18 +304,23 @@ impl Surface {
         self.frame.replace(Some(frame));
         Ok(())
     }
+    pub fn begin_split(&self, bounds: [i32; 4], corners: [f64; 4], scale: f64) -> Result<()> {
+        self.enter_with(bounds, corners, scale, Start::Split)
+    }
     /// Keep the current composited pixels and rectangle when reversing entry.
     pub fn hold(&self, bounds: [i32; 4], corners: [f64; 4], scale: f64) -> Result<[i32; 4]> {
-        if !self.active() { self.begin(bounds, corners, scale)?; }
+        if !self.active() { self.begin_split(bounds, corners, scale)?; }
         let frame = self.frame.borrow();
         let f = frame.as_ref().unwrap();
         // Drop the old entry callbacks without revealing its staged partner or
         // jumping the real renderer to the old destination.
         f.relocation.take();
         f.motion.borrow_mut().hold(f.now());
-        unsafe {
-            let cloak = BOOL(1);
-            DwmSetWindowAttribute(f.source, DWMWA_CLOAK, &cloak as *const _ as _, 4)?;
+        if f.pending_show.get().is_none() {
+            unsafe { f.cloak()?; }
+        } else {
+            // Reversing a staged entry makes it independent of the old front pane.
+            f.pending_show.set(Some(HWND_TOP));
         }
         Ok(f.bounds.get())
     }
@@ -324,7 +332,11 @@ impl Surface {
                 f.exit_effect.replace(Some(effect));
             }
             f.exit.replace(Some(done));
-            f.motion.borrow_mut().exit(f.now(), side);
+            if f.pending_show.get().is_some() {
+                f.pending_exit.set(Some(side));
+            } else {
+                f.motion.borrow_mut().exit(f.now(), side);
+            }
             trace(serde_json::json!({"phase":"split-exit", "side":side, "bounds":f.bounds.get()}));
         }
         Ok(())
@@ -883,7 +895,7 @@ impl Frame {
             Start::Enter(edge) => motion.enter(edge),
             Start::Blur(amount) => motion = Motion::blur_only(motion.reduced, amount),
             Start::Staged(_) => motion.stage(-1.),
-            Start::Swap => (),
+            Start::Split | Start::Swap => (),
         }
         let frame = Box::new(Self {
             source,
@@ -911,6 +923,12 @@ impl Frame {
             bounds: Cell::new(bounds),
             positioned: Cell::new(None),
             presented: Cell::new(None),
+            pending_exit: Cell::new(None),
+            pending_show: Cell::new(match start {
+                Start::Split => Some(HWND_TOP),
+                Start::Staged(front) => Some(front),
+                _ => None,
+            }),
             frozen: Cell::new(false),
             paint_requested: Cell::new(false),
             paint_ready: Cell::new(false),
@@ -923,29 +941,18 @@ impl Frame {
             exit: RefCell::new(None),
             exit_effect: RefCell::new(None),
         });
-        SetWindowLongPtrW(
-            source,
-            GWL_EXSTYLE,
-            frame.old_style | WS_EX_LAYERED.0 as isize,
-        );
-        SetLayeredWindowAttributes(source, COLORREF(0), 255, LWA_ALPHA)?;
-        // Immediate GPU feedback while the single asynchronous capture is in
-        // flight; its wrapper is replaced by immutable pixels as soon as ready.
-        let wrapper = frame.device.CreateSurfaceFromHwnd(source)?;
-        frame.old.visual.SetContent(&wrapper)?;
-        // Submit the first visual tree while hidden. The incoming backdrop
-        // must never cover the full-width preview, even for a single refresh.
-        frame.resize(bounds)?;
-        let above = match start {
-            Start::Staged(hwnd) => hwnd,
-            _ => HWND_TOP,
-        };
-        SetWindowPos(preview, Some(above), 0, 0, 0, 0,
-            SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)?;
-        // Entry already owns the final viewport. Keep it rendering under the
-        // opaque snapshot, just as release() does after a resize.
-        let cloak = BOOL((frame.motion.borrow().dragging() && !matches!(start, Start::Swap)) as i32);
-        DwmSetWindowAttribute(source, DWMWA_CLOAK, &cloak as *const _ as _, 4)?;
+        if frame.pending_show.get().is_some() {
+            // A split has fixed starting geometry. Leave Chromium visible and
+            // unmodified until its bitmap can cover the original window.
+            frame.position(bounds)?;
+        } else {
+            frame.wrap_source()?;
+            frame.resize(bounds)?;
+            frame.show(HWND_TOP)?;
+            if frame.motion.borrow().dragging() && !matches!(start, Start::Swap) {
+                frame.cloak()?;
+            }
+        }
         if !SetWindowSubclass(
             preview,
             Some(procedure),
@@ -961,6 +968,38 @@ impl Frame {
         }
         frame.capture(Capture::Before);
         Ok(frame)
+    }
+    unsafe fn ensure_layered(&self) -> Result<()> {
+        if GetWindowLongPtrW(self.source, GWL_EXSTYLE) & WS_EX_LAYERED.0 as isize != 0 {
+            return Ok(());
+        }
+        self.source_prepared.set(false);
+        let source = self.source;
+        SetWindowLongPtrW(
+            source,
+            GWL_EXSTYLE,
+            self.old_style | WS_EX_LAYERED.0 as isize,
+        );
+        SetLayeredWindowAttributes(source, COLORREF(0), 255, LWA_ALPHA)
+    }
+    unsafe fn wrap_source(&self) -> Result<()> {
+        self.ensure_layered()?;
+        let source = self.source;
+        // Immediate GPU feedback while the single asynchronous capture is in
+        // flight; its wrapper is replaced by immutable pixels as soon as ready.
+        let wrapper = self.device.CreateSurfaceFromHwnd(source)?;
+        self.old.visual.SetContent(&wrapper)?;
+        Ok(())
+    }
+    unsafe fn show(&self, above: HWND) -> Result<()> {
+        SetWindowPos(self.preview, Some(above), 0, 0, 0, 0,
+            SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)
+    }
+    unsafe fn cloak(&self) -> Result<()> {
+        // DWM can only cloak a child HWND with its own redirection surface.
+        self.ensure_layered()?;
+        let cloak = BOOL(1);
+        DwmSetWindowAttribute(self.source, DWMWA_CLOAK, &cloak as *const _ as _, 4)
     }
     unsafe fn resize(&self, bounds: [i32; 4]) -> Result<()> {
         self.position(bounds)?;
@@ -1098,8 +1137,8 @@ impl Frame {
         if self.restored.get() {
             return Ok(());
         }
-        let now = self.now();
-        let dt = now - self.previous_tick.replace(now);
+        let mut now = self.now();
+        let mut dt = now - self.previous_tick.replace(now);
         for (kind, pixels) in self.pixels.try_iter() {
             match (kind, pixels) {
                 (Capture::Before, Some(pixels)) if !self.paint_ready.get() => {
@@ -1137,6 +1176,35 @@ impl Frame {
                 }
                 _ => {}
             }
+        }
+        if let Some(above) = self.pending_show.get() {
+            // Never expose the incoming backdrop over the still-live full page.
+            if above != HWND_TOP && !IsWindowVisible(above).as_bool() {
+                if !IsWindow(Some(above)).as_bool() { self.restore(); }
+                return Ok(());
+            }
+            if !self.frozen.get() {
+                if now < 0.120 { return Ok(()); }
+                // Keep the live-wrapper fallback for unavailable/slow captures.
+                self.wrap_source()?;
+            }
+            let sample = self.motion.borrow_mut().sample(now, 0.);
+            self.present(sample)?;
+            self.show(above)?;
+            self.pending_show.set(None);
+            if above == HWND_TOP {
+                // The preview must reach DWM before the source disappears.
+                DwmFlush()?;
+                self.cloak()?;
+            }
+            // Snapshot upload and the compositor fence are not animation time.
+            now = self.now();
+            self.previous_tick.set(now);
+            dt = 0.;
+            if let Some(side) = self.pending_exit.take() {
+                self.motion.borrow_mut().exit(now, side);
+            }
+            trace(serde_json::json!({"phase":"split-cover", "frozen":self.frozen.get(), "bounds":self.bounds.get()}));
         }
         let swap = self.relocation.borrow().as_ref().and_then(|moving| {
             moving.swap.as_ref().map(|(clock, edge)| (moving.from, moving.to, clock.clone(), *edge))
@@ -1554,6 +1622,14 @@ mod tests {
             let incoming = Surface::new(right, None, Appearance::default());
             surface.begin([20, 20, 200, 150], [8.; 4], 1.)?;
             incoming.stage_entry(&surface, [130, 20, 90, 150], [8.; 4], 1.)?;
+            {
+                let frame = incoming.frame.borrow();
+                let frame = frame.as_ref().unwrap();
+                frame.sender.send((Capture::Before, Some(Pixels {
+                    width: 90, height: 150, bgra: vec![255; 90 * 150 * 4],
+                }))).unwrap();
+                frame.tick()?;
+            }
             let front = surface.frame.borrow().as_ref().unwrap().preview;
             let back = incoming.frame.borrow().as_ref().unwrap().preview;
             assert_eq!(GetWindow(back, GW_HWNDPREV)?, front);
@@ -1692,7 +1768,7 @@ mod tests {
             let reveals = std::rc::Rc::new(Cell::new(0));
             let cancels = std::rc::Rc::new(Cell::new(0));
             for cancelled in [false, true] {
-                surface.begin([20, 20, 200, 150], [8.; 4], 1.)?;
+                surface.begin_split([20, 20, 200, 150], [8.; 4], 1.)?;
                 let count = commits.clone();
                 let shown = reveals.clone();
                 let ended = cancels.clone();
@@ -1714,6 +1790,12 @@ mod tests {
                 {
                     let frame = surface.frame.borrow();
                     let frame = frame.as_ref().unwrap();
+                    // No capture callback: the fallback must still start and
+                    // support both completion and cancellation.
+                    std::thread::sleep(std::time::Duration::from_millis(125));
+                    frame.tick()?;
+                    assert!(frame.pending_show.get().is_none());
+                    assert!(!frame.frozen.get());
                     // Sampling a frame mid-move requires full motion even
                     // when Windows has disabled client-area animations.
                     frame.motion.borrow_mut().reduced = false;
@@ -1745,6 +1827,15 @@ mod tests {
                 {
                     let frame = surface.frame.borrow();
                     let frame = frame.as_ref().unwrap();
+                    frame.tick()?;
+                    assert!(frame.pending_show.get().is_some());
+                    assert_eq!(GetWindowLongPtrW(source, GWL_EXSTYLE), style);
+                    frame.sender.send((Capture::Before, Some(Pixels {
+                        width: 200, height: 150, bgra: vec![255; 200 * 150 * 4],
+                    }))).unwrap();
+                    frame.tick()?;
+                    assert!(frame.pending_show.get().is_none());
+                    assert_eq!(calls.get(), 0);
                     frame.motion.borrow_mut().exit(frame.now() - 0.3, side);
                     frame.tick()?;
                     assert_eq!(calls.get(), 1);

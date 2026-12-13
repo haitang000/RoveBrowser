@@ -1225,6 +1225,8 @@ impl App {
         let Some(window) = &self.window else { return Ok(()); };
         self.fullscreen_page = Some(source);
         if let Some(caption) = &self.caption { caption.set_fullscreen(true); }
+        // Raise the selected pane before its bounds overlap its sibling.
+        if self.secondary.is_some() { self.raise_fullscreen_surface(false)?; }
         window.set_fullscreen(Some(Fullscreen::Borderless(None)));
         self.sync_layout()?;
         if let Some(view) = self.page() { view.focus()?; }
@@ -1243,7 +1245,28 @@ impl App {
                 caption.refresh(window.scale_factor())?;
             }
         }
+        // The queued Resized event arrives after the first restored layout.
+        // Avoid briefly putting a pane at the monitor-sized split coordinates.
+        if self.secondary.is_some() { self.resize_page_slots(); }
         Ok(())
+    }
+    fn resize_page_slots(&mut self) {
+        if let Some(w) = &self.window {
+            let size = w.inner_size().to_logical::<f64>(w.scale_factor());
+            let current = crate::layout::Viewport { width: size.width, height: size.height };
+            if current.valid() {
+                if let Some(previous) = self.layout_viewport {
+                    (self.primary, self.secondary) = crate::layout::resized(
+                        self.primary, self.secondary, previous, current,
+                        self.state.sidebar_width, self.state.sidebar_collapsed,
+                        self.state.active_split_ratio(),
+                    );
+                }
+                self.layout_viewport = Some(current);
+                // The pages reflow now, even if the shell's JS is busy.
+                self.live_resize = true;
+            }
+        }
     }
     fn reconcile_page_fullscreen(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if self.fullscreen_page.as_ref().is_some_and(|(id, hwnd)| !self.can_present_fullscreen(id, *hwnd)) {
@@ -3784,7 +3807,15 @@ impl App {
                     let size = rect.size.to_physical::<i32>(scale);
                     let to = [position.x, position.y, size.width, size.height];
                     if from != to {
-                        page.resize_surface.begin(from, self.primary.corners, scale)?;
+                        // Keep the full-width renderer above the newly shown
+                        // sibling until the split preview has taken over.
+                        if let Some(other) = self.pages.get(right) {
+                            unsafe {
+                                SetWindowPos(other.view.hwnd(), Some(page.view.hwnd()), 0, 0, 0, 0,
+                                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE)?;
+                            }
+                        }
+                        page.resize_surface.begin_split(from, self.primary.corners, scale)?;
                         let hwnd = page.view.hwnd();
                         let controller = page.view.controller();
                         let viewport = page.viewport.clone();
@@ -7099,22 +7130,7 @@ impl ApplicationHandler<Event> for App {
                 self.finish_split_resize();
                 self.sidebar_expected_width = None;
                 self.dismiss_tab_preview();
-                if let Some(w) = &self.window {
-                    let size = w.inner_size().to_logical::<f64>(w.scale_factor());
-                    let current = crate::layout::Viewport { width: size.width, height: size.height };
-                    if current.valid() {
-                        if let Some(previous) = self.layout_viewport {
-                            (self.primary, self.secondary) = crate::layout::resized(
-                                self.primary, self.secondary, previous, current,
-                                self.state.sidebar_width, self.state.sidebar_collapsed,
-                                self.state.active_split_ratio(),
-                            );
-                        }
-                        self.layout_viewport = Some(current);
-                        // The pages reflow now, even if the shell's JS is busy.
-                        self.live_resize = true;
-                    }
-                }
+                self.resize_page_slots();
                 // sync_layout includes page bounds and viewport synchronization.
                 // Run it once, before the shell and caption do their own work.
                 if let Err(e) = self.sync_layout() { self.error(e); }
