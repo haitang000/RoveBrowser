@@ -4807,7 +4807,11 @@ impl App {
                 if self.state.tabs.len() >= model::MAX_TABS {
                     return Err("tab_limit");
                 }
+                let previous = self.state.active_tab.clone();
                 self.command(Command::New { url }, Some(event_loop));
+                if self.state.active_tab == previous {
+                    return Err("tab_busy");
+                }
                 Ok(json!({"id": self.state.active_tab}))
             }
             BrowserCommand::Navigate { id, url } => {
@@ -5003,6 +5007,29 @@ impl App {
         self.publish_codex();
     }
 
+    fn codex_open_tab(
+        &mut self,
+        url: String,
+        activity: agent_bridge::Activity,
+        event_loop: &ActiveEventLoop,
+    ) -> Result<serde_json::Value, &'static str> {
+        if self.cancelled_mcp_tab.as_ref() == Some(&self.state.active_tab) {
+            return Err("agent_cancelled");
+        }
+        let url = agent_bridge::web_url(&url).ok_or("invalid_url")?;
+        if self.state.settings.codex_access.for_url(&url) == SiteAccess::Blocked {
+            return Err("site_blocked");
+        }
+        if !self.can_switch_tabs() || self.tab_switcher.is_some() || self.fullscreen_page.is_some() {
+            return Err("tab_busy");
+        }
+        // Normal tab activation revokes the old grant. Only codex_target may
+        // authorize the destination, using the actual document after redirects.
+        let opened = self.agent_browser(BrowserCommand::Open { url }, event_loop)?;
+        self.toast(&format!("{} · {}", activity.agent, activity.action), None);
+        Ok(opened)
+    }
+
     fn minimized_mcp_tab(&self) -> bool {
         self.window.as_ref().is_some_and(|w| w.is_minimized() == Some(true))
             && self.state.active().is_some_and(|tab| {
@@ -5020,10 +5047,10 @@ impl App {
         let tab = self.state.active().filter(|tab| tab.id == id).ok_or("tab_not_shared")?.clone();
         let access = self.state.settings.codex_access.for_url(&tab.url);
         if access == SiteAccess::Blocked { return Err("site_blocked"); }
-        if self.cancelled_mcp_tab.as_deref() == Some(id) { return Err("agent_cancelled"); }
         if access != SiteAccess::Automatic && self.codex_grant.is_none() {
             return Err("tab_not_shared");
         }
+        if self.cancelled_mcp_tab.as_deref() == Some(id) { return Err("agent_cancelled"); }
         self.ensure_codex_tab_loaded(&tab)?;
         if self.codex_grant.is_none() {
             let (_, url) = self.agent_page_target(id)?;
@@ -5266,7 +5293,8 @@ impl App {
                 return;
             }
             Command::CodexStopSharing => {
-                if self.codex_grant.as_ref().is_some_and(|g| g.automatic) {
+                // An agent must not undo cancellation by switching tabs itself.
+                if self.codex_grant.is_some() {
                     self.cancelled_mcp_tab = Some(self.state.active_tab.clone());
                 }
                 self.stop_codex_share();
@@ -6477,6 +6505,9 @@ impl ApplicationHandler<Event> for App {
                         AgentCommand::Codex(CodexCommand::Status { activity }) => {
                             self.emit(json!({"type":"mcpChecked","agent":activity.agent}));
                             Ok(json!({"connected":true,"browserVersion":env!("CARGO_PKG_VERSION")}))
+                        }
+                        AgentCommand::Codex(CodexCommand::OpenTab { url, activity }) => {
+                            self.codex_open_tab(url, activity, event_loop)
                         }
                         AgentCommand::Codex(CodexCommand::SharedTab { activity }) => {
                             let id = self.state.active_tab.clone();

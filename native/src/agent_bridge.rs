@@ -26,6 +26,8 @@ pub enum Command {
 pub enum CodexCommand {
     #[serde(rename = "codex_status")]
     Status { activity: Activity },
+    #[serde(rename = "codex_open_tab")]
+    OpenTab { url: String, activity: Activity },
     #[serde(rename = "codex_shared_tab")]
     SharedTab { activity: Activity },
     #[serde(rename = "codex_screenshot")]

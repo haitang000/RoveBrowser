@@ -41,9 +41,17 @@ Windows 版 Rove 内置本地 stdio MCP 服务。客户端通过 `Rove.exe --mcp
 
 网页上的提示层不会拦截鼠标或键盘输入。点击或填写时，光标先移向目标，随后 Rove 再次检查授权和元素状态。启用减少动态效果时光标直接定位。连续 15 秒没有新调用，提示层和徽标会自动隐藏，共享权限保持不变。
 
-操作期间按 Esc 可以停止共享。手动共享需要重新授权。自动授权的标签页会暂停访问并返回 `agent_cancelled`，切换到其他标签再切回来即可恢复。
+操作期间按 Esc 可以停止共享。停止共享后，Agent 不能自行开页，直到你切换标签页或重新授权。手动共享需要重新授权。自动授权的标签页会暂停访问并返回 `agent_cancelled`，切换到其他标签再切回来即可恢复。
 
-先调用 `rove_shared_tab` 获取当前获授权的标签页 ID，再调用 `rove_snapshot` 读取主文档。`rove_click` 和 `rove_fill` 使用最近一次快照中的元素编号，`rove_scroll` 按像素滚动页面。`rove_options` 列出下拉框选项，必要时通过 `offset` 分页；`rove_select` 选择返回的选项编号，多选框可传空数组清除选择。`rove_key` 向页面或指定元素发送按键，可带 `ctrl`、`alt`、`meta`、`shift` 修饰键。
+需要新开网页时，Agent 可以直接调用 `rove_open_tab`，无需先共享其他标签页。例如：
+
+```json
+{"url":"https://example.com/","agent":"ChatGPT","action":"打开示例网页"}
+```
+
+Rove 会在当前工作区新建并选中标签页，返回新标签页的 `id`。只接受不含账号密码的 HTTP(S) 网址，黑名单中的目标不能打开。新标签页不会继承旧标签页的手动授权。打开后调用 `rove_shared_tab`，核对返回的 ID；如果提示 `tab_not_shared`，请在已打开的页面手动授权，不要重复开页。跳转后按实际网站检查访问权限。
+
+操作现有页面时，先调用 `rove_shared_tab` 获取当前获授权的标签页 ID，再调用 `rove_snapshot` 读取主文档。`rove_click` 和 `rove_fill` 使用最近一次快照中的元素编号，`rove_scroll` 按像素滚动页面。`rove_options` 列出下拉框选项，必要时通过 `offset` 分页；`rove_select` 选择返回的选项编号，多选框可传空数组清除选择。`rove_key` 向页面或指定元素发送按键，可带 `ctrl`、`alt`、`meta`、`shift` 修饰键。
 
 需要查看布局、图片或图表时，调用 `rove_screenshot`，例如 `{"id":"从 rove_shared_tab 获取的 ID","agent":"ChatGPT","action":"查看图表"}`。它只截取当前共享网页的可见区域，不截取桌面或其他标签页，也不会保存文件或写入剪贴板。可见内容可能包含敏感信息。截图以 MCP `image` 内容块返回（JPEG，最大 1280 × 960、300 KiB），需要支持图片的客户端。图片可能经过缩放，操作元素时仍请使用 `rove_snapshot`。
 

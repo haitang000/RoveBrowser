@@ -90,6 +90,9 @@ try {
   helper.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
   const tools = (await rpc("tools/list")).result.tools;
   assert.ok(tools.some(tool => tool.name === "rove_status" && tool.annotations.readOnlyHint));
+  const openTab = tools.find(tool => tool.name === "rove_open_tab");
+  assert.equal(openTab.annotations.readOnlyHint, false);
+  assert.ok(openTab.inputSchema.required.includes("url"));
   assert.ok(tools.some(tool => tool.name === "rove_screenshot" && tool.annotations.readOnlyHint));
   for (const tool of tools) {
     for (const key of ["agent", "action"]) assert.ok(tool.inputSchema.required.includes(key));
@@ -129,8 +132,18 @@ try {
   // Let the initial WebView2 focus handoff finish before opening the native popup.
   await delay(750);
   await expect(badge).toHaveCount(0);
+  for (const invalid of ["file:///C:/test.txt", "javascript:void(0)", "era://settings", "https://user:pass@example.com/"]) {
+    await call("rove_open_tab", { url: invalid }, /invalid_url/);
+  }
+  const initialCount = await regularTabs.getByRole("tab").count();
+  const opened = await call("rove_open_tab", { url });
+  assert.deepEqual(Object.keys(opened), ["id"]);
+  await expect(regularTabs.getByRole("tab")).toHaveCount(initialCount + 1);
+  await call("rove_snapshot", { id: opened.id }, /tab_not_shared/);
+  await expect(ui.getByRole("button", { name: "刷新", exact: true })).toBeVisible();
   await share();
   const tab = await call("rove_shared_tab");
+  assert.equal(tab.id, opened.id);
   assert.equal(tab.url, url);
   await call("rove_screenshot", { id: "other-tab" }, /tab_not_shared/);
   async function checkScreenshot(id) {
@@ -255,6 +268,7 @@ try {
   await expect(regularTabs.locator(tabSelector)).toBeVisible();
   await call("rove_snapshot", { id: tab.id }, /tab_not_shared/);
   await call("rove_screenshot", { id: tab.id }, /tab_not_shared/);
+  await call("rove_open_tab", { url }, /agent_cancelled/);
   await share();
   await call("rove_click", { ...target("Apply message"), snapshot: latest.snapshot }, /stale_snapshot/);
   await ui.keyboard.press("Escape");
@@ -282,7 +296,8 @@ try {
   await expect(folder).toHaveAttribute("aria-expanded", "false");
   await share();
   await expect(agentGroup.locator(tabSelector)).toHaveAttribute("data-bookmark-id", bookmarkId);
-  await send({ type: "new", url });
+  const nextTab = await call("rove_open_tab", { url });
+  assert.notEqual(nextTab.id, tab.id);
   await expect(stop).toHaveCount(0);
   await expect(badge).toHaveCount(0);
   await expect(folder).toHaveAttribute("aria-expanded", "false");
@@ -298,6 +313,7 @@ try {
   await expect(badge).toHaveCount(0);
   const automaticTab = await waitFor(() => call("rove_shared_tab"), "visible tab after closing the menu");
   assert.equal(automaticTab.url, url);
+  assert.equal(automaticTab.id, nextTab.id);
   await expect(regularTabs.locator(`[data-tab-id="${automaticTab.id}"] .agent-badge`)).toBeVisible();
   await send({ type: "window", action: "minimize" });
   await delay(500);
@@ -345,11 +361,13 @@ try {
   await addRule(allowlist, localUrl, "localhost");
   await addRule(blocklist, "localhost", "localhost");
 
-  await send({ type: "new", url });
+  const automaticOpen = await call("rove_open_tab", { url });
   const automaticallyShared = await waitFor(async () => {
     const shared = await call("rove_shared_tab");
     return shared.url === url && shared;
   }, "automatic access to an unlisted site");
+  assert.equal(automaticallyShared.id, automaticOpen.id);
+  await call("rove_open_tab", { url: localUrl }, /site_blocked/);
   assert.match((await call("rove_snapshot", { id: automaticallyShared.id })).text, /Shared test page/);
   await send({ type: "navigate", id: automaticallyShared.id, url: localUrl });
   await waitFor(async () => {
@@ -371,6 +389,7 @@ try {
   await ui.keyboard.press("Escape");
   await expect(badge).toHaveCount(0);
   await call("rove_shared_tab", {}, /agent_cancelled/);
+  await call("rove_open_tab", { url }, /agent_cancelled/);
   await send({ type: "new", url });
   await waitFor(async () => {
     await call("rove_shared_tab", {}, /tab_not_shared/);
