@@ -4,7 +4,10 @@
   const MAX_ELEMENTS = 100;
   const MAX_TEXT = 12000;
   const MAX_RECORDED_OPTIONS = 1024;
-  const TEXT_INPUTS = new Set(["text", "search", "email", "tel", "url"]);
+  const TEXT_INPUTS = new Set([
+    "text", "search", "email", "tel", "url", "number",
+    "date", "datetime-local", "month", "time", "week",
+  ]);
   const CLICK_INPUTS = new Set(["button", "submit", "reset", "image", "checkbox", "radio"]);
   const ROLES = new Set(["button", "link", "checkbox", "radio", "switch", "menuitem", "tab", "option"]);
   const TARGETS = "a[href],button,input,textarea,select,summary,[contenteditable],[role]";

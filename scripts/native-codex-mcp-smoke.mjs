@@ -19,9 +19,10 @@ const debug = Number(process.env.ERA_TEST_CODEX_PORT || 22660);
 const server = createServer((_, res) => {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.end(`<!doctype html><title>Rove Codex fixture</title><style>body{min-height:200vh}</style><h1>Shared test page</h1>
-    <label>Message <input id="message"></label><button>Apply message</button><output></output>
+    <label>Message <input id="message"></label><label>Quantity <input id="quantity" type="number"></label>
+    <button>Apply message</button><output></output>
     <script>document.querySelector('button').onclick = () => {
-      document.querySelector('output').textContent = 'Applied ' + document.querySelector('input').value;
+      document.querySelector('output').textContent = 'Applied ' + document.querySelector('#message').value + ' × ' + document.querySelector('#quantity').value;
     };</script>`);
 });
 server.listen(0, "127.0.0.1");
@@ -138,8 +139,9 @@ try {
   assert.match(recovered.text, /Shared test page/);
   const visibleTarget = label => ({ id: tab.id, snapshot: recovered.snapshot, element: recovered.elements.find(entry => entry.label === label).element });
   await call("rove_fill", { ...visibleTarget("Message"), text: "visible" });
+  await call("rove_fill", { ...visibleTarget("Quantity"), text: "7" });
   await call("rove_click", visibleTarget("Apply message"));
-  assert.match((await call("rove_snapshot", { id: tab.id })).text, /Applied visible/);
+  assert.match((await call("rove_snapshot", { id: tab.id })).text, /Applied visible × 7/);
   // Inspect the fixture's native window independently of DOM visibility.
   const windowState = (restore = false) => execFileSync("powershell.exe", [
     "-NoProfile", "-NonInteractive", "-Command",
@@ -160,9 +162,10 @@ try {
   assert.match(snapshot.text, /Shared test page/);
   const target = label => ({ id: tab.id, snapshot: snapshot.snapshot, element: snapshot.elements.find(entry => entry.label === label).element });
   await call("rove_fill", { ...target("Message"), text: "hello" });
+  await call("rove_fill", { ...target("Quantity"), text: "42" });
   await call("rove_click", target("Apply message"));
   const latest = await call("rove_snapshot", { id: tab.id });
-  assert.match(latest.text, /Applied hello/);
+  assert.match(latest.text, /Applied hello × 42/);
   const moved = await call("rove_scroll", { id: tab.id, dx: 0, dy: 120 });
   assert.equal(moved.scroll.y, 120);
   assert.equal(windowState(), "True");
