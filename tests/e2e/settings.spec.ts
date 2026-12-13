@@ -960,27 +960,67 @@ test("sidebar briefly confirms that no update is available", async ({ page }) =>
   const notice = page.locator(".update-notice");
   await status("checking");
   await expect(notice.locator(".indeterminate")).toHaveCSS("animation-duration", "1.2s");
+  // Freeze both the spinner and its dash at a known point in their cycles.
+  const incoming = await notice.locator(".update-ring").evaluate(svg => {
+    for (const animation of svg.getAnimations({ subtree: true })) {
+      animation.pause();
+      animation.currentTime = 680;
+    }
+    const style = getComputedStyle(svg.querySelector(".indeterminate")!);
+    const span = (parseFloat(style.strokeDasharray) - parseFloat(style.strokeDashoffset)) / 100;
+    const angle = 2 * Math.PI * (680 / 650 + span);
+    return { x: 10 + 9 * Math.cos(angle), y: 10 + 9 * Math.sin(angle) };
+  });
   await status("current");
   await expect(notice).toHaveText("已是最新版本");
   const tick = notice.locator(".update-ring.complete path");
-  const frames = await tick.evaluate(path => {
-    const [morph] = path.getAnimations();
-    const duration = Number(morph.effect!.getTiming().duration);
-    const shapes = [0, 0.5, 1].map(t => {
-      morph.currentTime = duration * t;
-      return getComputedStyle(path).d;
+  const frames = await tick.evaluate((path: SVGPathElement) => {
+    const [draw] = path.getAnimations();
+    draw.pause();
+    const effect = draw.effect as KeyframeEffect;
+    const duration = Number(effect.getTiming().duration);
+    const positions = effect.getKeyframes().map(({ computedOffset }) => {
+      draw.currentTime = duration * computedOffset;
+      const style = getComputedStyle(path);
+      const tail = -parseFloat(style.strokeDashoffset);
+      const tip = tail + parseFloat(style.strokeDasharray);
+      const { x, y } = path.getPointAtLength(tip);
+      return { x, y, tail, tip, shape: style.d };
     });
-    morph.finish();
-    return shapes;
+    draw.finish();
+    return positions;
   });
-  expect(new Set(frames).size).toBe(3);
-  await expect(tick).toHaveCSS("d", frames[2]);
+  expect(new Set(frames.map(frame => frame.shape)).size).toBe(1);
+  expect(frames).toHaveLength(4);
+  expect(frames[0].x).toBeCloseTo(incoming.x, 1);
+  expect(frames[0].y).toBeCloseTo(incoming.y, 1);
+  for (const [i, [x, y]] of [[3, 9], [8, 14], [17, 5]].entries()) {
+    expect(frames[i + 1].tip).toBeGreaterThan(frames[i].tip);
+    expect(frames[i + 1].x).toBeCloseTo(x, 1);
+    expect(frames[i + 1].y).toBeCloseTo(y, 1);
+  }
+  expect(frames[2].tail).toBeCloseTo(frames[3].tail);
+  await expect(tick).toHaveAttribute("d", "M3 9 L8 14 L17 5");
+  const finalShape = await tick.evaluate(path => getComputedStyle(path).d);
   await expect(notice).toHaveCount(0);
+  await status("checking");
+  await expect(notice.locator(".indeterminate")).toBeVisible();
+  await status("current");
+  const interrupted = await tick.evaluateHandle(path => {
+    const [draw] = path.getAnimations();
+    draw.pause();
+    return draw;
+  });
+  await status("checking");
+  await expect(notice.locator(".indeterminate")).toBeVisible();
+  await expect(tick).toHaveCount(0);
+  expect(await interrupted.evaluate(draw => draw.playState)).toBe("idle");
+  await interrupted.dispose();
   await page.emulateMedia({ reducedMotion: "reduce" });
   await status("checking");
   await expect(notice.locator(".indeterminate")).toBeVisible();
   await status("ahead");
-  await expect(tick).toHaveCSS("d", frames[2]);
+  await expect(tick).toHaveCSS("d", finalShape);
   expect(await tick.evaluate(path => path.getAnimations().length)).toBe(0);
 });
 

@@ -17,40 +17,65 @@ watch(content, (el, _, onCleanup) => {
 });
 const showCurrent = ref(false);
 const ring = useTemplateRef<SVGSVGElement>("ring");
-const check = "M17 5 C14 8 11 11 8 14 C6.5 12.5 5 11 3 9";
+const legs = " L8 14 L17 5";
+const check = "M3 9" + legs;
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 
-// Two cubic segments meet at the bottom of the arc, then form the elbow of the tick.
-function arcPath(halfAngle: number) {
-  const x = 9 * Math.sin(halfAngle);
-  const y = 9 * Math.cos(halfAngle);
-  const handle = 12 * Math.tan(halfAngle / 4);
-  const cx = x - handle * Math.cos(halfAngle);
-  const cy = y + handle * Math.sin(halfAngle);
-  return `M${10 + x} ${10 + y} C${10 + cx} ${10 + cy} ${10 + handle} 19 10 19 C${10 - handle} 19 ${10 - cx} ${10 + cy} ${10 - x} ${10 + y}`;
+// Continue clockwise from the visible dash, then curve into the first downstroke.
+function checkTrail(svg: SVGSVGElement, arc: Element) {
+  const style = getComputedStyle(arc);
+  const turn = 2 * Math.PI;
+  const span = (parseFloat(style.strokeDasharray) - parseFloat(style.strokeDashoffset)) / 100 * turn;
+  const matrix = new DOMMatrix(getComputedStyle(svg).transform);
+  const start = Math.atan2(matrix.b, matrix.a);
+  const join = 5 * Math.PI / 6;
+  const sweep = span + (join - start - span + 2 * turn) % turn;
+  const point = (a: number) => `${10 + 9 * Math.cos(a)} ${10 + 9 * Math.sin(a)}`;
+  // The visible dash plus its remaining travel can exceed a full circle.
+  let d = `M${point(start)}`;
+  for (let a = Math.PI; a < sweep; a += Math.PI) d += ` A9 9 0 0 1 ${point(start + a)}`;
+  d += ` A9 9 0 0 1 ${point(join)} C0.6 11.72 1.3 7.3 3 9`;
+  return { d, visible: span * 9 };
 }
 
 const animateCheckmark = computed(() => b.animationOn("updateCheckmark") && !b.settings.reduceMotion);
-watch([showCurrent, animateCheckmark], async ([current, enabled], _, onCleanup) => {
+watch([showCurrent, animateCheckmark], async ([current, enabled], [wasCurrent], onCleanup) => {
+  if (!current || wasCurrent || !enabled || reduced.matches) return;
   const svg = ring.value;
   const arc = svg?.querySelector(".indeterminate");
-  if (!current || !enabled || !svg || !arc || matchMedia("(prefers-reduced-motion: reduce)").matches ||
-      !CSS.supports("d", 'path("M0 0")')) return;
-
-  // The ring may be static even when the checkmark animation is enabled.
-  const style = getComputedStyle(arc);
-  const span = parseFloat(style.strokeDasharray) - parseFloat(style.strokeDashoffset);
-  const matrix = new DOMMatrix(getComputedStyle(svg).transform);
-  const angle = Math.atan2(matrix.b, matrix.a) * 180 / Math.PI + span * 1.8 - 90;
-  const remaining = (360 - angle) % 360;
-  const duration = 360 + remaining * 0.8;
+  const trail = svg && arc ? checkTrail(svg, arc) : undefined;
   await nextTick();
-  const path = svg.querySelector("path");
-  if (!path || !showCurrent.value || !animateCheckmark.value) return;
-  const turn = svg.animate([{ transform: `rotate(${-remaining}deg)` }, { transform: "rotate(0deg)" }],
-    { duration, easing: "cubic-bezier(.25,.6,.3,1)" });
-  const morph = path.animate([{ d: `path("${arcPath(span * Math.PI / 100)}")` }, { d: `path("${check}")` }],
-    { duration, easing: "cubic-bezier(.4,0,.2,1)" });
-  onCleanup(() => { turn.cancel(); morph.cancel(); });
+  const path = ring.value?.querySelector("path");
+  if (!path || !showCurrent.value || !animateCheckmark.value || reduced.matches) return;
+
+  const checkLength = path.getTotalLength();
+  if (trail) path.setAttribute("d", trail.d + legs);
+  const total = path.getTotalLength();
+  const entry = total - checkLength;
+  const elbow = entry + Math.hypot(5, 5);
+  const visible = trail?.visible ?? 0;
+  const approach = (entry - visible) * 9;
+  const duration = approach + 360;
+  // Slide one dash along a fixed path. Its tail settles at the start of
+  // the check as its tip rounds the elbow and draws the longer upstroke.
+  const stroke = (tail: number, tip: number) => ({
+    strokeDasharray: `${tip - tail}px ${total + 1}px`,
+    strokeDashoffset: `${-tail}px`,
+  });
+  const draw = path.animate([
+    { ...stroke(0, visible), offset: 0, easing: "cubic-bezier(.3,.32,.6,.8)" },
+    ...(trail ? [{ ...stroke(entry - 5, entry), offset: approach / duration, easing: "ease-out" }] : []),
+    { ...stroke(entry, elbow), offset: (approach + 130) / duration, easing: "cubic-bezier(.32,.08,.24,1)" },
+    { ...stroke(entry, total), offset: 1 },
+  ], { duration, fill: "both" });
+  const finish = () => {
+    reduced.removeEventListener("change", finish);
+    path.setAttribute("d", check);
+    draw.cancel();
+  };
+  reduced.addEventListener("change", finish);
+  draw.onfinish = finish;
+  onCleanup(finish);
 });
 watch(() => b.updateStatus, ({ phase }, _, onCleanup) => {
   showCurrent.value = phase === "current" || phase === "ahead";
