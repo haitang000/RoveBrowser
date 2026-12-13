@@ -829,8 +829,26 @@ test("sidebar briefly confirms that no update is available", async ({ page }) =>
   await expect(notice.locator(".indeterminate")).toHaveCSS("animation-duration", "1.2s");
   await status("current");
   await expect(notice).toHaveText("已是最新版本");
-  await expect(notice.locator(".update-ring")).toHaveCount(0);
+  const tick = notice.locator(".update-ring.complete path");
+  const frames = await tick.evaluate(path => {
+    const [morph] = path.getAnimations();
+    const duration = Number(morph.effect!.getTiming().duration);
+    const shapes = [0, 0.5, 1].map(t => {
+      morph.currentTime = duration * t;
+      return getComputedStyle(path).d;
+    });
+    morph.finish();
+    return shapes;
+  });
+  expect(new Set(frames).size).toBe(3);
+  await expect(tick).toHaveCSS("d", frames[2]);
   await expect(notice).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await status("checking");
+  await expect(notice.locator(".indeterminate")).toBeVisible();
+  await status("ahead");
+  await expect(tick).toHaveCSS("d", frames[2]);
+  expect(await tick.evaluate(path => path.getAnimations().length)).toBe(0);
 });
 
 test("updates download first, then prompt once and require explicit restart confirmation", async ({ page }) => {
