@@ -100,7 +100,6 @@ export const traditionalChinese: Readonly<Record<string, string>> = {
   "Rove MCP 配置": "Rove MCP 設定",
   "复制配置": "複製設定",
   "复制提示词": "複製提示詞",
-  "复制 MCP 连接提示词": "複製 MCP 連線提示詞",
   "已复制连接提示词，粘贴给 Agent 即可": "已複製連線提示詞，貼給 Agent 即可",
   "连接 AI Agent": "連接 AI Agent",
   "把提示词粘贴到 Agent 对话框，让它配置 Rove 并检查连接。检查时不会读取网页。": "將提示詞貼到 Agent 對話框，讓它設定 Rove 並檢查連線。檢查時不會讀取網頁。",

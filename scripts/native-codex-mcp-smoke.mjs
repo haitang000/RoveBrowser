@@ -120,10 +120,6 @@ try {
   await expect(badge).toHaveCount(0);
   await share();
   const tab = await call("rove_shared_tab");
-  await menu.click();
-  await popup.getByRole("menuitem", { name: "复制 MCP 连接提示词" }).click();
-  await expect(menu).toBeVisible();
-  assert.equal((await call("rove_shared_tab")).id, tab.id);
   assert.equal(tab.url, url);
   const tabSelector = `[data-tab-id="${tab.id}"]`;
   await expect(regularTabs.locator(tabSelector).locator(".agent-badge")).toBeVisible();
@@ -250,7 +246,10 @@ try {
     await expect(list.getByRole("listitem")).toHaveText(expected);
   };
   await menu.click();
-  await popup.getByRole("menuitem", { name: "Rove MCP 配置" }).click();
+  await expect(popup.getByRole("menuitem", { name: "允许 MCP 使用此标签页" })).toBeVisible();
+  await expect(popup.getByRole("menuitem", { name: /MCP 配置|连接提示词/ })).toHaveCount(0);
+  await popup.keyboard.press("Escape");
+  await openAgentSettings();
   await call("rove_status");
   await expect(ui.getByRole("status").filter({ hasText: "最近通过连接检查" })).toContainText("Smoke Agent");
   await ui.getByText("手动配置客户端", { exact: true }).click();

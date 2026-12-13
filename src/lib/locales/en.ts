@@ -99,7 +99,6 @@ export const english: Readonly<Record<string, string>> = {
   "Rove MCP 配置": "Rove MCP configuration",
   "复制配置": "Copy configuration",
   "复制提示词": "Copy prompt",
-  "复制 MCP 连接提示词": "Copy MCP connection prompt",
   "已复制连接提示词，粘贴给 Agent 即可": "Connection prompt copied. Paste it into your Agent chat.",
   "连接 AI Agent": "Connect your AI Agent",
   "把提示词粘贴到 Agent 对话框，让它配置 Rove 并检查连接。检查时不会读取网页。": "Paste the prompt into your Agent chat to set up Rove and test the connection. The check does not read the page.",
