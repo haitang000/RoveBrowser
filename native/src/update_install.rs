@@ -350,9 +350,9 @@ fn run_update(id: Uuid, parent: u32, target: &Path, kind: PackageKind, hash: &st
         if sha256_file(target)? != hash {
             return Err("程序文件已变化，请重新检查更新。".into());
         }
-        // The browser exited, but another profile or a stdio MCP client may
-        // still have the same executable mapped. Never truncate it to probe.
-        check_replaceable(target)?;
+        let _shutdown = crate::mcp_shutdown::signal(target)
+            .map_err(|e| format!("无法通知 Rove MCP 服务退出：{e}"))?;
+        wait_until_replaceable(target, Duration::from_secs(5))?;
         if let Err(error) = show_restart_notification(english) {
             eprintln!("Rove update notification: {error}");
         }
@@ -377,6 +377,20 @@ fn run_update(id: Uuid, parent: u32, target: &Path, kind: PackageKind, hash: &st
     {
         let body = HSTRING::from(format!("{message}\n无法重新启动 Rove：{error}"));
         unsafe { MessageBoxW(None, &body, w!("Rove 更新"), MB_ICONERROR) };
+    }
+}
+
+// An idle MCP helper can still have the executable mapped until it exits.
+// Never truncate the file or force-close another browser profile.
+fn wait_until_replaceable(target: &Path, timeout: Duration) -> Result<(), String> {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        match check_replaceable(target) {
+            Err(_) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            result => return result,
+        }
     }
 }
 
@@ -558,7 +572,7 @@ mod tests {
         let update = fixture();
         let hash = sha256_file(&update.target).unwrap();
         let lock = OpenOptions::new().read(true).share_mode(1).open(&update.target).unwrap();
-        assert!(check_replaceable(&update.target).is_err());
+        assert!(wait_until_replaceable(&update.target, Duration::ZERO).is_err());
         drop(lock);
         check_replaceable(&update.target).unwrap();
         assert_eq!(fs::read(&update.target).unwrap(), b"MZ old");

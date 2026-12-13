@@ -189,6 +189,11 @@ pub fn run_helper() -> bool {
     ) {
         return false;
     }
+    match crate::mcp_shutdown::watch() {
+        Ok(true) => (),
+        Ok(false) => return true,
+        Err(error) => eprintln!("Rove MCP update watcher: {error}"),
+    }
     if let Some(profile) = args.next().map(PathBuf::from).or_else(profile_dir) {
         let _ = serve(&profile, io::stdin().lock(), io::stdout().lock());
     }
