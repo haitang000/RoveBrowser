@@ -13,8 +13,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-const FEED: &str = "https://raw.githubusercontent.com/haitang000/RoveBrowser/refs/heads/update-feed/updates.json";
-const ASSETS: &str = "https://github.com/haitang000/RoveBrowser/releases/download/canary";
+const FEED: &str = "https://raw.githubusercontent.com/zeroformai/rove/refs/heads/update-feed/updates.json";
+const ASSETS: &str = "https://github.com/zeroformai/rove/releases/download/canary";
+const LEGACY_ASSETS: &str = "https://github.com/haitang000/RoveBrowser/releases/download/canary";
 const MARKER: &str = ".rove-linux-portable";
 const MARKER_CONTENT: &str = "rove-linux-x64-v1\n";
 const CLEANUP_ARG: &str = "--rove-linux-update=";
@@ -109,7 +110,11 @@ fn lookup(body: &[u8], installed: Build) -> Result<Option<Release>, String> {
     let asset = entry["assets"].as_array()
         .and_then(|items| items.iter().find(|asset| asset["name"] == name))
         .ok_or("这一版 Canary 还没有发布 Linux x64 更新包。")?;
-    if asset["browser_download_url"] != asset_url {
+    // Accept the legacy link in the feed but fetch directly from the new slug.
+    // Otherwise GitHub's initial same-host redirect fails the CDN-only policy.
+    if asset["browser_download_url"] != asset_url
+        && asset["browser_download_url"] != format!("{LEGACY_ASSETS}/{name}")
+    {
         return Err(INVALID.into());
     }
     let checksum = asset["digest"].as_str()
@@ -333,6 +338,10 @@ mod tests {
         let release = lookup(&valid, (50, 1)).unwrap().unwrap();
         assert_eq!(release.entry, "Rove-0.1.5-linux-x64/rove");
         assert_eq!(release.version, "0.1.5-canary.50.2");
+        assert_eq!(release.asset, url);
+        let legacy = format!("{LEGACY_ASSETS}/Rove-0.1.5-canary.50.2-linux-x64.tar.gz");
+        assert_eq!(lookup(&feed(&digest, &legacy), (50, 1)).unwrap().unwrap().asset, url);
+        assert!(lookup(&feed(&digest, &(legacy + "?different")), (50, 1)).is_err());
         assert!(lookup(&feed("", &url), (49, 5)).is_err());
         assert!(lookup(&feed(&digest, "https://example.org/rove.tar.gz"), (49, 5)).is_err());
     }

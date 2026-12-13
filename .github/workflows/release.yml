@@ -162,9 +162,9 @@ jobs:
 
   update_feed:
     name: Publish update feed
-    if: github.repository == 'haitang000/RoveBrowser'
+    if: github.repository == 'zeroformai/rove'
     needs: [windows, linux]
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 10
     concurrency:
       group: publish-update-feed
@@ -182,9 +182,9 @@ jobs:
 
   drive:
     name: Publish Preview packages on Google Drive
-    if: github.repository == 'haitang000/RoveBrowser'
+    if: github.repository == 'zeroformai/rove'
     needs: [windows, update_feed]
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 20
     permissions:
       contents: write

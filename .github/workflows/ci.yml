@@ -72,8 +72,8 @@ jobs:
       - run: npm run build
       - name: Build the Linux package
         env:
-          ROVE_CANARY_RUN: ${{ github.ref == 'refs/heads/main' && github.repository == 'haitang000/RoveBrowser' && github.run_number || '' }}
-          ROVE_CANARY_ATTEMPT: ${{ github.ref == 'refs/heads/main' && github.repository == 'haitang000/RoveBrowser' && github.run_attempt || '' }}
+          ROVE_CANARY_RUN: ${{ github.ref == 'refs/heads/main' && github.repository == 'zeroformai/rove' && github.run_number || '' }}
+          ROVE_CANARY_ATTEMPT: ${{ github.ref == 'refs/heads/main' && github.repository == 'zeroformai/rove' && github.run_attempt || '' }}
         run: bash scripts/package-linux.sh
 
       - name: Upload Linux package
@@ -126,7 +126,7 @@ jobs:
         run: cargo test --locked --manifest-path native/Cargo.toml -- --test-threads=1
 
       - name: Build Canary installer and portable ZIP
-        if: github.ref == 'refs/heads/main' && github.repository == 'haitang000/RoveBrowser'
+        if: github.ref == 'refs/heads/main' && github.repository == 'zeroformai/rove'
         shell: pwsh
         env:
           ROVE_CANARY_COMMIT: ${{ github.sha }}
@@ -145,7 +145,7 @@ jobs:
           ./scripts/package.ps1 -ExecutablePath native/target/x86_64-pc-windows-msvc/release/rove.exe
 
       - name: Upload Canary packages for publication
-        if: github.ref == 'refs/heads/main' && github.repository == 'haitang000/RoveBrowser'
+        if: github.ref == 'refs/heads/main' && github.repository == 'zeroformai/rove'
         uses: actions/upload-artifact@v7
         with:
           name: canary-windows
@@ -159,9 +159,9 @@ jobs:
 
   canary:
     name: Publish Canary
-    if: github.ref == 'refs/heads/main' && github.repository == 'haitang000/RoveBrowser'
+    if: github.ref == 'refs/heads/main' && github.repository == 'zeroformai/rove'
     needs: [windows, linux-package]
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 20
     permissions:
       contents: write

@@ -26,10 +26,16 @@ jq -n --slurpfile preview "$tmp/preview.json" --slurpfile canary "$tmp/canary.js
         | if ($asset.digest | type == "string") and $link.digest == $asset.digest
              and ($link.url | type == "string")
           then . + {drive_url: $link.url} else . end);
+  # Existing Windows and Linux builds validate the exact legacy asset URL.
+  # GitHub redirects that path after the transfer; retain it in the feed so
+  # existing clients can still parse the metadata.
+  def compatible_asset_url:
+    sub("^https://github[.]com/zeroformai/rove/releases/download/";
+        "https://github.com/haitang000/RoveBrowser/releases/download/");
   def release:
     {
       tag_name, draft, prerelease, body,
-      assets: [.assets[] | select(.state == "uploaded") | {name, digest, browser_download_url}]
+      assets: [.assets[] | select(.state == "uploaded") | {name, digest, browser_download_url: (.browser_download_url | compatible_asset_url)}]
     };
   {
     preview: [$preview[0][]
