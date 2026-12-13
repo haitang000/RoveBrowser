@@ -43,6 +43,7 @@ import { matchesSettingsSearch, settingsSearchWords } from "../../lib/settings-s
 import SpaceIdentityEditor from "./SpaceIdentityEditor.vue";
 import SpaceLookEditor from "./SpaceLookEditor.vue";
 import { commandLook, committed, frameOf, lookOf, openDraft, type LookFields } from "../../lib/space-look";
+import { animationGroups, animationIds, type AnimationId } from "../../lib/animations";
 import { paneDirection } from "../../lib/page-motion";
 import { permissionBehavior, permissions, sitePermissionOrder, type PermissionKind } from "../../lib/permissions";
 import SettingsAbout from "./SettingsAbout.vue";
@@ -127,7 +128,7 @@ const pane = computed(() => {
 const motionPage = computed(() => isMotionSettings(props.url));
 const pagePath = computed(() => motionPage.value ? MOTION_SETTINGS_PATH : pane.value);
 const motionTitle = computed(() => b.t("动态效果设置"));
-const motionSummary = computed(() => b.t("调整侧栏动画，或减少界面中的动态效果。"));
+const motionSummary = computed(() => b.t("按功能单独开关动画，或减少整个界面的动态效果。"));
 const motionHeading = ref<HTMLElement>();
 const motionLink = ref<HTMLButtonElement>();
 let motionBack = false;
@@ -207,6 +208,7 @@ type Row = {
   title: string;
   detail: string;
   kind: "toggle" | "select" | "input" | "button" | "status";
+  animation?: AnimationId;
   setting?: keyof Settings;
   forcedOn?: boolean;
   options?: readonly (readonly [string | number, string])[];
@@ -383,7 +385,7 @@ const groups = computed<Group[]>(() => [
       {
         id: "sidebar-resize-animation",
         title: b.t("动画"),
-        detail: b.t("标准模式下，切换标签页时没有过渡动画，拖动侧栏会实时调整网页宽度。完整模式下，网页预览会缩放、倾斜并回弹，拖动标签页时标签也会随鼠标动作倾斜。"),
+        detail: b.t("标准模式默认关闭标签页切换、拖动标签倾斜和侧栏缩放预览，完整模式默认开启。单独设置的选项优先。"),
         kind: "select",
         setting: "sidebarResizeAnimation",
         options: [["standard", b.t("标准")], ["full", b.t("完整")]],
@@ -399,6 +401,19 @@ const groups = computed<Group[]>(() => [
       },
     ],
   },
+  ...animationGroups.map(([title, items]): Group => ({
+    pane: "appearance",
+    motion: true,
+    title: b.t(title),
+    rows: items.map(([animation, label]): Row => ({
+      id: "animation-" + animation,
+      animation,
+      title: b.t(label),
+      detail: "",
+      kind: "toggle",
+      keywords: "动画 動畫 动态效果 animation motion " + animation,
+    })),
+  })),
   {
     pane: "general",
     title: b.t("标签页"),
@@ -665,6 +680,10 @@ const groups = computed<Group[]>(() => [
   },
 ]);
 const windowsRows = new Set([
+  "animation-extensions", "animation-extensionPage", "animation-extensionProgress", "animation-extensionDialog",
+  "animation-sidebarBlur", "animation-splitSwap", "animation-sidebarResize", "animation-tabPreview", "animation-tabSnapshot", "animation-screenshot",
+  "animation-splitEnter", "animation-splitExit", "animation-splitResize", "animation-reader",
+  "animation-readerReveal", "animation-readerImages", "animation-readerStyle", "animation-readerOptions", "animation-readerChoice",
   "default", "sleep", "tracking-protection", "font-fingerprint-protection",
   "secure-dns", "webRtcAddressProtection", "devtoolsMcp", "suggestions", "search-privacy", "website-language", "spell-check",
 ]);
@@ -761,7 +780,23 @@ function update(key: keyof Settings, value: unknown) {
   notice.value = "";
   b.send({ type: "settingsUpdate", settings: { ...b.settings, [key]: value } });
 }
+function jumpToMotionGroup(event: Event) {
+  const select = event.target as HTMLSelectElement;
+  const group = scroll.value?.querySelector<HTMLElement>(`[data-motion-group="${select.value}"]`);
+  select.value = "";
+  group?.scrollIntoView({ block: "start" });
+  group?.querySelector("h3")?.focus({ preventScroll: true });
+}
+function setAnimations(enabled?: boolean) {
+  update("animationOverrides", enabled === undefined ? {} : Object.fromEntries(animationIds.map(id => [id, enabled])));
+}
+function toggle(row: Row) {
+  if (row.animation) {
+    update("animationOverrides", { ...b.settings.animationOverrides, [row.animation]: !b.animationOn(row.animation) });
+  } else if (row.setting) update(row.setting, !value(row));
+}
 function value(row: Row) {
+  if (row.animation) return b.animationOn(row.animation);
   if (row.forcedOn) return true;
   return row.id === "theme"
     ? b.state.theme
@@ -978,6 +1013,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", record, true));
                 <Icon name="back" :size="17" />
               </button>
               <h2 ref="motionHeading" tabindex="-1">{{ motionTitle }}</h2>
+              <select class="setting-select" :aria-label="b.t('跳转到分组')" @change="jumpToMotionGroup">
+                <option value="" disabled selected>{{ b.t("跳转到分组") }}</option>
+                <option v-for="group in visibleGroups" :key="group.key" :value="group.key">{{ group.title }}</option>
+              </select>
             </div>
             <h2 v-else>
               <Icon :name="searching ? 'search' : paneMeta.icon" :size="19" />
@@ -986,7 +1025,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", record, true));
           </div>
         </header>
         <div ref="scroll" class="settings-scroll" :data-page-dir="paneDir">
-          <Transition name="settings-pane">
+          <Transition name="settings-pane" :css="b.animationOn('settingsPane')">
           <div :key="pagePath" class="settings-content">
             <SettingsSitePermissions v-if="permissionDetail && !searching" :key="permissionDetail" :tab-id="tabId"
               :kind="permissionDetail" :initial-filter="permissionSiteFilter" @back="closePermission" />
@@ -1038,9 +1077,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", record, true));
               v-for="group in visibleGroups"
               :key="group.key"
               class="settings-group"
+              :data-motion-group="group.motion ? group.key : undefined"
               :aria-label="group.title"
             >
-              <h3 :class="{ 'settings-result-heading': searching }">
+              <h3 :tabindex="group.motion ? -1 : undefined" :class="{ 'settings-result-heading': searching }">
                 <span v-if="searching" class="settings-result-pane">
                   <SearchHighlight :text="b.t(SETTINGS_PANES.find((p) => p.id === group.pane)!.title)" :words="words" />
                   <span class="settings-result-separator" aria-hidden="true">›</span>
@@ -1062,7 +1102,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", record, true));
                   :aria-checked="!!value(row)"
                   :aria-label="row.title"
                   :aria-describedby="row.detail ? `setting-${row.id}-${tabId}-detail` : undefined"
-                  @click="update(row.setting!, !value(row))"
+                  @click="toggle(row)"
                 >
                   <span />
                 </button>
@@ -1124,6 +1164,12 @@ onBeforeUnmount(() => window.removeEventListener("keydown", record, true));
                   <SearchHighlight :text="row.action!" :words="words" />
                 </button>
                 <span v-else class="setting-status"><SearchHighlight :text="row.action!" :words="words" /></span>
+              </div>
+              <div v-if="group.key === 'sidebar-resize-animation' && !searching" class="setting-row motion-actions">
+                <div class="setting-description"><p>{{ b.t('关闭的动画会直接跳到最终状态。开启的动画仍遵循“减少动态效果”和系统设置。') }}</p></div>
+                <button class="setting-button" type="button" @click="setAnimations(true)">{{ b.t('全部开启') }}</button>
+                <button class="setting-button" type="button" @click="setAnimations(false)">{{ b.t('全部关闭') }}</button>
+                <button class="setting-button" type="button" @click="setAnimations()">{{ b.t('恢复预设') }}</button>
               </div>
               <ul v-if="b.dataClear && group.rows.some((row) => row.id === 'clear-data')" class="settings-clear-results" aria-live="polite">
                 <li v-for="result in b.dataClear.results" :key="result.kind">

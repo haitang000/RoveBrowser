@@ -382,12 +382,14 @@ kbd {
 .chrome-outgoing > .pane-header {
   border-radius: 8px 8px 0 0;
 }
+:root { --sidebar-slide: var(--motion-slide); }
+:root[data-animations-off~="sidebarSlide"] { --sidebar-slide: 0ms; }
 .sidebar-track {
   position: relative;
   width: var(--sidebar-width);
   flex-shrink: 0;
   overflow: hidden;
-  transition: width var(--motion-slide) var(--ease-out);
+  transition: width var(--sidebar-slide) var(--ease-out);
 }
 .collapsed .sidebar-track {
   width: 0;
@@ -438,7 +440,7 @@ kbd {
   flex-direction: column;
   padding: 0 var(--sidebar-edge);
   user-select: none;
-  transition: transform var(--motion-slide) var(--ease-out), opacity var(--motion-slide) var(--ease-out);
+  transition: transform var(--sidebar-slide) var(--ease-out), opacity var(--sidebar-slide) var(--ease-out);
 }
 [data-sidebar-density="compact"] {
   --row-height: 26px;
@@ -940,7 +942,7 @@ kbd {
   overflow: hidden;
   border: 1px solid var(--separator);
   box-shadow: 0 1px 2px var(--shadow);
-  transition: margin-left var(--motion-slide) var(--ease-out);
+  transition: margin-left var(--sidebar-slide) var(--ease-out);
 }
 .sidebar-hidden .page-area {
   margin-left: var(--card-inset);
@@ -1652,7 +1654,7 @@ html[data-reduce-motion="true"] .context-menu { animation: none; }
   --toast-fade-ease: ease-out;
 }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-reduce-motion="true"]) .error-toast.toast-enter-active .toast-surface {
+  :root:not([data-reduce-motion="true"], [data-animations-off~="errorShake"]) .error-toast .toast-surface {
     animation: error-toast-shake 240ms var(--ease-move);
   }
 }

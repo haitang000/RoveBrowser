@@ -56,7 +56,7 @@ watch(
 );
 </script>
 <template>
-  <Transition name="desk"
+  <Transition name="desk" :css="b.animationOn('desk')"
     ><section
       v-if="b.deskOpen"
       class="desk"

@@ -16,7 +16,8 @@ const tracking = ref(false), settling = ref(false);
 const scroll = new Map<string, number>();
 const motion = matchMedia("(prefers-reduced-motion: reduce)");
 const systemReduced = ref(motion.matches);
-const reduced = computed(() => systemReduced.value || b.settings.reduceMotion);
+const enabled = computed(() => b.animationOn("spaceSwitch"));
+const reduced = computed(() => !enabled.value || systemReduced.value || b.settings.reduceMotion);
 let phase: "idle" | "deciding" | "scrolling" | "tracking" | "finished" = "idle";
 let trackedSurface: SwipeSurface | undefined;
 let lastEvent = -Infinity, lastDeltaX = 0, accumX = 0, accumY = 0, travel = 0;
@@ -44,7 +45,7 @@ async function settle(from: number, velocity?: number, switching = false) {
   const ticket = ++generation;
   settling.value = true;
   offset.value = 0;
-  if (reduced.value && !switching) {
+  if (!enabled.value || (reduced.value && !switching)) {
     panes.value = [{ id: center.value, slot: 0 }];
     settling.value = false;
     return;
@@ -214,7 +215,7 @@ function reset() {
   offset.value = 0; panes.value = [{ id: center.value, slot: 0 }];
 }
 function motionChanged() { systemReduced.value = motion.matches; reset(); }
-watch(() => b.settings.reduceMotion, reset);
+watch([enabled, () => b.settings.reduceMotion], reset);
 function visibilityChanged() { if (document.hidden) cancel(); }
 watch(() => b.state.activeSpace, (id) => { if (id !== center.value) void switchTo(id); });
 watch(() => props.blocked || b.state.sidebarCollapsed, (blocked) => { if (blocked) cancel(); });

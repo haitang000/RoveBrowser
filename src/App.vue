@@ -95,6 +95,7 @@ function finishFrameAnimation() {
   shell.value?.dispatchEvent(new Event("frame-background-change"));
 }
 watch(() => b.settings.reduceMotion, (value) => { document.documentElement.dataset.reduceMotion = String(value); if (value) finishFrameAnimation(); }, { immediate: true });
+watch(() => b.animationOn("frame"), enabled => { if (!enabled) finishFrameAnimation(); });
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const systemMotionReduced = ref(reducedMotion.matches);
 const reduceMotion = computed(() => b.settings.reduceMotion || systemMotionReduced.value);
@@ -103,7 +104,7 @@ const windowControls = ref<InstanceType<typeof WindowControls>>();
 watch([split, () => b.state.sidebarCollapsed], ([now], [before]) => {
   if (now || before) windowControls.value?.captureBounds();
 });
-useChromeTransition(shell, split, computed(() => b.onboardingOpen), reduceMotion);
+useChromeTransition(shell, split, computed(() => b.onboardingOpen), reduceMotion, computed(() => b.animationOn("splitToolbar")));
 function syncReducedMotion(event: MediaQueryListEvent) { systemMotionReduced.value = event.matches; }
 reducedMotion.addEventListener("change", syncReducedMotion);
 onBeforeUnmount(() => reducedMotion.removeEventListener("change", syncReducedMotion));
@@ -146,7 +147,7 @@ watch(
     // Enable the backdrop before alpha begins changing. Keep it behind an
     // outgoing glass space until the frame has become completely opaque.
     if (glassActive.value) syncNativeGlass(true);
-    if (!shell.value || !from || reducedMotion.matches || b.settings.reduceMotion || transparencyReduced.value) {
+    if (!shell.value || !from || !b.animationOn("frame") || reduceMotion.value || transparencyReduced.value) {
       syncNativeGlass(glassActive.value);
       return;
     }
@@ -258,7 +259,7 @@ onBeforeUnmount(() => {
     }"
     :style="shellStyle"
   >
-    <WindowControls ref="windowControls" :split="split" :reduce-motion="reduceMotion" />
+    <WindowControls ref="windowControls" :split="split" :reduce-motion="reduceMotion || !b.animationOn('windowControls')" />
     <span class="read-aloud-status" aria-live="polite" aria-atomic="true">{{ b.readAloud?.phase === 'loading' ? b.t('正在准备朗读')
       : b.readAloud?.phase === 'speaking' ? b.t('正在朗读') : b.readAloud?.phase === 'paused' ? b.t('朗读已暂停') : '' }}</span>
     <OnboardingPage v-if="b.onboardingOpen" />
@@ -286,7 +287,7 @@ onBeforeUnmount(() => {
     <TabSwitcher v-if="!b.nativePopup" />
     <ErrorToast v-if="!b.nativePopup" /><DownloadsPanel v-if="!b.nativePopup" />
     </template>
-    <Transition name="bubble" @before-leave="leavePermission" appear>
+    <Transition name="bubble" :css="b.animationOn('permission')" @before-leave="leavePermission" appear>
       <PermissionPrompt v-if="!b.nativePopup && b.permissionPrompt && !b.quitOpen"
         :key="b.permissionPrompt.id" :prompt="b.permissionPrompt" auto-focus />
     </Transition>

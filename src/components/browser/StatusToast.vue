@@ -5,7 +5,7 @@ import Icon from "../common/Icon.vue";
 const b = useBrowser();
 </script>
 <template>
-  <Transition name="toast">
+  <Transition name="toast" :css="b.animationOn('toast')">
     <div
       v-if="b.zoomNotice"
       class="toast status-toast"

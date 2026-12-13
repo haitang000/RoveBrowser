@@ -130,9 +130,11 @@
 }
 .settings-subpage-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
+.settings-subpage-heading .setting-select { margin-inline-start: auto; }
 .settings-search {
   display: flex;
   align-items: center;
@@ -339,6 +341,12 @@
   min-height: 51px;
   padding: 12px 0;
 }
+.setting-row.motion-actions {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.motion-actions .setting-description { flex-basis: 100%; }
 .setting-row + .setting-row {
   border-top: 1px solid var(--separator);
 }

@@ -11,7 +11,7 @@ for (const image of document.querySelectorAll('img[data-reader-pending]')) {
   if (!image.complete) continue;
   delete image.dataset.readerPending;
   const rect = image.getBoundingClientRect();
-  if (!image.naturalWidth || root.dataset.reduceMotion === 'true' ||
+  if (root.dataset.readerImages === "false" || !image.naturalWidth || root.dataset.reduceMotion === 'true' ||
       matchMedia('(prefers-reduced-motion: reduce)').matches || rect.bottom <= 0 || rect.top >= innerHeight) continue;
   image.animate([{ opacity: 0, filter: 'blur(6px)' }, { opacity: 1, filter: 'blur(0)' }], {
     duration: 280, easing: 'cubic-bezier(.23,1,.32,1)',

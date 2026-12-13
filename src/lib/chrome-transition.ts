@@ -8,6 +8,7 @@ export function useChromeTransition(
   split: Ref<boolean>,
   onboarding: Ref<boolean>,
   reducedMotion: Ref<boolean>,
+  enabled: Ref<boolean>,
 ) {
   let transition: { layer: HTMLElement; animations: Animation[] } | undefined;
 
@@ -17,11 +18,12 @@ export function useChromeTransition(
     transition = undefined;
   }
   onBeforeUnmount(clear);
+  watch(enabled, value => { if (!value) clear(); });
   watch(reducedMotion, reduced => { if (reduced) clear(); });
 
   watch([split, onboarding], async ([, onboard], [, wasOnboard]) => {
     const root = shell.value;
-    if (!root || onboard || wasOnboard) {
+    if (!enabled.value || !root || onboard || wasOnboard) {
       clear();
       return;
     }

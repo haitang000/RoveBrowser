@@ -2,7 +2,7 @@
 // font families are discrete, so soften their switch with a brief reveal.
 const root = document.documentElement;
 const main = document.querySelector('main');
-const reduced = root.dataset.reduceMotion === 'true' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reduced = root.dataset.readerStyle === "false" || root.dataset.reduceMotion === 'true' || matchMedia('(prefers-reduced-motion: reduce)').matches;
 if (root.dataset.face !== face && root.dataset.readerPhase === 'open' && !reduced && main) {
   const previous = main.getAnimations().find(animation => animation.id === 'reader-typeface');
   const current = previous ? getComputedStyle(main) : null;

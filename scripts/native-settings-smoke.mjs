@@ -233,10 +233,24 @@ try {
   await density.selectOption("compact");
   await waitFor(async () => (await state()).settings.sidebarDensity === "compact", "sidebar density saved");
   await ui.locator('.sidebar[data-sidebar-density="compact"]').waitFor();
+  await ui.getByRole("button", { name: "动态效果设置", exact: true }).click();
+  // Two clicks in one task deliberately precede the first IPC acknowledgement.
+  await ui.getByRole("switch", { name: "拖动侧栏时缩放和回弹", exact: true }).waitFor();
+  await ui.evaluate(() => {
+    for (const id of ["sidebarResize", "browserMenu"]) {
+      document.querySelector(`button[id^="setting-animation-${id}-"]`).click();
+    }
+  });
+  await waitFor(async () => {
+    const overrides = (await state()).settings.animationOverrides;
+    return overrides.sidebarResize === true && overrides.browserMenu === false;
+  }, "consecutive animation changes saved");
+  await ui.locator('html[data-animations-off~="browserMenu"]').waitFor();
   await send({ type: "settingsOpen", pane: "privacy" });
   await ui.locator(".settings-page").waitFor();
   const id = (await state()).activeTab;
   const popup = await waitFor(() => ui.context().pages().find(p => p.url().endsWith('?popup')), 'popup renderer');
+  await popup.locator('html[data-animations-off~="browserMenu"]').waitFor({ state: "attached" });
   await ui.getByRole('button', { name: '浏览器菜单', exact: true }).click();
   await popup.getByRole('menuitem', { name: '设置', exact: true }).click();
   assert.equal(
@@ -463,6 +477,7 @@ try {
   assert.equal(restored.settings.language, "en");
   assert.equal(restored.settings.websiteLanguage, "ja-JP");
   assert.equal(restored.settings.sidebarDensity, "compact");
+  assert.deepEqual(restored.settings.animationOverrides, { sidebarResize: true, browserMenu: false });
   assert.equal(restored.settings.shortcuts.new.key, 89);
   assert.equal(restored.theme, "dark");
   assert.equal(

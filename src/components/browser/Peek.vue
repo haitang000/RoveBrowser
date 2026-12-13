@@ -164,6 +164,12 @@ async function play() {
     viewport = layer.value?.getBoundingClientRect();
   if (!card || !viewport) return;
   freeze();
+  if (!b.animationOn("peek")) {
+    panel.value.style.transform = "none";
+    panel.value.style.opacity = scrim.value.style.opacity = closing ? "0" : "1";
+    b.send({ type: "peekMotionComplete", id, ticket });
+    return;
+  }
   const collapsed = collapsedPeekTransform(card, b.peekOrigin, viewport);
   const reduceMotion = reduced.matches || b.settings.reduceMotion;
   const transform = reduceMotion ? "none" : collapsed;
@@ -242,6 +248,7 @@ watch(
   () => b.peekMoving,
   () => void play(),
 );
+watch(() => b.animationOn("peek"), enabled => { if (!enabled) motionPreference(); });
 function motionPreference() {
   panelAnimation?.finish();
   scrimAnimation?.finish();

@@ -13,7 +13,7 @@ function undo() {
 }
 </script>
 <template>
-  <Transition name="toast">
+  <Transition name="toast" :css="b.animationOn('toast')">
     <div
       v-if="b.actionToast"
       class="toast action-toast"

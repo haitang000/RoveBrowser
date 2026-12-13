@@ -1346,7 +1346,8 @@ impl App {
             return;
         };
         let scale = self.window.as_ref().map_or(1.0, |window| window.scale_factor());
-        let flight = if self.resize_appearance.reduce_motion || self.state.settings.reduce_motion {
+        let flight = if self.resize_appearance.reduce_motion || self.state.settings.reduce_motion
+            || !self.state.settings.animation_enabled("screenshot") {
             None
         } else {
             crate::screenshot_preview::Flight::show(owner, request.hwnd, scale, &preview, self.fullscreen_page.is_some()).ok()
@@ -1644,7 +1645,7 @@ impl App {
         reader.ready = true;
         reader.closing = !opening;
         reader.transitioning = true;
-        let script = crate::reader::motion_script(opening, self.resize_appearance.reduce_motion);
+        let script = crate::reader::motion_script(opening, self.resize_appearance.reduce_motion, &self.state.settings);
         let proxy = self.proxy.clone();
         let result = self.pages.get(&reader.id).map(|page| page.view.evaluate_script_with_callback(&script, move |value| {
             let Ok(duration) = serde_json::from_str::<u64>(&value) else {
@@ -3547,7 +3548,7 @@ impl App {
             if let Some(r) = r.filter(|r| r.width > 0. && r.height > 0.) {
                 // A frozen preview defers WebView2 reflow until release. Keep both
                 // split viewports live as the sidebar moves their shared edge.
-                if self.sidebar_motion && second.is_none() && !self.overlay && self.peek.is_none()
+                if self.sidebar_motion && self.state.settings.animation_enabled("sidebarBlur") && second.is_none() && !self.overlay && self.peek.is_none()
                     && page.visible.get() && !page.resize_surface.dragging()
                     && !page.resize_surface.relocating() && !self.resize_appearance.reduce_motion {
                     if let Some(bounds) = page.bounds.get() {
@@ -3649,6 +3650,7 @@ impl App {
             let config = self.secondary.filter(|r| r.width > 0. && r.height > 0.)
                 .filter(|_| second.is_some() && !self.overlay && self.peek.is_none())
                 .map(|secondary| crate::split::Config {
+                    animate_resize: self.state.settings.animation_enabled("splitResize"),
                     id: self.state.active_tab.clone(),
                     other: second.unwrap().clone(),
                     layout: crate::split::Layout { primary: self.primary, secondary },
@@ -3666,7 +3668,7 @@ impl App {
                     id: self.state.active_tab.clone(), other: second.cloned(),
                     primary: self.primary, secondary: self.secondary, handle: rect,
                     preferred: self.state.sidebar_width, split_ratio: self.state.active_split_ratio(),
-                    full_animation: self.state.settings.sidebar_resize_animation == crate::settings::SidebarResizeAnimation::Full
+                    full_animation: self.state.settings.animation_enabled("sidebarResize")
                         && !self.state.settings.reduce_motion,
                     viewport, scale: window.scale_factor(),
                     left: self.pages.get(&self.state.active_tab).map(Page::split_pane),
@@ -3727,6 +3729,7 @@ impl App {
         self.presented_split = Some((other.into(), id.into()));
 
         let animate = (|| -> Result<(), Box<dyn std::error::Error>> {
+            if !self.state.settings.animation_enabled("splitSwap") { return Ok(()); }
             let panes: Vec<_> = [(other, layout.secondary, swapped.primary, -1.), (id, layout.primary, swapped.secondary, 1.)]
                 .into_iter().filter_map(|(id, from, to, edge)| {
                     let page = self.pages.get(id).filter(|page| page.visible.get())?;
@@ -3827,6 +3830,7 @@ impl App {
         }
     }
     fn begin_split_exit(&mut self, command: &Command) -> Result<bool, Box<dyn std::error::Error>> {
+        if !self.state.settings.animation_enabled("splitExit") { return Ok(false); }
         if self.fullscreen_page.is_some() { return Ok(false); }
         let Some(active) = self.state.active() else { return Ok(false); };
         let Some(other) = active.split_with.as_ref() else { return Ok(false); };
@@ -5460,7 +5464,7 @@ impl App {
                     .and_then(|_| self.state.active()?.split_with.as_ref())
                     .map(|other| (self.state.active_tab.clone(), other.clone()));
                 if pair != self.presented_split {
-                    self.split_entry_pending = pair.is_some();
+                    self.split_entry_pending = pair.is_some() && self.state.settings.animation_enabled("splitEnter");
                     self.presented_split = pair;
                 }
                 if self.split_entry_pending {
@@ -6007,6 +6011,9 @@ impl App {
                 self.playing.retain(|id| self.state.tabs.iter().any(|tab| &tab.id == id));
                 if matches!(c, Command::UpdateSettings { .. }) {
                     *self.live_settings.borrow_mut() = self.state.settings.clone();
+                    if let Some(page) = self.reader.as_ref().and_then(|reader| self.pages.get(&reader.id)) {
+                        let _ = page.view.evaluate_script(&crate::reader::animation_settings(&self.state.settings));
+                    }
                     if !self.state.settings.workspace_number_hints {
                         self.workspace_hint_tracking = false;
                         self.set_workspace_hints(false);

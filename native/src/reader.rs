@@ -227,8 +227,15 @@ pub fn html(article: &Article, preferences: &Preferences, interface_language: &s
 }
 
 /// Trusted host code only: the document still has scripts disabled and no IPC.
-pub fn motion_script(opening: bool, reduce_motion: bool) -> String {
-    format!("(()=>{{const opening={opening};const reduceMotion={reduce_motion};{}\n}})()", include_str!("reader/motion.js"))
+pub fn animation_settings(settings: &crate::settings::Settings) -> String {
+    let enabled = |id| settings.animation_enabled(id);
+    format!(
+        "Object.assign(document.documentElement.dataset, {{readerFade:{}, readerRevealEnabled:{}, readerImages:{}, readerStyle:{}}});",
+        enabled("reader"), enabled("readerReveal"), enabled("readerImages"), enabled("readerStyle")
+    )
+}
+pub fn motion_script(opening: bool, reduce_motion: bool, settings: &crate::settings::Settings) -> String {
+    format!("(()=>{{const opening={opening};const reduceMotion={reduce_motion};{}{}\n}})()", animation_settings(settings), include_str!("reader/motion.js"))
 }
 pub fn resources_script(cleanup: bool) -> String {
     format!("(()=>{{const cleanup={cleanup};{}\n}})()", include_str!("reader/resources.js"))

@@ -29,7 +29,7 @@ function arcPath(halfAngle: number) {
   return `M${10 + x} ${10 + y} C${10 + cx} ${10 + cy} ${10 + handle} 19 10 19 C${10 - handle} 19 ${10 - cx} ${10 + cy} ${10 - x} ${10 + y}`;
 }
 
-const animateCheckmark = computed(() => !b.settings.reduceMotion);
+const animateCheckmark = computed(() => b.animationOn("updateCheckmark") && !b.settings.reduceMotion);
 watch([showCurrent, animateCheckmark], async ([current, enabled], _, onCleanup) => {
   const svg = ring.value;
   const arc = svg?.querySelector(".indeterminate");
@@ -78,7 +78,7 @@ const label = computed(() => {
 </script>
 
 <template>
-  <Transition name="sidebar-card">
+  <Transition name="sidebar-card" :css="b.animationOn('updateNotice')">
     <div v-if="label" class="sidebar-card-slot">
       <div class="update-notice">
         <div ref="content" class="update-content" aria-live="polite" :title="b.message(b.updateStatus.message)">

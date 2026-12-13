@@ -25,7 +25,7 @@ html[data-reduce-motion="true"] :is(.bubble-enter-active, .bubble-leave-active) 
 .sidebar-card-leave-active { pointer-events: none; }
 
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-reduce-motion="true"]) .now-playing-stack {
+  :root:not([data-reduce-motion="true"], [data-animations-off~="mediaCard"]) .now-playing-stack {
     transition: margin-block var(--motion-standard) var(--ease-out);
   }
   :root:not([data-reduce-motion="true"]) :is(.sidebar-card-enter-active, .sidebar-card-leave-active) {
@@ -38,13 +38,13 @@ html[data-reduce-motion="true"] :is(.bubble-enter-active, .bubble-leave-active) 
     margin-block: 0;
     opacity: 0;
   }
-  :root:not([data-reduce-motion="true"]) .sidebar-card-move {
+  :root:not([data-reduce-motion="true"], [data-animations-off~="mediaCard"]) .sidebar-card-move {
     transition: transform var(--motion-standard) var(--ease-out);
   }
-  :root:not([data-reduce-motion="true"]) .sidebar {
+  :root:not([data-reduce-motion="true"], [data-animations-off~="sidebarDensity"]) .sidebar {
     transition-property: transform, opacity, --row-height, --row-gap, --row-padding-block,
       --row-padding-inline, --sidebar-list-inset, --favorite-gap;
-    transition-duration: var(--motion-slide), var(--motion-slide), var(--motion-standard),
+    transition-duration: var(--sidebar-slide), var(--sidebar-slide), var(--motion-standard),
       var(--motion-standard), var(--motion-standard), var(--motion-standard), var(--motion-standard), var(--motion-standard);
   }
   :root:not([data-reduce-motion="true"]) .sidebar-header .space-name {
@@ -200,24 +200,24 @@ body > .tab-drag-folder { padding: 0 3px; }
 .tab-drag-item .tab-close {
   visibility: visible;
 }
-.tab-enter-active,
-.tab-leave-active,
-.tab-move {
+:where(:root:not([data-animations-off~="tabEnter"])) .tab-enter-active,
+:where(:root:not([data-animations-off~="tabLeave"])) .tab-leave-active,
+:where(:root:not([data-animations-off~="tabMove"])) .tab-move {
   transition:
     transform var(--motion-slide) var(--ease-out),
     opacity var(--motion-selection) var(--ease-out),
     background var(--motion-quick) var(--ease-out);
 }
-.tab-enter-from {
+:where(:root:not([data-animations-off~="tabEnter"])) .tab-enter-from {
   opacity: 0;
   transform: translateX(-8px) scale(0.98);
 }
-.tab-leave-active {
+:where(:root:not([data-animations-off~="tabLeave"])) .tab-leave-active {
   position: absolute;
   pointer-events: none;
   transition-duration: var(--motion-quick);
 }
-.tab-leave-to {
+:where(:root:not([data-animations-off~="tabLeave"])) .tab-leave-to {
   opacity: 0;
   transform: translateX(-6px) scale(0.98);
 }
@@ -321,3 +321,87 @@ body > .tab-drag-folder { padding: 0 3px; }
     transition: none;
   }
 }
+
+/* Only suppress the affected surface. Descendants may have their own animations. */
+:root[data-animations-off~="spaceName"] .sidebar-header :is(.space-glyph, .space-name),
+:root[data-animations-off~="spaceEffects"] :is(.look-effects-fold, .look-disclosure svg),
+:root[data-animations-off~="spaceIcons"] .space-form .icon-picker-fold,
+:root[data-animations-off~="tabShape"] :is(.tab-drag-item, .tab-drag-item .tab-picture, .tab-drag-item .tab-title),
+:root[data-animations-off~="tabAge"] .tab-row:not(.tab-drag-item) :is(.tab-picture, .tab-title),
+:root[data-animations-off~="tabSnapshot"] :is(.tab-hover-preview, .tab-preview-pane),
+:root[data-animations-off~="clearTabs"] .clear-tabs,
+:root[data-animations-off~="reload"] .navigation-reload path,
+:root[data-animations-off~="addressLoading"] .address-loading,
+:root[data-animations-off~="history"] .history-disclosure,
+:root[data-animations-off~="splitControls"] .split-divider::after,
+:root[data-animations-off~="commandResults"] .command-results,
+:root[data-animations-off~="toggle"] :is(.setting-toggle, .setting-toggle > span),
+:root[data-animations-off~="widgetPanel"] .nt-discover,
+:root[data-animations-off~="widgetTools"] .nt-widget-toolbar,
+:root[data-animations-off~="extensionDialog"] .extension-dialog-viewport,
+:root[data-animations-off~="updateNotice"] .update-notice,
+:root[data-animations-off~="mediaGlow"] .now-playing-glow,
+:root[data-animations-off~="mediaDetails"] :is(.now-playing-card, .now-playing-expansion, .now-playing-notes),
+:root[data-animations-off~="readerStyle"] .reader-options,
+:root[data-animations-off~="readerStyle"] .reader-options::before,
+:root[data-animations-off~="readerChoice"] .reader-choice-highlight {
+  transition: none !important;
+}
+
+:root[data-animations-off~="spaceScroll"] .space-list::-webkit-scrollbar-thumb { transition: none; }
+:root[data-animations-off~="spaceScroll"] .space-list,
+:root[data-animations-off~="spaceScroll"] .space-list::before,
+:root[data-animations-off~="folderEditor"] .pin-folder-editor,
+:root[data-animations-off~="addressLoading"] .address-loading::after,
+:root[data-animations-off~="tabLoading"] .loading .tab-picture,
+:root[data-animations-off~="peekLoading"] .peek-favicon.loading,
+:root[data-animations-off~="contextMenu"] .context-menu,
+:root[data-animations-off~="spinner"] .reload-spinner,
+:root[data-animations-off~="mediaGlow"] .now-playing-glow::before,
+:root[data-animations-off~="mediaNotes"] .now-playing-notes > svg {
+  animation: none !important;
+}
+:root[data-animations-off~="mediaNotes"] .now-playing-notes > svg:first-child {
+  opacity: .65;
+  transform: translate(-5px, -8px);
+}
+:root[data-animations-off~="folderColor"] .folder-color-bubble,
+:root[data-animations-off~="downloadProgress"] .download-bar > span,
+:root[data-animations-off~="extensionProgress"] .extension-progress-fill,
+:root[data-animations-off~="updateProgress"] :is(.update-ring, .update-ring circle) {
+  transition: none !important;
+  animation: none !important;
+}
+:root[data-animations-off~="widgetBoard"] .new-tab-page {
+  --nt-board-delay: 0ms;
+  --nt-board-duration: 0ms;
+}
+
+:root[data-animations-off~="reader"] .reader-controls { transition-property: color !important; }
+:root[data-animations-off~="readerStyle"] .reader-controls { transition-property: opacity !important; }
+:root[data-animations-off~="reader"][data-animations-off~="readerStyle"] .reader-controls { transition: none !important; }
+
+/* Button press and hover may share a transition list. */
+:root[data-animations-off~="press"] :is(.workspace-switcher > .icon-button, .space-menu-item, .tab-surface) {
+  scale: none !important;
+}
+:root[data-animations-off~="press"] :is(.now-playing-action, .download-action, .quit-actions button,
+  .nt-suggestion, .nt-edit-button, .nt-add-button, .nt-done-button, .reader-style-button, .reader-options button,
+  .split-controls .icon-button):active,
+:root[data-animations-off~="folderColor"] .folder-color-bubble,
+:root[data-animations-off~="hover"] .look-swatch:hover {
+  transform: none !important;
+}
+:root[data-animations-off~="hover"] :is(.tab-surface, .workspace-switcher > .icon-button, .space-menu-item) {
+  transition-property: scale !important;
+}
+:root[data-animations-off~="hover"] :is(.favorites button, .icon-button:not(.workspace-switcher > *), .address-field, .look-swatch,
+  .look-disclosure, .look-reset, .wheel-knob, .color-chip, .direction-dial, .space-theme-button, .download-row,
+  .nt-widget-empty, .nt-widget-empty > span, .onboarding-primary, .onboarding-choice) {
+  transition: none !important;
+}
+:root[data-animations-off~="hover"] :is(.now-playing-action, .download-action, .quit-actions button,
+  .nt-suggestion, .reader-style-button, .reader-options button) {
+  transition-property: transform !important;
+}
+:root[data-animations-off~="hover"] .now-playing-progress::-webkit-slider-thumb { transition: none; }

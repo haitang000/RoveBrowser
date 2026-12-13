@@ -30,7 +30,7 @@ let slideGeneration = 0, nextSession = 0;
 let exitVelocity: number | undefined;
 let pageWidth = 0;
 
-function reducedMotion() { return systemMotion.matches || b.settings.reduceMotion; }
+function reducedMotion() { return !b.animationOn("spaceEditor") || systemMotion.matches || b.settings.reduceMotion; }
 function presentedOffset(editing: boolean) {
   if (pageSlide && pageTrack.value) return new DOMMatrixReadOnly(getComputedStyle(pageTrack.value).transform).m41;
   return editing ? -pageWidth + editorPull.value : 0;
@@ -112,7 +112,7 @@ watch(pageTrack, (track, _, onCleanup) => {
   observer.observe(track);
   onCleanup(() => observer.disconnect());
 }, { flush: "post" });
-watch(() => b.settings.reduceMotion, resetPageSlide);
+watch(reducedMotion, resetPageSlide);
 onMounted(() => systemMotion.addEventListener("change", resetPageSlide));
 onBeforeUnmount(() => {
   stopPageSlide();

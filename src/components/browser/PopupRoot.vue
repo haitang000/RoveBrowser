@@ -167,7 +167,7 @@ onBeforeUnmount(() => {
   <ScreenshotPreview v-if="b.screenshotPreview" :key="b.screenshotPreview.ticket" :preview="b.screenshotPreview" />
   <SplitControls />
   <TabSwitcher />
-  <Transition name="bubble" @before-leave="leavePermission" appear>
+  <Transition name="bubble" :css="b.animationOn('permission')" @before-leave="leavePermission" appear>
     <PermissionPrompt v-if="b.permissionPrompt" :key="b.permissionPrompt.id" :prompt="b.permissionPrompt" />
   </Transition>
   <ExtensionMenu />

@@ -16,7 +16,8 @@ import gmailLogo from "../../assets/onboarding/gmail.png";
 const props = defineProps<{ tabId?: string }>();
 const b = useBrowser();
 const root = ref<HTMLElement>();
-const motion = useNewTabMotion(root, () => b.settings.reduceMotion);
+const motion = useNewTabMotion(root, () => b.settings.reduceMotion || !b.animationOn("widgetLayout"),
+  () => b.settings.reduceMotion || !b.animationOn("widgetPlace"));
 const settings = computed(() => newTabSettings(b.state.newTab));
 const sites = computed(() => newTabSuggestions(b.history, b.state.favorites, b.state.pins));
 const editing = ref(false);

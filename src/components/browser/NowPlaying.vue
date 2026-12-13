@@ -74,7 +74,7 @@ async function hide(tab: Tab, event: MouseEvent) {
 
 <template>
   <TransitionGroup
-    name="sidebar-card"
+    name="sidebar-card" :css="b.animationOn('mediaCard')"
     tag="section"
     class="now-playing-stack"
     :aria-label="b.t('正在播放')"
@@ -130,7 +130,7 @@ async function hide(tab: Tab, event: MouseEvent) {
         <div class="now-playing-expansion">
           <div class="now-playing-details">
             <div class="now-playing-header">
-              <NowPlayingTitle :title="title" :reduced="b.settings.reduceMotion || b.state.sidebarCollapsed" />
+              <NowPlayingTitle :title="title" :reduced="b.settings.reduceMotion || !b.animationOn('mediaTitle') || b.state.sidebarCollapsed" />
               <button type="button" class="now-playing-action" :disabled="!playback?.pictureInPicture"
                 :aria-label="b.t('画中画')" :title="b.t('画中画')" @click="b.controlMedia(tab, 'pictureInPicture')"
               ><Icon name="mediaPictureInPicture" :size="16" /></button>

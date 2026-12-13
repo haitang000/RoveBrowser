@@ -10,18 +10,22 @@ function invert(from: DOMRect, to: DOMRect) {
   return `translate(${x}px, ${y}px) scale(${from.width / to.width}, ${from.height / to.height})`;
 }
 
-export function useNewTabMotion(root: Ref<HTMLElement | undefined>, reduceMotion: () => boolean) {
+export function useNewTabMotion(root: Ref<HTMLElement | undefined>, skipLayout: () => boolean, skipPlacement: () => boolean) {
   const systemMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const layoutAnimations = new Set<Animation>();
   let cancelPlacement: (() => void) | undefined;
 
-  function clear() {
+  function clearLayout() {
     for (const animation of layoutAnimations) animation.cancel();
     layoutAnimations.clear();
+  }
+  function clear() {
+    clearLayout();
     cancelPlacement?.();
   }
 
-  watch(reduceMotion, reduced => { if (reduced) clear(); });
+  watch(skipLayout, skip => { if (skip) clearLayout(); });
+  watch(skipPlacement, skip => { if (skip) cancelPlacement?.(); });
   function onSystemMotionChange() { if (systemMotion.matches) clear(); }
   systemMotion.addEventListener("change", onSystemMotionChange);
   onBeforeUnmount(() => {
@@ -30,7 +34,7 @@ export function useNewTabMotion(root: Ref<HTMLElement | undefined>, reduceMotion
   });
 
   function captureLayout() {
-    const reduced = reduceMotion() || systemMotion.matches;
+    const reduced = skipLayout() || systemMotion.matches;
     const positions = reduced ? [] : Array.from(root.value?.querySelectorAll<HTMLElement>(layoutItems) ?? [],
       element => ({ element, rect: element.getBoundingClientRect() }));
     clear();
@@ -38,7 +42,7 @@ export function useNewTabMotion(root: Ref<HTMLElement | undefined>, reduceMotion
   }
 
   function moveLayout(positions: ReturnType<typeof captureLayout>) {
-    if (reduceMotion() || systemMotion.matches) return;
+    if (skipLayout() || systemMotion.matches) return;
     // Read every destination before applying transforms to the live cards.
     const destinations = positions.map(({ element, rect }) => ({ element, rect, target: element.getBoundingClientRect() }));
     for (const { element, rect, target } of destinations) {
@@ -69,7 +73,7 @@ export function useNewTabMotion(root: Ref<HTMLElement | undefined>, reduceMotion
       ? target.top - viewport.top - 16
       : Math.max(0, target.bottom - viewport.top - scroller.clientHeight + 16);
     const endScroll = Math.max(0, Math.min(initialScroll + offset, scroller.scrollHeight - scroller.clientHeight));
-    if (reduceMotion() || systemMotion.matches || !from.width || !from.height || !target.width || !target.height) {
+    if (skipPlacement() || systemMotion.matches || !from.width || !from.height || !target.width || !target.height) {
       scroller.scrollTop = endScroll;
       return;
     }

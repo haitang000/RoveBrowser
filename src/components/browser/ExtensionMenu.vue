@@ -89,7 +89,7 @@ function animatePage() {
   const card = bubble.value;
   if (!openMenu.value || entering.value || pagePresented || b.extensionView?.phase !== "ready" || !card) return;
   pagePresented = true;
-  if (b.settings.reduceMotion || reducedMotion.matches) {
+  if (b.settings.reduceMotion || !b.animationOn("extensionPage") || reducedMotion.matches) {
     syncPageBounds();
     return;
   }
@@ -126,9 +126,9 @@ watch(position, () => {
 }, { flush: "post" });
 
 function finishPageAnimation() {
-  if (b.settings.reduceMotion || reducedMotion.matches) pageAnimation?.finish();
+  if (b.settings.reduceMotion || !b.animationOn("extensionPage") || reducedMotion.matches) pageAnimation?.finish();
 }
-watch(() => b.settings.reduceMotion, finishPageAnimation);
+watch(() => b.settings.reduceMotion || !b.animationOn("extensionPage"), finishPageAnimation);
 
 watch(() => openMenu.value ? b.extensionMenuAnchor : undefined, (request, previous) => {
   if (!request) return;
@@ -191,7 +191,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Transition name="bubble" @before-enter="entering = true" @after-enter="finishEnter" @before-leave="beginLeave">
+  <Transition name="bubble" :css="b.animationOn('extensions')" @before-enter="entering = true" @after-enter="finishEnter" @before-leave="beginLeave">
   <div v-if="openMenu" class="extension-menu-layer" @click.self="close" @keydown.esc.stop.prevent="close">
     <div ref="bubble" class="extension-menu-bubble anchored-bubble bubble-below bubble-surface" :style="position">
     <section ref="panel" class="extension-menu-panel"

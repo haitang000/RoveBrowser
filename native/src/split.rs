@@ -168,6 +168,7 @@ impl Layout {
 }
 #[derive(Clone)]
 pub struct Config {
+    pub animate_resize: bool,
     pub id: String,
     pub other: String,
     pub layout: Layout,
@@ -400,8 +401,10 @@ fn drag(s: &State, point: POINT) {
     if !s.dragging.get() {
         let Some(pressed) = s.pressed.get() else { return; };
         if ((point.x - pressed.x).abs() as f64) < DRAG_THRESHOLD * config.scale { return; }
-        for (pane, rect) in [(&config.left, config.layout.primary), (&config.right, config.layout.secondary)] {
-            if let Some(pane) = pane { pane.begin_preview(rect, config.scale); }
+        if config.animate_resize {
+            for (pane, rect) in [(&config.left, config.layout.primary), (&config.right, config.layout.secondary)] {
+                if let Some(pane) = pane { pane.begin_preview(rect, config.scale); }
+            }
         }
         let x = root_point(s, pressed).x as f64 / config.scale;
         s.grab_offset.set(x - config.layout.primary.x - config.layout.primary.width);
@@ -634,6 +637,7 @@ mod tests {
         )
         .unwrap();
         let config = Config {
+            animate_resize: true,
             id: "active".into(),
             other: "other".into(),
             scale: 1.,

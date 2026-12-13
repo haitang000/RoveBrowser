@@ -341,6 +341,139 @@ test("Languages groups preferences, spell check and translation without replacin
   await expect(page.getByRole("region", { name: "拼写检查" })).toBeVisible();
 });
 
+test("individual motion choices work across presets, search and reload", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const open = async () => {
+    await page.getByRole("button", { name: "外观", exact: true }).click();
+    await page.getByRole("button", { name: "动态效果设置", exact: true }).click();
+  };
+  await open();
+  const jump = page.getByRole("combobox", { name: "跳转到分组" });
+  await jump.selectOption({ label: "媒体播放" });
+  await expect(page.getByRole("heading", { name: "媒体播放" })).toBeFocused();
+  await expect(page.getByRole("switch", { name: "播放卡片出现与移除" })).toBeInViewport();
+  await jump.selectOption({ label: "动态效果" });
+  const effect = (name: string) => page.getByRole("switch", { name, exact: true });
+  const slide = effect("侧栏展开与收起");
+  const tilt = effect("拖动标签页时倾斜");
+  const tabs = effect("切换标签页");
+  const track = page.locator(".sidebar-track");
+  await expect(slide).toBeChecked();
+  await expect(track).toHaveCSS("transition-duration", "0.18s");
+  await slide.click();
+  await expect(track).toHaveCSS("transition-duration", "0s");
+  await expect(tabs).not.toBeChecked();
+  await tilt.click();
+  await expect(tilt).toBeChecked();
+  await expect(tabs).not.toBeChecked();
+  await page.getByRole("combobox", { name: "动画", exact: true }).selectOption("full");
+  await expect(tabs).toBeChecked();
+  await expect(slide).not.toBeChecked();
+  await effect("减少动态效果").click();
+  await expect(tilt).toBeChecked();
+  await effect("减少动态效果").click();
+  await page.reload();
+  await expect(track).toHaveCSS("transition-duration", "0s");
+  await chooseBrowserMenuItem(page, "设置");
+  const search = page.getByRole("searchbox", { name: "查找设置" });
+  await search.fill("侧栏展开与收起");
+  await expect(slide).not.toBeChecked();
+  await slide.press("Space");
+  await expect(track).toHaveCSS("transition-duration", "0.18s");
+  await search.fill("");
+  await open();
+  await page.getByRole("button", { name: "全部关闭", exact: true }).click();
+  await expect(page.locator('[id^="setting-animation-"][aria-checked="true"]')).toHaveCount(0);
+  await expect(track).toHaveCSS("transition-duration", "0s");
+  await expect(effect("减少动态效果")).not.toBeChecked();
+  await page.getByRole("button", { name: "全部开启", exact: true }).click();
+  await expect(page.locator('[id^="setting-animation-"][aria-checked="false"]')).toHaveCount(0);
+  await page.getByRole("combobox", { name: "动画", exact: true }).selectOption("standard");
+  await page.getByRole("button", { name: "恢复预设", exact: true }).click();
+  await expect(tilt).not.toBeChecked();
+  await expect(tabs).not.toBeChecked();
+  await expect(slide).toBeChecked();
+});
+
+test("the progress ring and completion checkmark can be enabled separately after disabling all motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.getByRole("button", { name: "外观", exact: true }).click();
+  await page.getByRole("button", { name: "动态效果设置", exact: true }).click();
+  await page.getByRole("button", { name: "全部关闭", exact: true }).click();
+  const status = (phase: string) => page.evaluate(phase => window.__ERA_RECEIVE__?.({
+    type: "updateStatus", phase, channel: "preview", message: phase,
+  }), phase);
+  const ring = page.locator(".update-notice .update-ring");
+  const tick = ring.locator("path");
+  await status("checking");
+  await expect(ring).toHaveCSS("animation-name", "none");
+  await status("current");
+  await expect(tick).toBeVisible();
+  expect(await tick.evaluate(el => el.getAnimations().length)).toBe(0);
+  const checkmark = page.getByRole("switch", { name: "更新进度环变为对勾", exact: true });
+  await checkmark.click();
+  await status("checking");
+  await expect(ring.locator(".indeterminate")).toHaveCSS("animation-name", "none");
+  await status("current");
+  expect(await tick.evaluate(el => el.getAnimations().length)).toBe(1);
+  await checkmark.click();
+  await page.getByRole("switch", { name: "更新进度环", exact: true }).click();
+  await status("checking");
+  await expect(ring.locator(".indeterminate")).toHaveCSS("animation-duration", "1.2s");
+  await status("current");
+  expect(await tick.evaluate(el => el.getAnimations().length)).toBe(0);
+  await expect(page.locator(".sidebar-track")).toHaveCSS("transition-duration", "0s");
+});
+
+test("motion settings remain navigable in a narrow pane", async ({ page }) => {
+  await page.getByRole("button", { name: "外观", exact: true }).click();
+  await page.getByRole("button", { name: "动态效果设置", exact: true }).click();
+  for (const width of [700, 480, 360]) {
+    await page.setViewportSize({ width, height: 640 });
+    const jump = page.getByRole("combobox", { name: "跳转到分组" });
+    await expect(jump).toBeInViewport();
+    await jump.selectOption({ label: "阅读模式" });
+    await expect(page.getByRole("heading", { name: "阅读模式", exact: true })).toBeFocused();
+    await expect(page.getByRole("switch", { name: "阅读模式淡入淡出" })).toBeInViewport();
+    for (const selector of [".settings-scroll", ".settings-page-header"]) {
+      await expect.poll(() => page.locator(selector).evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+  }
+});
+
+test("disabling one Web Animation leaves CSS motion and Peek completion intact", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.getByRole("button", { name: "外观", exact: true }).click();
+  await page.getByRole("button", { name: "动态效果设置", exact: true }).click();
+  const press = page.getByRole("switch", { name: "导航按钮按压反馈" });
+  await press.click();
+  const animate = () => page.locator(".navigation-reload-icons").evaluate(icon => {
+    icon.closest("button")!.click();
+    return icon.getAnimations().length;
+  });
+  expect(await animate()).toBe(0);
+  await expect(page.locator(".sidebar-track")).toHaveCSS("transition-duration", "0.18s");
+  await press.click();
+  expect(await animate()).toBe(1);
+  await page.getByRole("switch", { name: "快速预览打开与关闭" }).click();
+  await page.evaluate(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      const animation = animate.call(this, frames, options);
+      if (this.matches(".peek-panel, .peek-scrim")) animation.pause();
+      return animation;
+    };
+    window.__ERA_RECEIVE__?.({
+      type: "peek", phase: "opening", ticket: 1, origin: { x: 430, y: 240 },
+      peek: { id: "peek", spaceId: "personal", title: "Motion", url: "https://example.org", pinned: false },
+    });
+  });
+  await expect(page.locator(".peek-layer")).toHaveAttribute("data-phase", "open");
+  await expect(page.locator(".peek-panel")).toHaveCSS("opacity", "1");
+  await page.getByRole("button", { name: "关闭 Peek", exact: true }).click();
+  await expect(page.locator(".peek-layer")).toHaveCount(0);
+});
+
 test("sidebar animation defaults to Standard and remembers Full", async ({ page }) => {
   const appearance = page.getByRole("button", { name: "外观", exact: true });
   const animation = page.getByRole("combobox", { name: "动画", exact: true });

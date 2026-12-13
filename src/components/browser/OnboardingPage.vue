@@ -84,7 +84,7 @@ onMounted(focusHeading);
 
 <template>
   <main class="onboarding" :data-step="b.onboardingGreeting ? 'complete' : step" :aria-label="b.t('Rove 欢迎引导')" @keydown="key">
-    <Transition name="onboarding-page" :css="!b.onboardingGreeting" mode="out-in" @after-enter="focusHeading">
+    <Transition name="onboarding-page" :css="!b.onboardingGreeting && b.animationOn('onboarding')" mode="out-in" @after-enter="focusHeading">
       <OnboardingGreeting v-if="b.onboardingGreeting" key="complete" />
       <section v-else-if="step === 'hello'" key="hello" class="onboarding-hello" aria-labelledby="onboarding-title">
         <p class="onboarding-welcome">{{ b.t('欢迎来到你的新空间') }}</p>

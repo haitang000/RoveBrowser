@@ -116,7 +116,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
   let resizePreview = false;
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   let tilt: ReturnType<typeof createDragTilt> | undefined;
-  const tiltEnabled = () => b.settings.sidebarResizeAnimation === "full" && !b.settings.reduceMotion && !reducedMotion.matches;
+  const tiltEnabled = () => b.animationOn("tabTilt") && !b.settings.reduceMotion && !reducedMotion.matches;
   let pageArea: HTMLElement | null = null;
   let x = 0, y = 0;
   let frame = 0, lastFrame = 0;
@@ -368,7 +368,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
   function settleList(drag: TabDrag, target: HTMLElement) {
     const preview = item!;
     const grip = pressed!;
-    if (b.settings.reduceMotion || reducedMotion.matches) {
+    if (!b.animationOn("tabDrop") || b.settings.reduceMotion || reducedMotion.matches) {
       commitList(drag, target);
       return;
     }

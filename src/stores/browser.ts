@@ -1,5 +1,7 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { defineStore } from "pinia";
+import { animationEnabled, animationIds, type AnimationId } from "../lib/animations";
+import type { Settings } from "../lib/settings";
 import { initialState, reduce } from "../lib/preview";
 import type {
   Command,
@@ -34,6 +36,12 @@ import { compareHistory, historyMatches, type HistoryEdit, type HistoryQuery, ty
 import type { ContextMenuBackdrop, PageContextMenu } from "../lib/context-menu";
 import { AWAKE_SITES_STORAGE_KEY, normalizeAwakeSites } from "../lib/tab-sleep";
 const WORKSPACE_HINTS_STORAGE_KEY = "rove.workspaceNumberHints";
+
+type MotionSettings = Pick<Settings, "animationOverrides" | "reduceMotion" | "sidebarResizeAnimation">;
+function sameMotion(a: MotionSettings, b: MotionSettings) {
+  return a.reduceMotion === b.reduceMotion && a.sidebarResizeAnimation === b.sidebarResizeAnimation &&
+    animationIds.every(id => a.animationOverrides[id] === b.animationOverrides[id]);
+}
 
 export const useBrowser = defineStore("browser", () => {
   const native = Boolean(window.__ERA_NATIVE__ && window.ipc);
@@ -134,6 +142,7 @@ export const useBrowser = defineStore("browser", () => {
     });
   }
   const websiteLanguageKey = "rove:website-language";
+  const animationsKey = "rove:animation-overrides";
   const sidebarAnimationKey = "rove:sidebar-resize-animation";
   // Native preferences live in the session database. The standalone preview
   // stores its supported preferences locally.
@@ -154,6 +163,10 @@ export const useBrowser = defineStore("browser", () => {
       const saved = localStorage.getItem(SIDEBAR_DENSITY_STORAGE_KEY);
       if (saved) state.value.settings = settingsFor({ ...state.value.settings, sidebarDensity: sidebarDensityFor(saved) });
     } catch { /* Keep the default sidebar density. */ }
+    try {
+      const saved = localStorage.getItem(animationsKey);
+      if (saved) state.value.settings = settingsFor({ ...state.value.settings, animationOverrides: JSON.parse(saved) });
+    } catch { /* Keep the selected preset. */ }
     try {
       if (localStorage.getItem(sidebarAnimationKey) === "full")
         state.value.settings = settingsFor({ ...state.value.settings, sidebarResizeAnimation: "full" });
@@ -326,7 +339,15 @@ export const useBrowser = defineStore("browser", () => {
   const savedBookmarks = computed(() => new Map([...(state.value.pins || []), ...state.value.favorites].map(mark => [mark.id, mark])));
   const activeBookmark = computed(() => active.value?.bookmarkId ? savedBookmarks.value.get(active.value.bookmarkId) : undefined);
   const activeDownloads = computed(() => activeDownloadCount(downloads.value));
-  const settings = computed(() => settingsFor(state.value.settings));
+  // Settings updates send the whole form. Keep successive clicks cumulative
+  // while earlier native snapshots are still on their way back.
+  const pendingMotion = shallowRef<MotionSettings>();
+  const settings = computed(() => Object.assign(settingsFor(state.value.settings), pendingMotion.value));
+  const animationOn = (id: AnimationId) => animationEnabled(settings.value, id);
+  // Both the main shell and the native popup have their own document.
+  watch(() => animationIds.filter(id => !animationOn(id)).join(" "), disabled => {
+    document.documentElement.dataset.animationsOff = disabled;
+  }, { immediate: true });
   if (!native) watch(() => settings.value.defaultPageZoom, (factor) => { pageZoom.value = factor; });
   watch(() => settings.value.workspaceNumberHints, (enabled) => {
     if (!enabled) workspaceHints.value = false;
@@ -345,6 +366,9 @@ export const useBrowser = defineStore("browser", () => {
     document.documentElement.lang = value;
   }, { immediate: true });
   if (!native && !popupWindow) {
+    watch(() => JSON.stringify(settings.value.animationOverrides), value => {
+      try { localStorage.setItem(animationsKey, value); } catch { /* Keep the preference in memory. */ }
+    });
     watch(() => settings.value.sidebarResizeAnimation, value => {
       try { localStorage.setItem(sidebarAnimationKey, value); } catch { /* Keep the preference in memory. */ }
     });
@@ -584,6 +608,13 @@ export const useBrowser = defineStore("browser", () => {
       error.value = "";
     try {
       if (native) {
+        if (c.type === "settingsUpdate") {
+          const next = c.settings as Settings;
+          if (!sameMotion(next, settings.value)) {
+            const { animationOverrides, reduceMotion, sidebarResizeAnimation } = next;
+            pendingMotion.value = { animationOverrides, reduceMotion, sidebarResizeAnimation };
+          }
+        }
         if (c.type === "newTabUpdate") {
           const next = newTabSettings(c.settings);
           pendingNewTab.push(next);
@@ -736,6 +767,7 @@ export const useBrowser = defineStore("browser", () => {
         }
       }
     } catch (e) {
+      if (c.type === "settingsUpdate") pendingMotion.value = undefined;
       error.value = String(e);
     }
   }
@@ -1088,6 +1120,10 @@ export const useBrowser = defineStore("browser", () => {
       }
       if (patch) applySnapshotPatch(state.value, patch);
       else applySnapshot(state.value, incoming);
+      if (pendingMotion.value && (!patch || patch.fields.settings) &&
+          sameMotion(pendingMotion.value, settingsFor(state.value.settings))) {
+        pendingMotion.value = undefined;
+      }
       if (previous) {
         const current = sources(state.value);
         for (const id of Object.keys(thumbnails.value)) {
@@ -1119,7 +1155,10 @@ export const useBrowser = defineStore("browser", () => {
         if (result) result.ok = e.ok;
       }
     }
-    if (e.type === "error") error.value = e.message || "操作失败";
+    if (e.type === "error") {
+      pendingMotion.value = undefined;
+      error.value = e.message || "操作失败";
+    }
     if (e.type === "findOpen") {
       resetFind();
       findOpen.value = true;
@@ -1296,6 +1335,7 @@ export const useBrowser = defineStore("browser", () => {
     peekSurface,
     state,
     settings,
+    animationOn,
     language,
     message,
     t,

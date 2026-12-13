@@ -83,7 +83,7 @@ watch([() => b.active?.id, () => b.active?.splitWith], ([left, right], [previous
   void nextTick(() => {
     if (b.active?.id !== left || other.value?.id !== right) return;
     swapping.value = false;
-    if (b.native || b.settings.reduceMotion || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (b.native || !b.animationOn("splitSwap") || b.settings.reduceMotion || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     panes.forEach((pane, index) => {
       const start = from[index];
       if (!pane || !start) return;
@@ -123,8 +123,8 @@ function paneMotion(tab: () => Tab | undefined) {
   const direction = ref<PageDirection | undefined>(0);
   watch([() => b.space.id, () => tab()?.id, () => tab()?.url], ([space, id], [oldSpace, oldId]) => {
     if (id === oldId) {
-      direction.value = 0;
-    } else if (b.settings.sidebarResizeAnimation === "standard") {
+      direction.value = b.animationOn("page") ? 0 : undefined;
+    } else if (!b.animationOn("tabSwitch")) {
       direction.value = undefined;
     } else {
       direction.value = pageDirection(b.state.tabs.filter(item => item.spaceId === space), oldId, id, space !== oldSpace);
@@ -312,7 +312,7 @@ function resize(e: PointerEvent) {
     class="page-area"
     :inert="b.spaceFormOpen"
     :aria-hidden="b.spaceFormOpen ? true : undefined"
-    :class="{ split: other, resizing: resizing || b.sidebarResizing, 'sidebar-motion-preview': sidebarMotion && !b.native, 'linux-find': b.linux && b.findOpen }"
+    :class="{ split: other, resizing: resizing || b.sidebarResizing, 'sidebar-motion-preview': sidebarMotion && !b.native && b.animationOn('sidebarBlur'), 'linux-find': b.linux && b.findOpen }"
     :style="{ '--split-ratio': ratio }"
   >
     <div ref="leftPane" class="page-pane" :role="other ? 'region' : undefined" :aria-label="other ? b.t('左侧窗格') : undefined">
@@ -387,7 +387,7 @@ function resize(e: PointerEvent) {
       </div></template
     >
     <SplitControls v-if="!b.nativePopup" />
-    <Transition v-if="b.dragging" :key="lastDropSide" name="split-drop" appear>
+    <Transition v-if="b.dragging" :key="lastDropSide" name="split-drop" :css="b.animationOn('splitDrop')" appear>
       <div v-if="b.tabSplitGuide" class="split-drop-target" :data-side="b.tabSplitGuide">
         <span class="split-drop-label"><Icon name="split" :size="18" />{{ b.t('拖到这里，打开左右分屏') }}</span>
       </div>

@@ -42,11 +42,11 @@ function stopLayoutMotion() {
   layoutAnimations.clear();
 }
 function canAnimate() {
-  return !reducedMotion.matches && !b.settings.reduceMotion && !b.state.sidebarCollapsed && !b.sidebarResizing;
+  return b.animationOn("favorites") && !reducedMotion.matches && !b.settings.reduceMotion && !b.state.sidebarCollapsed && !b.sidebarResizing;
 }
 function stopIfNeeded() { if (!canAnimate()) stopLayoutMotion(); }
 reducedMotion.addEventListener("change", stopIfNeeded);
-watch([() => b.settings.reduceMotion, () => b.state.sidebarCollapsed, () => b.sidebarResizing], stopIfNeeded);
+watch([() => b.animationOn("favorites"), () => b.settings.reduceMotion, () => b.state.sidebarCollapsed, () => b.sidebarResizing], stopIfNeeded);
 onBeforeUnmount(() => {
   reducedMotion.removeEventListener("change", stopIfNeeded);
   stopLayoutMotion();

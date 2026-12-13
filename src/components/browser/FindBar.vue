@@ -80,7 +80,7 @@ function key(event: KeyboardEvent) {
 onBeforeUnmount(() => clearTimeout(timer));
 </script>
 <template>
-  <Transition name="find" :duration="motion">
+  <Transition name="find" :css="b.animationOn('find')" :duration="motion">
     <div
       v-if="b.findOpen"
       class="find-bar"

@@ -28,7 +28,7 @@ function showComplete() {
 }
 
 function play() {
-  if (reducedMotion.matches || b.settings.reduceMotion) {
+  if (reducedMotion.matches || b.settings.reduceMotion || !b.animationOn("greeting")) {
     showComplete();
     return;
   }
@@ -48,10 +48,10 @@ function play() {
 }
 
 function syncMotion() {
-  if (reducedMotion.matches || b.settings.reduceMotion) showComplete();
+  if (reducedMotion.matches || b.settings.reduceMotion || !b.animationOn("greeting")) showComplete();
 }
 
-watch(() => b.settings.reduceMotion, syncMotion);
+watch(() => b.settings.reduceMotion || !b.animationOn("greeting"), syncMotion);
 onMounted(() => {
   heading.value?.focus({ preventScroll: true });
   strokes = [...art.value!.querySelectorAll("path")].map(path => {

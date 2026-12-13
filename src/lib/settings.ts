@@ -1,5 +1,6 @@
 // Ported from Zigzag SettingsView, SettingsPage, SearchEngine and Shortcuts.
 // Copyright 2026 Zigao Wang. Apache-2.0; adapted for Windows and Vue.
+import { animationOverridesFor, type AnimationOverrides } from "./animations";
 import { DEFAULT_INTERFACE_LANGUAGE, interfaceLanguage, type InterfaceLanguage } from "./language";
 import { permissionKinds, sitePermissionOrder, type PermissionDefault, type PermissionKind } from "./permissions";
 import type { CodexAccess } from "./codex-access";
@@ -189,6 +190,7 @@ export interface Settings {
   readAloudEnabled: boolean;
   readAloudRate: number;
   reduceMotion: boolean;
+  animationOverrides: AnimationOverrides;
   sidebarResizeAnimation: "standard" | "full";
   askBeforeQuit: boolean;
   savePasswords: boolean;
@@ -226,6 +228,7 @@ export const defaultSettings = (): Settings => ({
   readAloudEnabled: false,
   readAloudRate: 0,
   reduceMotion: false,
+  animationOverrides: {},
   sidebarResizeAnimation: "standard",
   askBeforeQuit: true,
   savePasswords: true,
@@ -291,6 +294,7 @@ export function settingsFor(value?: Partial<Settings>): Settings {
   settings.language = interfaceLanguage(settings.language);
   if (!WEBSITE_LANGUAGES.some(([id]) => id === settings.websiteLanguage)) settings.websiteLanguage = "";
   settings.sidebarDensity = sidebarDensityFor(settings.sidebarDensity);
+  settings.animationOverrides = animationOverridesFor(value?.animationOverrides);
   if (settings.sidebarResizeAnimation !== "full") settings.sidebarResizeAnimation = "standard";
   settings.secureDns = settings.secureDns !== false;
   if (!PAGE_ZOOM_STEPS.includes(settings.defaultPageZoom)) settings.defaultPageZoom = 1;

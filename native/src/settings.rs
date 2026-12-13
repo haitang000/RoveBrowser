@@ -115,6 +115,7 @@ pub struct Settings {
     pub read_aloud_enabled: bool,
     pub read_aloud_rate: i32,
     pub reduce_motion: bool,
+    pub animation_overrides: std::collections::BTreeMap<String, bool>,
     pub sidebar_resize_animation: SidebarResizeAnimation,
     pub ask_before_quit: bool,
     pub save_passwords: bool,
@@ -155,6 +156,7 @@ impl Default for Settings {
             read_aloud_enabled: false,
             read_aloud_rate: 0,
             reduce_motion: false,
+            animation_overrides: Default::default(),
             sidebar_resize_animation: SidebarResizeAnimation::Standard,
             ask_before_quit: true,
             save_passwords: true,
@@ -262,7 +264,16 @@ impl Settings {
             self.shortcuts.clear();
         }
     }
+    pub fn animation_enabled(&self, id: &str) -> bool {
+        self.animation_overrides.get(id).copied().unwrap_or_else(|| {
+            !matches!(id, "sidebarResize" | "tabSwitch" | "tabTilt")
+                || self.sidebar_resize_animation == SidebarResizeAnimation::Full
+        })
+    }
     fn normalize_choices(&mut self) {
+        self.animation_overrides.retain(|key, _| {
+            !key.is_empty() && key.len() <= 64 && key.bytes().all(|c| c.is_ascii_alphanumeric())
+        });
         if !matches!(self.language.as_str(), "zh-CN" | "zh-TW" | "en") {
             self.language = "zh-CN".into();
         }
@@ -524,6 +535,21 @@ mod tests {
         assert_eq!(restored.settings.search_engine, "baidu");
         assert!(restored.settings.reduce_motion);
         assert_eq!(restored.settings.sidebar_resize_animation, SidebarResizeAnimation::Full);
+    }
+    #[test]
+    fn animation_overrides_survive_session_restore_and_override_the_preset() {
+        let mut settings: Settings = serde_json::from_str("{}").unwrap();
+        assert!(!settings.animation_enabled("sidebarResize"));
+        assert!(settings.animation_enabled("splitSwap"));
+        settings.animation_overrides.insert("sidebarResize".into(), true);
+        settings.animation_overrides.insert("splitSwap".into(), false);
+        let mut state = State::default();
+        state.apply(&Command::UpdateSettings { settings }).unwrap();
+        let mut saved: State = serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
+        saved.repair();
+        assert!(saved.settings.animation_enabled("sidebarResize"));
+        assert!(!saved.settings.animation_enabled("splitSwap"));
+        assert!(!saved.settings.animation_enabled("tabTilt"));
     }
     #[test]
     fn workspace_number_hints_default_to_off_and_round_trip() {

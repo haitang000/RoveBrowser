@@ -116,7 +116,7 @@ onBeforeUnmount(() => {
       <slot />
     </div>
     <Teleport to="body">
-      <Transition name="bubble" @after-leave="themeSession = 0">
+      <Transition name="bubble" :css="b.animationOn('spaceTheme')" @after-leave="themeSession = 0">
         <div v-show="themeOpen" class="space-form-theme-layer" :class="{ 'is-reopening': themeSession > 1 }" :inert="!themeOpen">
           <section :id="`${id}-theme`" ref="themePanel" class="space-editor-panel space-form-theme bubble-surface" role="region" :aria-label="b.t('Space 主题')">
             <header><h2>{{ b.t('主题') }}</h2><button type="button" class="icon-button" :aria-label="b.t('关闭主题')" @click="closeTheme(true)"><Icon name="close" :size="14" /></button></header>

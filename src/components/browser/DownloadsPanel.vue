@@ -73,7 +73,7 @@ watch(() => b.downloadsOpen, async (open) => {
 });
 </script>
 <template>
-  <Transition name="bubble">
+  <Transition name="bubble" :css="b.animationOn('downloads')">
     <div v-if="b.downloadsOpen" class="downloads-layer" @pointerdown.self="close">
       <section
         id="downloads-panel" ref="panel" class="downloads-panel anchored-bubble bubble-surface" :style="position"

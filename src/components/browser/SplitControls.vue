@@ -41,7 +41,7 @@ onBeforeUnmount(() => {
       <div class="split-controls-dismiss" aria-hidden="true" :style="{ right: `calc(100% - ${controls.x - controls.gap / 2}px)` }" />
       <div class="split-controls-dismiss" aria-hidden="true" :style="{ left: `${controls.x + controls.gap / 2}px` }" />
     </template>
-    <Transition name="split-controls">
+    <Transition name="split-controls" :css="b.animationOn('splitControls')">
       <div v-if="controls" class="split-controls" :style="{ left: `${controls.x}px`, top: `${controls.y}px` }">
         <div class="split-controls-surface" role="group" :aria-label="b.t('分屏操作')">
           <button class="icon-button" type="button" :title="b.shortcutTitle(b.t('对调'), 'swapSplit')" :aria-label="b.t('对调')" @click="swap">

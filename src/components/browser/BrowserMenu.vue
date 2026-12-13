@@ -115,7 +115,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Transition name="bubble">
+  <Transition name="bubble" :css="b.animationOn('browserMenu')">
     <div v-if="open" class="browser-menu-layer" :class="{ 'browser-menu-drop-layer': dropTargetsOnly }">
       <section ref="panel" :id="dropTargetsOnly ? 'browser-menu-drop-targets' : 'browser-menu'" class="browser-menu anchored-bubble bubble-surface" role="menu"
         :aria-label="b.t('浏览器菜单')" :style="position" @keydown="key" @wheel.stop>

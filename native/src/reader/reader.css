@@ -33,6 +33,8 @@ html[data-reader-phase="open"] { opacity: 1; }
 html[data-reader-phase="closing"] { opacity: 0; transition-duration: 160ms; pointer-events: none; }
 html[data-reader-phase="loading"] [data-reader-reveal] { opacity: 0; filter: blur(6px); transition: none; }
 /* Exit fades the entire document together, preserving current entry progress. */
+html[data-reader-fade="false"] { transition: none !important; }
+html[data-reader-style="false"] { --reader-layout-duration: 0ms !important; --reader-color-duration: 0ms !important; }
 html[data-reduce-motion="true"] { transition-duration: 80ms; --reader-layout-duration:0ms; --reader-color-duration:80ms; }
 html[data-reduce-motion="true"] [data-reader-reveal] { opacity: 1; filter: none; transition: none; }
 @media (prefers-reduced-motion: reduce) {

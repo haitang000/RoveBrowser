@@ -240,7 +240,7 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <Transition name="panel"
+  <Transition name="panel" :css="b.animationOn('command')"
     ><div
       v-if="b.commandOpen"
       class="command-scrim"

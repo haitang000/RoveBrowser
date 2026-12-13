@@ -30,7 +30,7 @@ onBeforeUnmount(() => reducedMotion.removeEventListener("change", syncMotion));
 const calm = computed(() => systemReduced.value || b.settings.reduceMotion);
 const reloadIcon = ref<SVGSVGElement>();
 
-watch([reloadIcon, () => !!tab.value?.loading, calm], ([svg, loading, reduced], [, wasLoading]) => {
+watch([reloadIcon, () => !!tab.value?.loading, () => calm.value || !b.animationOn("reload")], ([svg, loading, reduced], [, wasLoading]) => {
   if (!svg) return;
   const arc = svg.querySelector("circle")!;
   const animations = [...svg.getAnimations(), ...arc.getAnimations()];
@@ -70,7 +70,7 @@ watch([reloadIcon, () => !!tab.value?.loading, calm], ([svg, loading, reduced], 
 
 function act(type: "back" | "forward" | "reload", event?: MouseEvent) {
   b.send({ type, id: props.pane?.id });
-  if (!event || calm.value) return;
+  if (!event || calm.value || !b.animationOn("navigation")) return;
 
   const button = event.currentTarget as HTMLButtonElement;
   const icon = button.firstElementChild!;

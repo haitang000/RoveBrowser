@@ -3,7 +3,7 @@ const root = document.documentElement;
 root.dataset.reduceMotion = String(reduceMotion);
 const reduced = reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
 const initial = root.dataset.readerPhase === 'loading';
-if (opening && initial && !reduced) {
+if (opening && initial && !reduced && root.dataset.readerRevealEnabled !== "false") {
   const candidates = [...document.querySelectorAll('main > header > *, article :is(h1,h2,h3,h4,h5,h6,p,ul,ol,dl,blockquote,pre,table,figure,details,img), main > footer')];
   const groups = new Set(candidates);
   let order = 0;
@@ -23,6 +23,8 @@ if (opening && initial && !reduced) {
   // Establish the hidden state before changing the transition target.
   getComputedStyle(root).opacity;
   for (const element of document.querySelectorAll('[data-reader-reveal]')) getComputedStyle(element).filter;
+}
+if (opening && initial && !reduced && root.dataset.readerImages !== "false") {
   // The host polls incomplete images: timers and load handlers do not run
   // inside a controller with webpage JavaScript disabled.
   for (const image of document.querySelectorAll('article img')) {
@@ -34,5 +36,5 @@ root.dataset.readerPhase = opening ? 'open' : 'closing';
 // Reading input remains available during entry. Only the departing document
 // becomes inert; shortcuts are still handled by the native controller.
 document.querySelector('main').inert = !opening;
-const duration = reduced ? 80 : opening ? 220 : 160;
+const duration = root.dataset.readerFade === "false" ? 0 : reduced ? 80 : opening ? 220 : 160;
 return duration;
