@@ -582,11 +582,31 @@ fn download(
     } else {
         return Err("发布页缺少更新包的 SHA-256 校验值。".into());
     };
+    let cache_key = format!("{}-{}", source.as_str(), release.asset_name);
+    if let Some(cached) = crate::update_cache::open(&cache_key, PACKAGE_LIMIT) {
+        if restore_package(cached, path, &expected) {
+            return Ok(expected);
+        }
+    }
     save_to(&url, allowed, path, PACKAGE_LIMIT, progress)?;
     if !sha256_file(path)?.eq_ignore_ascii_case(&expected) {
         return Err("更新包校验失败，已取消安装。".into());
     }
+    crate::update_cache::store(&cache_key, |file| {
+        std::io::copy(&mut std::fs::File::open(path)?, file).map(|_| ())
+    });
     Ok(expected)
+}
+
+fn restore_package(mut cached: impl Read, path: &Path, expected: &str) -> bool {
+    let Ok(mut file) = std::fs::File::create_new(path) else { return false };
+    let copied = std::io::copy(&mut cached, &mut file);
+    drop(file);
+    if copied.is_ok() && sha256_file(path).is_ok_and(|hash| hash.eq_ignore_ascii_case(expected)) {
+        return true;
+    }
+    let _ = std::fs::remove_file(path);
+    false
 }
 /// Percent when the server sent a length, otherwise the size saved so far.
 fn download_progress(received: u64, total: Option<u64>) -> Option<String> {
@@ -751,6 +771,16 @@ mod tests {
         assert!(allowed_drive_download(&url));
         assert!(drive_download_url("https://drive.google.com/open?id=setup_abc&redirect=bad").is_none());
         assert!(!allowed_drive_download(&Url::parse("https://drive.usercontent.google.com.bad.example/download").unwrap()));
+    }
+    #[test]
+    fn cached_package_must_match_the_latest_checksum() {
+        let path = std::env::temp_dir().join(format!("rove-cache-test-{}", Uuid::new_v4()));
+        let expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert!(!restore_package(&b"bad"[..], &path, expected));
+        assert!(!path.exists());
+        assert!(restore_package(&b"abc"[..], &path, expected));
+        assert_eq!(std::fs::read(&path).unwrap(), b"abc");
+        std::fs::remove_file(path).unwrap();
     }
     #[test]
     fn a_download_changed_while_waiting_cannot_be_staged() {

@@ -251,8 +251,21 @@ pub fn check(progress: impl FnOnce(&str)) -> Result<Check, String> {
         return Ok(Check::Current);
     };
     progress(&release.version);
-    let archive = fetch(&release.asset, true, 180, PACKAGE_LIMIT)?;
-    let binary = unpack(&archive, &release)?;
+    let cache_key = format!("linux-{}", release.version);
+    let cached = crate::update_cache::open(&cache_key, PACKAGE_LIMIT as u64).and_then(|mut file| {
+        let mut archive = Vec::new();
+        file.read_to_end(&mut archive).ok()?;
+        unpack(&archive, &release).ok()
+    });
+    let binary = match cached {
+        Some(binary) => binary,
+        None => {
+            let archive = fetch(&release.asset, true, 180, PACKAGE_LIMIT)?;
+            let binary = unpack(&archive, &release)?;
+            crate::update_cache::store(&cache_key, |file| file.write_all(&archive));
+            binary
+        }
+    };
     Ok(Check::Ready(Download {
         id: uuid::Uuid::new_v4().simple().to_string(),
         version: release.version,

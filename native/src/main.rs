@@ -97,6 +97,7 @@ mod split;
 mod suggestions;
 #[cfg(windows)]
 mod thumbnails;
+mod update_cache;
 #[cfg(windows)]
 mod update_install;
 #[cfg(windows)]
