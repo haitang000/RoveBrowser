@@ -5257,6 +5257,7 @@ impl App {
                 let result = crate::codex_mcp::config(&self.codex_profile, format).map_err(|error| error.to_string())
                     .and_then(|config| crate::clipboard::write_text(owner, &config).map_err(|error| error.to_string()));
                 match result {
+                    Ok(()) if matches!(format, model::McpConfigFormat::Prompt) => self.toast("已复制连接提示词，粘贴给 Agent 即可", None),
                     Ok(()) => self.toast("已复制 Rove MCP 配置", None),
                     Err(error) => self.error(format!("无法复制 Rove MCP 配置：{error}")),
                 }
@@ -6445,6 +6446,10 @@ impl ApplicationHandler<Event> for App {
                 } else {
                     use agent_bridge::CodexCommand;
                     match request.command {
+                        AgentCommand::Codex(CodexCommand::Status { activity }) => {
+                            self.emit(json!({"type":"mcpChecked","agent":activity.agent}));
+                            Ok(json!({"connected":true,"browserVersion":env!("CARGO_PKG_VERSION")}))
+                        }
                         AgentCommand::Codex(CodexCommand::SharedTab { activity }) => {
                             let id = self.state.active_tab.clone();
                             let title = self.state.active().map(|tab| tab.title.chars().take(512).collect::<String>());

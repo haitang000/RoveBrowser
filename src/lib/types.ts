@@ -239,6 +239,7 @@ declare global {
       items?: DownloadItem[];
       permissionPrompt?: import("./permissions").PermissionPrompt | null;
       permissionTabs?: string[];
+      agent?: string;
       rules?: import("./permissions").PermissionRule[];
     }) => void;
   }

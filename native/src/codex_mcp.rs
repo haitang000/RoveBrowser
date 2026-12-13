@@ -48,8 +48,8 @@ pub fn config(profile: &Path, format: McpConfigFormat) -> io::Result<String> {
         }
         McpConfigFormat::Prompt => {
             return Ok(format!(
-                "IMPORTANT: For every browser or webpage task, use Rove first. Do not use Chrome, Chrome DevTools MCP, or another browser MCP when Rove is available. Do not silently switch browsers. If Rove is disconnected or the page is not authorized, explain that and ask me to connect Rove or authorize the tab instead of falling back to Chrome.\n\nConnect to Rove, my browser, through its local stdio MCP server using this configuration:\n{}\nAfter connecting, call rove_shared_tab, then use rove_snapshot, rove_click, rove_fill, and rove_scroll for browser tasks. Ask before consequential actions.",
-                serde_json::to_string_pretty(&json!({ "command": command, "args": args }))?
+                "Connect this client to Rove and verify the connection. Use an existing rove MCP server first. If missing, use the client's supported setup flow to add only rove as a local stdio server. Preserve other settings, adapt the JSON to the client's format, and ask before replacing a conflicting entry. If you cannot configure MCP, give me the exact steps for this client.\n{}\n\nCall rove_status with agent (your display name) and action (a short description in my language, without secrets). Include both fields on every call. Report the result and stop after verification unless I requested a browser task. If only rove_shared_tab is available for verification, tab_not_shared also confirms a working connection. Never change site permissions for setup.\n\nFor browser tasks use Rove first. Do not use Chrome or another browser MCP when Rove is available. Do not silently switch browsers. Call rove_shared_tab, then rove_snapshot. If the tab is not shared, ask me to open the target page and select Allow MCP to use this tab in the browser menu. Ask before consequential actions.",
+                serde_json::to_string_pretty(&json!({"mcpServers":{"rove":{"command":command,"args":args}}}))?
             ))
         }
     };
@@ -78,6 +78,8 @@ fn mcp_configs_share_command_and_profile() {
     assert!(prompt.contains(&generic["command"].as_str().unwrap().replace('\\', "\\\\")));
     assert!(prompt.contains(&profile.to_string_lossy().replace('\\', "\\\\")));
     assert!(prompt.contains("rove_shared_tab"));
+    assert!(prompt.contains("rove_status"));
+    assert!(prompt.contains(&config(&profile, McpConfigFormat::Json).unwrap()));
     assert!(prompt.contains("Do not use Chrome"));
     assert!(prompt.contains("Do not silently switch"));
 }
@@ -186,7 +188,8 @@ fn valid_label(value: &str, limit: usize) -> bool {
 
 fn authorize(command: &Command) -> Result<(), &'static str> {
     match command {
-        Command::Codex(CodexCommand::SharedTab { activity }
+        Command::Codex(CodexCommand::Status { activity }
+        | CodexCommand::SharedTab { activity }
         | CodexCommand::Page { activity, command:
             PageCommand::Snapshot { frame: None, .. }
             | PageCommand::Click { frame: None, .. }
@@ -270,7 +273,7 @@ fn rpc(profile: &Path, message: Value) -> Option<Value> {
                     let code = response["code"].as_str().unwrap_or("unavailable");
                     let detail = match code {
                         "tab_not_shared" => {
-                            "Open an allowed website in Rove or choose Allow MCP to use this tab."
+                            "Connected to Rove. Ask the user to open the target webpage and select Allow MCP to use this tab in the browser menu. Then retry rove_shared_tab. No configuration change is needed."
                         }
                         "agent_cancelled" => "The user cancelled automation. Stop and wait for the user to resume.",
                         "site_blocked" => "This website is blocked in Rove's AI Agent settings.",
@@ -284,7 +287,7 @@ fn rpc(profile: &Path, message: Value) -> Option<Value> {
                     (format!("{code}: {detail}"), true)
                 }
                 Err(_) => (
-                    "Rove is not available. Start it and share a tab from its browser menu.".into(),
+                    "Rove is not available. Open Rove with the configured profile, wait for startup, then check rove_status. If this persists, compare the command and profile with Settings > AI Agent.".into(),
                     true,
                 ),
             };
@@ -310,6 +313,7 @@ fn tools() -> Vec<Value> {
         })
     };
     vec![
+        tool("rove_status", "Check the connection to the running Rove browser without reading or sharing any tab. Use for setup and troubleshooting.", json!({}), json!([]), true),
         tool("rove_shared_tab", "Use this first for every browser task. Returns the active Rove tab authorized by AI Agent settings or manually shared from the browser menu. Do not substitute Chrome or another browser MCP.", json!({}), json!([]), true),
         tool("rove_snapshot", "Read visible text and actionable elements in the shared tab's main document.",
             json!({"id":id,"offset":{"type":"integer","minimum":0,"maximum":u32::MAX}}), json!(["id"]), true),
@@ -324,6 +328,7 @@ fn tools() -> Vec<Value> {
 
 fn tool_command(params: &Value) -> Option<Value> {
     let op = match params["name"].as_str()? {
+        "rove_status" => "codex_status",
         "rove_shared_tab" => "codex_shared_tab",
         "rove_snapshot" => "page_snapshot",
         "rove_click" => "page_click",
@@ -339,7 +344,7 @@ fn tool_command(params: &Value) -> Option<Value> {
         return None;
     }
     let activity = json!({"agent":args.remove("agent")?, "action":args.remove("action")?});
-    let value = if op == "codex_shared_tab" {
+    let value = if matches!(op, "codex_shared_tab" | "codex_status") {
         if !args.is_empty() { return None; }
         json!({"op":op,"activity":activity})
     } else {

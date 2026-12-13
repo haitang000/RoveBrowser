@@ -79,7 +79,7 @@ try {
   assert.match(initialized.result.instructions, /do not silently fall back/i);
   helper.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
   const tools = (await rpc("tools/list")).result.tools;
-  assert.equal(tools.length, 5);
+  assert.ok(tools.some(tool => tool.name === "rove_status" && tool.annotations.readOnlyHint));
   for (const tool of tools) {
     for (const key of ["agent", "action"]) assert.ok(tool.inputSchema.required.includes(key));
   }
@@ -88,6 +88,8 @@ try {
   }
   async function waitForManualAccess() {
     await waitFor(async () => {
+      const status = await call("rove_status");
+      assert.deepEqual(status, { connected: true, browserVersion: initialized.result.serverInfo.version });
       await call("rove_shared_tab", {}, /tab_not_shared/);
       return true;
     }, "MCP listener without automatic site access");
@@ -118,6 +120,10 @@ try {
   await expect(badge).toHaveCount(0);
   await share();
   const tab = await call("rove_shared_tab");
+  await menu.click();
+  await popup.getByRole("menuitem", { name: "复制 MCP 连接提示词" }).click();
+  await expect(menu).toBeVisible();
+  assert.equal((await call("rove_shared_tab")).id, tab.id);
   assert.equal(tab.url, url);
   const tabSelector = `[data-tab-id="${tab.id}"]`;
   await expect(regularTabs.locator(tabSelector).locator(".agent-badge")).toBeVisible();
@@ -245,7 +251,11 @@ try {
   };
   await menu.click();
   await popup.getByRole("menuitem", { name: "Rove MCP 配置" }).click();
-  await expect(ui.getByRole("button", { name: /^复制配置/ })).toHaveCount(3);
+  await call("rove_status");
+  await expect(ui.getByRole("status").filter({ hasText: "最近通过连接检查" })).toContainText("Smoke Agent");
+  await ui.getByText("手动配置客户端", { exact: true }).click();
+  await expect(ui.getByRole("button", { name: /^复制配置/ })).toHaveCount(4);
+  await ui.getByText("手动配置客户端", { exact: true }).click();
   const promptButton = ui.getByRole("button", { name: /^复制提示词/ });
   await expect(promptButton).toBeVisible();
   await promptButton.click();
@@ -299,6 +309,7 @@ try {
   await send({ type: "window", action: "close" });
   await waitFor(() => app.exitCode !== null, "Rove shutdown");
   await call("rove_shared_tab", {}, /not available/i);
+  await call("rove_status", {}, /not available/i);
   // Keep the initialized stdio client alive across the browser restart.
   app = startApp();
   appExit = once(app, "exit");

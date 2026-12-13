@@ -8,7 +8,9 @@ Windows 版 Rove 内置本地 stdio MCP 服务。客户端通过 `Rove.exe --mcp
 
 ## 连接客户端
 
-打开浏览器菜单中的「Rove MCP 配置」，或进入「设置 → AI Agent」。选择客户端并复制配置。Rove 会填入当前程序和资料目录的绝对路径。
+在浏览器菜单选择「复制 MCP 连接提示词」，粘贴给可信的 Agent。提示词包含本机程序和资料目录的绝对路径。支持配置 MCP 的 Agent 可以用它添加 Rove，已有配置的 Agent 可以直接检查连接。复制时不会切换标签页或改变授权。
+
+也可以进入「设置 → AI Agent → 手动配置客户端」，复制对应的配置。合并时保留已有的其他服务。
 
 | 客户端 | 配置格式 | 配置文件 |
 | --- | --- | --- |
@@ -18,6 +20,12 @@ Windows 版 Rove 内置本地 stdio MCP 服务。客户端通过 `Rove.exe --mcp
 | Codex | TOML `[mcp_servers.rove]` | `~/.codex/config.toml` 或项目的 `.codex/config.toml` |
 
 如果文件里已有其他服务，只合并 `rove` 条目。重新加载客户端后，在 MCP 工具列表中查找 `rove_shared_tab`。其他支持 stdio 的客户端也可以使用复制结果中的 `command` 和 `args`。旧参数 `--codex-mcp` 仍然有效。
+
+## 检查连接
+
+让 Agent 调用 `rove_status`，例如传入 `{"agent":"Codex","action":"检查连接"}`。成功时返回 `connected: true` 和浏览器版本，不读取标签页信息，也不会授予网站访问权。「设置 → AI Agent」会显示本次启动以来最近一次检查成功的时间和 Agent 自报名称。
+
+如果提示 Rove 不可用，请打开对应资料的浏览器窗口，等待启动完成后再检查。若 `rove_shared_tab` 返回 `tab_not_shared`，说明连接已建立，只需授权目标网页。所有工具调用都要提供 `agent` 和 `action`，操作说明中请勿包含敏感数据。
 
 ## 授权与使用
 

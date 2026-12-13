@@ -450,6 +450,7 @@ export const useBrowser = defineStore("browser", () => {
   }
   const extensionView = ref<{ phase: "ready" | "error"; size?: [number, number]; message?: string }>();
   const codexSharedTab = ref<string>();
+  const mcpCheck = ref<{ agent: string; time: string }>();
   const agentActiveTab = ref<string>();
   let agentTimer: ReturnType<typeof setTimeout> | undefined;
   const defaultBrowser = ref<{ http: boolean; https: boolean }>();
@@ -1013,6 +1014,9 @@ export const useBrowser = defineStore("browser", () => {
     if (e.type === "quitConfirmation") quitOpen.value = Boolean(e.visible);
     if (e.type === "readerState" && e.reader) reader.value = e.reader;
     if (e.type === "readAloudState") readAloud.value = e.readAloud ?? null;
+    if (e.type === "mcpChecked" && e.agent) {
+      mcpCheck.value = { agent: e.agent, time: new Date().toLocaleString() };
+    }
     if (e.type === "codexSharing") {
       codexSharedTab.value = e.id ?? undefined;
       if (agentActiveTab.value !== e.id) agentActiveTab.value = undefined;
@@ -1312,6 +1316,7 @@ export const useBrowser = defineStore("browser", () => {
     canScreenshot, screenshot, screenshotPreview,
     canReadAloud, readAloudLabel, toggleReadAloud, stopReadAloud,
     codexSharedTab,
+    mcpCheck,
     agentActiveTab,
     importSources, importBusy, importPhase, scanImports, runImport, importPasswords, defaultBrowser, extensions, extensionBackground,
     extensionMenuAnchor, extensionView, pinnedExtensions, placeExtensionMenu, toggleExtensionMenu,

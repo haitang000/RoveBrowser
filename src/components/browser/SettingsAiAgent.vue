@@ -6,6 +6,12 @@ import Icon from "../common/Icon.vue";
 
 defineProps<{ tabId: string }>();
 const b = useBrowser();
+const clients = [
+  ["Codex", "codex", "~/.codex/config.toml"],
+  ["Claude Desktop", "json", "%APPDATA%\\Claude\\claude_desktop_config.json"],
+  ["Cursor", "json", "~/.cursor/mcp.json"],
+  ["VS Code", "vscode", ".vscode/mcp.json"],
+] as const;
 const drafts = reactive({ allowlist: { input: "", error: "" }, blocklist: { input: "", error: "" } });
 
 function update(change: CodexAccessChange) {
@@ -32,20 +38,32 @@ function addSite(list: CodexSiteList) {
 <template>
   <section v-if="b.nativePopup" class="settings-group" :aria-label="b.t('Rove MCP 配置')">
     <h3>{{ b.t('Rove MCP 配置') }}</h3>
-    <p class="codex-site-help">{{ b.t('连接提示词会要求 Agent 执行浏览器任务时优先使用 Rove，不要静默切换到 Chrome。将提示词粘贴给已配置 Rove MCP 的 Agent；若尚未连接，请先复制下方对应客户端配置添加 Rove。也可把配置交给支持安装或运行 MCP 服务的 Agent。连接后，客户端共用同一份网站授权。') }}</p>
-    <div class="setting-row">
-      <span>{{ b.t('发送给 Agent 的连接与操作提示词') }}</span>
-      <button class="setting-button" type="button" :aria-label="`${b.t('复制提示词')} · ${b.t('发送给 Agent 的连接与操作提示词')}`"
-        @click="b.send({ type: 'mcpCopyConfig', format: 'prompt' })">{{ b.t('复制提示词') }}</button>
+    <div class="setting-row mcp-start">
+      <div class="setting-description">
+        <strong>{{ b.t('连接 AI Agent') }}</strong>
+        <p>{{ b.t('把提示词粘贴到 Agent 对话框，让它配置 Rove 并检查连接。检查时不会读取网页。') }}</p>
+      </div>
+      <button class="primary-button" type="button" @click="b.send({ type: 'mcpCopyConfig', format: 'prompt' })">
+        <Icon name="copy" :size="15" />{{ b.t('复制提示词') }}
+      </button>
     </div>
-    <div v-for="(client, format) in { json: 'Claude Desktop / Cursor (JSON)', vscode: 'VS Code (JSON)', codex: 'Codex (TOML)' }" :key="format" class="setting-row">
-      <span>{{ client }}</span>
-      <button class="setting-button" type="button" :aria-label="`${b.t('复制配置')} · ${client}`"
-        @click="b.send({ type: 'mcpCopyConfig', format })">{{ b.t('复制配置') }}</button>
-    </div>
+    <p class="codex-site-help" role="status">
+      <template v-if="b.mcpCheck">{{ b.t('最近通过连接检查') }} · <bdi>{{ b.mcpCheck.agent }}</bdi> · {{ b.mcpCheck.time }}</template>
+      <template v-else>{{ b.t('已配置？让 Agent 调用 rove_status 检查连接。') }}</template>
+    </p>
+    <details class="mcp-manual">
+      <summary>{{ b.t('手动配置客户端') }}</summary>
+      <p class="codex-site-help">{{ b.t('将 rove 条目合并到对应文件，保留其他配置，然后重新加载客户端的 MCP 服务。') }}</p>
+      <div v-for="[client, format, path] in clients" :key="client" class="setting-row">
+        <div class="setting-description">{{ client }}<p dir="ltr">{{ path }}</p></div>
+        <button class="setting-button" type="button" :aria-label="`${b.t('复制配置')} · ${client}`"
+          @click="b.send({ type: 'mcpCopyConfig', format })">{{ b.t('复制配置') }}</button>
+      </div>
+    </details>
   </section>
   <section class="settings-group" :aria-label="b.t('网站访问')">
     <h3>{{ b.t('网站访问') }}</h3>
+    <p v-if="b.nativePopup" class="codex-site-help">{{ b.t('打开目标网页，在浏览器菜单选择「允许 MCP 使用此标签页」。所有使用同一份 Rove 资料的客户端共用授权。') }}</p>
     <div class="setting-row">
       <div class="setting-description">
         <label :for="`codex-allow-all-${tabId}`">{{ b.t(CODEX_ALLOW_ALL) }}</label>
@@ -83,6 +101,10 @@ function addSite(list: CodexSiteList) {
 </template>
 
 <style scoped>
+.mcp-start .primary-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; }
+.mcp-manual { border-top: 1px solid var(--separator); }
+.mcp-manual summary { cursor: pointer; padding: 13px 0; font-size: 14px; }
+.mcp-manual .setting-description p { overflow-wrap: anywhere; font-family: ui-monospace, Consolas, monospace; }
 .codex-site-list { padding-bottom: 14px; }
 .codex-site-help { color: var(--quiet); font-size: 13px; line-height: 1.55; margin: 4px 0 12px; }
 .codex-site-form { width: min(100%, 380px); max-width: 100%; }
