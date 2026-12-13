@@ -350,13 +350,17 @@ fn run_update(id: Uuid, parent: u32, target: &Path, kind: PackageKind, hash: &st
         if sha256_file(target)? != hash {
             return Err("程序文件已变化，请重新检查更新。".into());
         }
+        // The browser exited, but another profile or a stdio MCP client may
+        // still have the same executable mapped. Never truncate it to probe.
+        check_replaceable(target)?;
         if let Err(error) = show_restart_notification(english) {
             eprintln!("Rove update notification: {error}");
         }
         match kind {
             PackageKind::Setup => install_setup(&downloaded, directory),
             PackageKind::Portable => install_portable(target, &stage),
-        }
+        }?;
+        verify_replacement(target, hash)
     })();
     let _ = fs::remove_file(downloaded);
     if kind == PackageKind::Portable && !stage.join("keep-backups").exists() {
@@ -374,6 +378,19 @@ fn run_update(id: Uuid, parent: u32, target: &Path, kind: PackageKind, hash: &st
         let body = HSTRING::from(format!("{message}\n无法重新启动 Rove：{error}"));
         unsafe { MessageBoxW(None, &body, w!("Rove 更新"), MB_ICONERROR) };
     }
+}
+
+fn check_replaceable(target: &Path) -> Result<(), String> {
+    OpenOptions::new().write(true).open(target).map(drop).map_err(|error| {
+        format!("无法替换 Rove.exe，请关闭其他 Rove 实例和使用 Rove 的 MCP 客户端后重试。{error}")
+    })
+}
+
+fn verify_replacement(target: &Path, original_hash: &str) -> Result<(), String> {
+    if sha256_file(target)? == original_hash {
+        return Err("安装后 Rove.exe 未变化，请关闭其他 Rove 实例和 MCP 客户端后重试。".into());
+    }
+    Ok(())
 }
 
 fn install_setup(setup: &Path, directory: &Path) -> Result<(), String> {
@@ -534,6 +551,20 @@ mod tests {
             original_hash: String::new(),
             handed_off: false,
         }
+    }
+
+    #[test]
+    fn locked_or_unchanged_executable_cannot_report_success() {
+        let update = fixture();
+        let hash = sha256_file(&update.target).unwrap();
+        let lock = OpenOptions::new().read(true).share_mode(1).open(&update.target).unwrap();
+        assert!(check_replaceable(&update.target).is_err());
+        drop(lock);
+        check_replaceable(&update.target).unwrap();
+        assert_eq!(fs::read(&update.target).unwrap(), b"MZ old");
+        assert!(verify_replacement(&update.target, &hash).is_err());
+        fs::write(&update.target, b"MZ new").unwrap();
+        verify_replacement(&update.target, &hash).unwrap();
     }
 
     fn write_zip(path: &Path, files: &[(&str, &[u8])]) {

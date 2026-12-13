@@ -6237,12 +6237,13 @@ impl ApplicationHandler<Event> for App {
             let initialization = format!(
                 // Document-created scripts may run before documentElement exists.
                 // App.onMounted sets the DOM attribute before the hidden window is shown.
-                "window.__ERA_NATIVE__=true;window.__ERA_DRAG_CHANNEL__='{}';window.__ERA_INITIAL_STATE__={};window.__ERA_WEB_RTC_PREFERENCE_FAILED__={};window.__ERA_SECURE_DNS_PREFERENCE_FAILED__={};window.__ERA_DEVTOOLS_MCP_FROM_ENV__={};",
+                "window.__ERA_NATIVE__=true;window.__ERA_DRAG_CHANNEL__='{}';window.__ERA_INITIAL_STATE__={};window.__ERA_WEB_RTC_PREFERENCE_FAILED__={};window.__ERA_SECURE_DNS_PREFERENCE_FAILED__={};window.__ERA_DEVTOOLS_MCP_FROM_ENV__={};window.__ERA_UPDATE_RESTART__={};",
                 uuid::Uuid::new_v4(),
                 serde_json::to_string(&self.state)?,
                 self.web_preference_failures.web_rtc,
                 self.web_preference_failures.secure_dns,
                 self.devtools_mcp_from_env,
+                self.update_message.is_some(),
             );
             let mut ui_context = WebContext::new(Some(self.ui_data.clone()));
             let ui=WebViewBuilder::new_with_web_context(&mut ui_context)

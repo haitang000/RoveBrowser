@@ -373,7 +373,7 @@ fn parse_preview(value: &Value, kind: PackageKind) -> Result<Release, String> {
         .ok_or_else(|| "Preview 通道还没有适用于当前 Rove 的更新包。".into())
 }
 pub fn running_commit() -> Option<&'static str> {
-    COMMIT.filter(|sha| is_commit(sha))
+    COMMIT.map(str::trim).filter(|sha| is_commit(sha))
 }
 fn is_commit(sha: &str) -> bool {
     sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit())
@@ -899,6 +899,8 @@ mod tests {
         let build = installed.canary.unwrap();
         assert_eq!(build.commit, commit);
         assert!(build.already_installed(Some(commit), None));
+        assert!(build.already_installed(Some(&commit.to_ascii_uppercase()), Some(146)));
+        assert!(!build.already_installed(Some(&commit[..8]), Some(146)));
         assert!(build.already_installed(Some("different-commit"), Some(148)));
         assert!(!build.already_installed(Some("different-commit"), Some(146)));
         assert_eq!(installed.drive_url.as_deref(), Some("https://drive.google.com/open?id=setup_abc"));

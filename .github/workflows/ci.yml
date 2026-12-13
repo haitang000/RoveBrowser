@@ -72,6 +72,7 @@ jobs:
       - run: npm run build
       - name: Build the Linux package
         env:
+          ROVE_CANARY_COMMIT: ${{ github.sha }}
           ROVE_CANARY_RUN: ${{ github.ref == 'refs/heads/main' && github.repository == 'zeroformai/rove' && github.run_number || '' }}
           ROVE_CANARY_ATTEMPT: ${{ github.ref == 'refs/heads/main' && github.repository == 'zeroformai/rove' && github.run_attempt || '' }}
         run: bash scripts/package-linux.sh

@@ -80,7 +80,7 @@ fn portable_target() -> Result<PathBuf, String> {
     Ok(path)
 }
 
-fn lookup(body: &[u8], installed: Build) -> Result<Option<Release>, String> {
+fn lookup(body: &[u8], installed: Build, commit: Option<&str>) -> Result<Option<Release>, String> {
     const INVALID: &str = "无法读取 Linux Canary 更新清单。";
     let feed: Value = serde_json::from_slice(body).map_err(|_| INVALID)?;
     let entry = feed.get("canary").ok_or(INVALID)?;
@@ -96,7 +96,10 @@ fn lookup(body: &[u8], installed: Build) -> Result<Option<Release>, String> {
         build["run"].as_u64().filter(|n| *n > 0).ok_or(INVALID)?,
         build["attempt"].as_u64().filter(|n| *n > 0).ok_or(INVALID)?,
     );
-    if sequence <= installed {
+    let same_commit = commit.map(str::trim)
+        .filter(|sha| sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()))
+        .is_some_and(|sha| build["commit"].as_str().is_some_and(|remote| sha.eq_ignore_ascii_case(remote)));
+    if same_commit || sequence <= installed {
         return Ok(None);
     }
     // The compiler-version string must not introduce separators or options
@@ -250,7 +253,7 @@ pub fn check(task: &UpdateTask, progress: impl FnOnce(&str)) -> Result<Check, St
     portable_target()?;
     let installed = running_build().ok_or("无法识别当前 Canary 构建。")?;
     let metadata = fetch(task, FEED, false, 20, 1024 * 1024)?;
-    let Some(release) = lookup(&metadata, installed)? else {
+    let Some(release) = lookup(&metadata, installed, option_env!("ROVE_CANARY_COMMIT"))? else {
         return Ok(Check::Current);
     };
     task.ensure_active()?;
@@ -341,7 +344,7 @@ mod tests {
     fn feed(digest: &str, url: &str) -> Vec<u8> {
         serde_json::to_vec(&json!({"canary":{
             "tag_name":"canary", "draft":false, "prerelease":true,
-            "body":"<!-- rove-canary: {\"version\":\"0.1.5\",\"run\":50,\"attempt\":2} -->",
+            "body":"<!-- rove-canary: {\"version\":\"0.1.5\",\"run\":50,\"attempt\":2,\"commit\":\"f99534f3508fdff6f7d17faf0a28d7cb54c99e38\"} -->",
             "assets":[{"name":"Rove-0.1.5-canary.50.2-linux-x64.tar.gz","digest":digest,"browser_download_url":url}]
         }})).unwrap()
     }
@@ -351,17 +354,20 @@ mod tests {
         let digest = format!("sha256:{}", "ab".repeat(32));
         let url = format!("{ASSETS}/Rove-0.1.5-canary.50.2-linux-x64.tar.gz");
         let valid = feed(&digest, &url);
-        assert!(lookup(&valid, (50, 2)).unwrap().is_none());
-        assert!(lookup(&valid, (51, 1)).unwrap().is_none());
-        let release = lookup(&valid, (50, 1)).unwrap().unwrap();
+        let same = Some("F99534F3508FDFF6F7D17FAF0A28D7CB54C99E38");
+        assert!(lookup(&valid, (49, 1), same).unwrap().is_none());
+        assert!(lookup(&valid, (50, 1), same).unwrap().is_none());
+        assert!(lookup(&valid, (50, 2), None).unwrap().is_none());
+        assert!(lookup(&valid, (51, 1), None).unwrap().is_none());
+        let release = lookup(&valid, (50, 1), None).unwrap().unwrap();
         assert_eq!(release.entry, "Rove-0.1.5-linux-x64/rove");
         assert_eq!(release.version, "0.1.5-canary.50.2");
         assert_eq!(release.asset, url);
         let legacy = format!("{LEGACY_ASSETS}/Rove-0.1.5-canary.50.2-linux-x64.tar.gz");
-        assert_eq!(lookup(&feed(&digest, &legacy), (50, 1)).unwrap().unwrap().asset, url);
-        assert!(lookup(&feed(&digest, &(legacy + "?different")), (50, 1)).is_err());
-        assert!(lookup(&feed("", &url), (49, 5)).is_err());
-        assert!(lookup(&feed(&digest, "https://example.org/rove.tar.gz"), (49, 5)).is_err());
+        assert_eq!(lookup(&feed(&digest, &legacy), (50, 1), None).unwrap().unwrap().asset, url);
+        assert!(lookup(&feed(&digest, &(legacy + "?different")), (50, 1), None).is_err());
+        assert!(lookup(&feed("", &url), (49, 5), None).is_err());
+        assert!(lookup(&feed(&digest, "https://example.org/rove.tar.gz"), (49, 5), None).is_err());
     }
 
     #[test]
@@ -380,7 +386,7 @@ mod tests {
     #[ignore = "downloads the public Canary asset from GitHub"]
     fn live_feed_and_archive_without_external_tools() {
         let metadata = fetch(&UpdateTask::default(), FEED, false, 20, 1024 * 1024).unwrap();
-        let release = lookup(&metadata, (0, 0)).unwrap().unwrap();
+        let release = lookup(&metadata, (0, 0), None).unwrap().unwrap();
         let archive = fetch(&UpdateTask::default(), &release.asset, true, 90, PACKAGE_LIMIT).unwrap();
         assert!(unpack(&archive, &release).is_ok());
     }

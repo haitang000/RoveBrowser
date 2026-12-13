@@ -169,6 +169,7 @@ declare global {
     __ERA_SECURE_DNS_PREFERENCE_FAILED__?: boolean;
     __ERA_WEB_RTC_PREFERENCE_FAILED__?: boolean;
     __ERA_DEVTOOLS_MCP_FROM_ENV__?: boolean;
+    __ERA_UPDATE_RESTART__?: boolean;
     __ERA_RECEIVE__?: (event: {
       type: string;
       visible?: boolean;

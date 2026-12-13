@@ -962,6 +962,29 @@ test("automatic updates can be disabled while manual checks and cancellation sti
   expect(await commands()).toEqual(Array(3).fill([{ type: "updateCheck" }, { type: "updateCancel" }]).flat());
 });
 
+test("an updater restart skips the automatic check but allows a manual retry", async ({ page }) => {
+  type UpdateWindow = Window & { updateCommands: Command[] };
+  await page.addInitScript((settings: Settings) => {
+    const w = window as UpdateWindow;
+    window.__ERA_NATIVE__ = true;
+    window.__ERA_UPDATE_RESTART__ = true;
+    window.__ERA_INITIAL_STATE__ = {
+      spaces: [{ id: "personal", name: "Personal", color: "sky" }],
+      activeSpace: "personal", activeTab: "settings", settings,
+      tabs: [{ id: "settings", spaceId: "personal", title: "设置", url: "rove://settings/about", pinned: false }],
+      favorites: [], pins: [], theme: "light", sidebarCollapsed: false, closed: [],
+    };
+    w.updateCommands = [];
+    w.ipc = { postMessage(text) { w.updateCommands.push(JSON.parse(text)); } };
+  }, settingsFor({ autoCheckUpdates: true }));
+  const checks = () => page.evaluate(() => (window as UpdateWindow).updateCommands.filter(c => c.type === "updateCheck"));
+  await page.reload();
+  await expect(page.getByRole("switch", { name: "自动检查更新" })).toHaveAttribute("aria-checked", "true");
+  expect(await checks()).toEqual([]);
+  await page.getByRole("button", { name: "检查更新", exact: true }).click();
+  expect(await checks()).toEqual([{ type: "updateCheck" }]);
+});
+
 test("startup update stays in the sidebar until restart is requested", async ({ page }) => {
   type StartupWindow = Window & { updateCommands: Command[] };
   await page.addInitScript(() => {

@@ -1289,7 +1289,8 @@ export const useBrowser = defineStore("browser", () => {
     }
   }
   send({ type: popupWindow ? "popupReady" : "ready" });
-  if (native && !popupWindow) {
+  // A failed installation reopens the old binary. Leave retries to the user.
+  if (native && !popupWindow && !window.__ERA_UPDATE_RESTART__) {
     const checkOnStartup = () => {
       if (settings.value.autoCheckUpdates) checkUpdates();
     };
