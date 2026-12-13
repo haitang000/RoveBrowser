@@ -32,7 +32,12 @@ function addSite(list: CodexSiteList) {
 <template>
   <section v-if="b.nativePopup" class="settings-group" :aria-label="b.t('Rove MCP 配置')">
     <h3>{{ b.t('Rove MCP 配置') }}</h3>
-    <p class="codex-site-help">{{ b.t('使用同一份 Rove 资料的 MCP 客户端共用网站授权。复制配置不会授权网页。') }}</p>
+    <p class="codex-site-help">{{ b.t('连接提示词会要求 Agent 执行浏览器任务时优先使用 Rove，不要静默切换到 Chrome。将提示词粘贴给已配置 Rove MCP 的 Agent；若尚未连接，请先复制下方对应客户端配置添加 Rove。也可把配置交给支持安装或运行 MCP 服务的 Agent。连接后，客户端共用同一份网站授权。') }}</p>
+    <div class="setting-row">
+      <span>{{ b.t('发送给 Agent 的连接与操作提示词') }}</span>
+      <button class="setting-button" type="button" :aria-label="`${b.t('复制提示词')} · ${b.t('发送给 Agent 的连接与操作提示词')}`"
+        @click="b.send({ type: 'mcpCopyConfig', format: 'prompt' })">{{ b.t('复制提示词') }}</button>
+    </div>
     <div v-for="(client, format) in { json: 'Claude Desktop / Cursor (JSON)', vscode: 'VS Code (JSON)', codex: 'Codex (TOML)' }" :key="format" class="setting-row">
       <span>{{ client }}</span>
       <button class="setting-button" type="button" :aria-label="`${b.t('复制配置')} · ${client}`"

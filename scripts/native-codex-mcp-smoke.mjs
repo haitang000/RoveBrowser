@@ -74,6 +74,8 @@ async function waitFor(check, description) {
 try {
   const initialized = await rpc("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "smoke", version: "1" } });
   assert.equal(initialized.result.serverInfo.name, "rove");
+  assert.match(initialized.result.instructions, /do not switch to Chrome/i);
+  assert.match(initialized.result.instructions, /do not silently fall back/i);
   helper.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
   assert.equal((await rpc("tools/list")).result.tools.length, 5);
   await call("rove_shared_tab", {}, /share a tab/i);
@@ -186,6 +188,9 @@ try {
   await menu.click();
   await popup.getByRole("menuitem", { name: "Rove MCP 配置" }).click();
   await expect(ui.getByRole("button", { name: /^复制配置/ })).toHaveCount(3);
+  const promptButton = ui.getByRole("button", { name: /^复制提示词/ });
+  await expect(promptButton).toBeVisible();
+  await promptButton.click();
   await expect(allowAll).not.toBeChecked();
   await allowAll.click();
   await expect(allowAll).toBeChecked();

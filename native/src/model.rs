@@ -275,6 +275,7 @@ pub enum McpConfigFormat {
     Json,
     Vscode,
     Codex,
+    Prompt,
 }
 
 #[derive(Deserialize, Debug)]
