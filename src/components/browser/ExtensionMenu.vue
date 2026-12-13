@@ -4,12 +4,16 @@ import { CHROME_STORE_URL, MAX_PINNED_EXTENSIONS, type ExtensionItem } from "../
 import { useBrowser } from "../../stores/browser";
 import Icon from "../common/Icon.vue";
 import ExtensionIcon from "./ExtensionIcon.vue";
+import ContextMenuSurface from "./ContextMenuSurface.vue";
 
 const b = useBrowser();
 const selected = ref<ExtensionItem>();
 const bubble = ref<HTMLElement>();
 const panel = ref<HTMLElement>();
 const content = ref<HTMLElement>();
+const contextSurface = ref<InstanceType<typeof ContextMenuSurface>>();
+const context = ref<{ id: string; anchor: { x: number; y: number }; trigger: HTMLElement }>();
+const contextItem = computed(() => b.extensions.items?.find(item => item.id === context.value?.id));
 const openMenu = computed(() => Boolean(b.extensionMenuAnchor && !b.extensions.popup && !b.quitOpen));
 const anchor = ref(b.extensionMenuAnchor);
 const viewport = ref({ width: innerWidth, height: innerHeight });
@@ -116,6 +120,7 @@ function cancelPageAnimation() {
 
 function beginLeave(layer: Element) {
   (layer as HTMLElement).inert = true;
+  closeContext();
   entering.value = false;
   cancelPageAnimation();
 }
@@ -134,6 +139,7 @@ watch(() => openMenu.value ? b.extensionMenuAnchor : undefined, (request, previo
   if (!request) return;
   anchor.value = request;
   if (previous && previous.tabId === request.tabId && previous.extensionId === request.extensionId) return;
+  closeContext();
   cancelPageAnimation();
   selected.value = undefined;
   b.extensionView = undefined;
@@ -146,6 +152,7 @@ watch(() => openMenu.value ? b.extensionMenuAnchor : undefined, (request, previo
 }, { immediate: true });
 
 function close() {
+  closeContext();
   b.extensionMenuAnchor = undefined;
 }
 
@@ -179,6 +186,67 @@ function pinTitle(item: ExtensionItem) {
   return pinLimitReached.value ? b.t("最多固定 4 个扩展") : b.t("固定到工具栏");
 }
 
+function closeContext(restoreFocus = false) {
+  const trigger = context.value?.trigger;
+  context.value = undefined;
+  if (restoreFocus) trigger?.focus();
+}
+
+function contextButtons() {
+  return [...(contextSurface.value?.panel?.querySelectorAll<HTMLButtonElement>(
+    'button[role="menuitem"]:not(:disabled)',
+  ) ?? [])];
+}
+
+async function openContext(item: ExtensionItem, trigger: HTMLElement, point?: { x: number; y: number }) {
+  const rect = trigger.getBoundingClientRect();
+  context.value = { id: item.id, trigger, anchor: point ?? { x: rect.left, y: rect.bottom } };
+  await nextTick();
+  contextButtons()[0]?.focus();
+}
+
+function rightClick(item: ExtensionItem, event: MouseEvent) {
+  const trigger = (event.currentTarget as HTMLElement).querySelector<HTMLButtonElement>(".extension-menu-tile");
+  if (trigger) void openContext(item, trigger, { x: event.clientX, y: event.clientY });
+}
+
+function tileKey(item: ExtensionItem, event: KeyboardEvent) {
+  if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+  event.preventDefault();
+  event.stopPropagation();
+  void openContext(item, event.currentTarget as HTMLElement);
+}
+
+function contextKey(event: KeyboardEvent) {
+  if (event.key === "Tab") {
+    event.preventDefault();
+    closeContext(true);
+    return;
+  }
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+  event.preventDefault();
+  const buttons = contextButtons();
+  if (!buttons.length) return;
+  const current = buttons.findIndex(button => button === document.activeElement);
+  const index = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
+    : (current + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+  buttons[index]?.focus();
+}
+
+function contextAct(action: "pin" | "toggle" | "remove") {
+  const item = contextItem.value;
+  if (!item || b.extensions.busy || b.extensions.popup) return;
+  if (action === "pin") {
+    if (!isPinned(item) && (!item.enabled || pinLimitReached.value)) return;
+    closeContext(true);
+    b.send({ type: "extensionPin", id: item.id, pinned: !isPinned(item) });
+  } else {
+    close();
+    if (action === "toggle") b.send({ type: "extensionsEnable", id: item.id, enabled: !item.enabled });
+    else b.send({ type: "extensionsRequestRemoval", id: item.id });
+  }
+}
+
 onMounted(() => {
   window.addEventListener("resize", resize);
   reducedMotion.addEventListener("change", finishPageAnimation);
@@ -192,8 +260,9 @@ onBeforeUnmount(() => {
 
 <template>
   <Transition name="bubble" :css="b.animationOn('extensions')" @before-enter="entering = true" @after-enter="finishEnter" @before-leave="beginLeave">
-  <div v-if="openMenu" class="extension-menu-layer" @click.self="close" @keydown.esc.stop.prevent="close">
-    <div ref="bubble" class="extension-menu-bubble anchored-bubble bubble-below bubble-surface" :style="position">
+  <div v-if="openMenu" class="extension-menu-layer" @click.self="context ? closeContext(true) : close()"
+    @contextmenu.self.prevent="closeContext(true)" @keydown.esc.stop.prevent="context ? closeContext(true) : close()">
+    <div ref="bubble" class="extension-menu-bubble anchored-bubble bubble-below bubble-surface" :style="position" @pointerdown="closeContext()">
     <section ref="panel" class="extension-menu-panel"
       role="dialog" :aria-label="selected?.name ?? b.t('扩展')" tabindex="-1">
       <header class="extension-menu-header">
@@ -219,10 +288,10 @@ onBeforeUnmount(() => {
         <p v-else-if="!b.extensions.items" role="status">{{ b.t('正在处理扩展…') }}</p>
         <p v-else-if="!b.extensions.items.length">{{ b.t('还没有安装扩展。') }}</p>
         <div class="extension-menu-grid">
-          <div v-for="item in b.extensions.items" :key="item.id" class="extension-menu-item">
+          <div v-for="item in b.extensions.items" :key="item.id" class="extension-menu-item" @contextmenu.prevent.stop="rightClick(item, $event)">
             <button type="button" class="extension-menu-tile"
               :aria-disabled="!item.enabled || !item.hasPage" :aria-label="tileLabel(item)"
-              :title="tileLabel(item)" @click="open(item)">
+              :title="tileLabel(item)" @click="open(item)" @keydown="tileKey(item, $event)">
               <ExtensionIcon :src="item.icon" />
               <span>{{ item.name }}</span>
             </button>
@@ -242,6 +311,24 @@ onBeforeUnmount(() => {
       </div>
     </section>
     </div>
+    <ContextMenuSurface v-if="context && contextItem" ref="contextSurface" class="extension-item-context"
+      :anchor="context.anchor" role="menu" :aria-label="contextItem.name" tabindex="-1" @keydown="contextKey"
+      @contextmenu.prevent>
+      <button type="button" role="menuitem" tabindex="-1"
+        :disabled="b.extensions.busy || (!isPinned(contextItem) && (!contextItem.enabled || pinLimitReached))"
+        :title="pinTitle(contextItem)" @click="contextAct('pin')">
+        <Icon name="pin" :size="15" />
+        {{ b.t(isPinned(contextItem) ? '取消固定' : '固定到工具栏') }}
+      </button>
+      <button type="button" role="menuitem" tabindex="-1" :disabled="b.extensions.busy" @click="contextAct('toggle')">
+        <Icon :name="contextItem.enabled ? 'close' : 'check'" :size="15" />
+        {{ b.t(contextItem.enabled ? '停用扩展' : '启用扩展') }}
+      </button>
+      <hr />
+      <button type="button" role="menuitem" tabindex="-1" :disabled="b.extensions.busy" @click="contextAct('remove')">
+        <Icon name="trash" :size="15" />{{ b.t('卸载…') }}
+      </button>
+    </ContextMenuSurface>
   </div>
   </Transition>
 </template>

@@ -105,6 +105,19 @@ async function finishInstall() {
   await expect(completed()).toHaveCount(0);
 }
 const toggle = () => ui.getByRole("switch", { name: "启用 " + fixtureName });
+const extensionPanel = () => popup.getByRole("dialog", { name: "扩展", exact: true });
+const extensionTile = () => extensionPanel().locator(".extension-menu-item .extension-menu-tile").filter({ hasText: fixtureName });
+const extensionContext = () => popup.getByRole("menu", { name: fixtureName });
+const openExtensionPanel = async () => {
+  await ui.locator(".extension-menu-trigger").click();
+  await expect(extensionTile()).toBeVisible();
+};
+const openExtensionContext = async () => {
+  // The test extension has no toolbar page, but it can still be managed.
+  await extensionTile().click({ button: "right", force: true });
+  await expect(extensionContext()).toBeVisible();
+};
+
 
 async function browse(path, enabled) {
   const url = origin + path;
@@ -189,8 +202,25 @@ try {
     assert.equal(await page.locator("body").getAttribute("data-extension"), null);
   }
 
+  await openExtensionPanel();
+  await openExtensionContext();
+  await expect(extensionContext().getByRole("menuitem", { name: "固定到工具栏" })).toBeFocused();
+  await popup.keyboard.press("ArrowDown");
+  await expect(extensionContext().getByRole("menuitem", { name: "停用扩展" })).toBeFocused();
+  await popup.keyboard.press("Escape");
+  await expect(extensionContext()).toHaveCount(0);
+  await expect(extensionTile()).toBeFocused();
+  await popup.keyboard.press("Shift+F10");
+  await expect(extensionContext()).toBeVisible();
+  await extensionContext().getByRole("menuitem", { name: "固定到工具栏" }).click();
+  await expect(extensionPanel().getByRole("button", { name: "固定扩展 " + fixtureName })).toHaveAttribute("aria-pressed", "true");
+  await openExtensionContext();
+  await extensionContext().getByRole("menuitem", { name: "取消固定" }).click();
+  await expect(extensionPanel().getByRole("button", { name: "固定扩展 " + fixtureName })).toHaveAttribute("aria-pressed", "false");
+  await openExtensionContext();
+  await extensionContext().getByRole("menuitem", { name: "停用扩展" }).click();
+  await expect(extensionPanel()).toHaveCount(0);
   await openSettings();
-  await toggle().click();
   await expect(toggle()).toHaveAttribute("aria-checked", "false");
   await browse("/disabled", false);
   await stop();
@@ -222,11 +252,15 @@ try {
     await expect(removedDialog).toHaveCount(0);
   };
 
-  await removeButton.click();
+  await browse("/before-context-removal", true);
+  await openExtensionPanel();
+  await openExtensionContext();
+  await extensionContext().getByRole("menuitem", { name: "卸载…" }).click();
   await expect(removalDialog).toContainText(fixtureName);
   await expect(cancelRemoval).toBeFocused();
   await cancelRemoval.click();
   await expect(removalDialog).toHaveCount(0);
+  await openSettings();
   await expect(toggle()).toHaveAttribute("aria-checked", "true");
   assert.deepEqual(await readdir(packages), [installed]);
 
