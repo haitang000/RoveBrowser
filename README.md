@@ -16,7 +16,7 @@
 - **👀 分屏浏览和 Peek**：通过分屏浏览和 Peek, 您可以大大减少标签页的切换次数, 提高效率
 - **📚 阅读模式**：从此告别广告打扰, 专心阅读
 - **📦 导入**：可从 Edge、Chrome、Firefox、Brave、Vivaldi、Opera 直接导入书签和历史*, 一切都是那么熟悉
-- **🤖 Agent 友好**: 支持 Codex 直接操作标签页, 同时您也可以在其他标签页继续工作
+- **🤖 Agent 友好**：Windows 版内置 [Rove MCP](docs/MCP.md)，可让 Claude Desktop、Cursor、VS Code 和 Codex 操作获授权的当前标签页。
 
 > [!IMPORTANT]
 > Windows 版可在欢迎引导或「设置 → 密码」中打开 Edge 密码管理器。确认 Edge 个人资料后导出密码，回到 Rove 选择「导入密码文件…」。也支持其他浏览器导出的 CSV。文件含明文密码，确认导入成功后请删除。

@@ -4931,7 +4931,7 @@ impl App {
             }) {
                 Ok(listener) => self.codex_listener = Some(listener),
                 Err(error) => {
-                    self.error(format!("无法启动 Codex 连接：{error}"));
+                    self.error(format!("无法启动 MCP 连接：{error}"));
                     return false;
                 }
             }
@@ -4954,13 +4954,13 @@ impl App {
         }
         let Some(tab) = self.state.active() else { return; };
         let Ok((_, url)) = self.agent_page_document(tab) else {
-            self.toast("请等待网页加载，再与 Codex 共享", None);
+            self.toast("请等待网页加载，再与 MCP 共享", None);
             return;
         };
         if url != expected_url { return; }
         match self.state.settings.codex_access.for_url(&url) {
             SiteAccess::Blocked => {
-                self.toast("AI Agent 设置已禁止 Codex 访问此网站。", None);
+                self.toast("AI Agent 设置已禁止 MCP 访问此网站。", None);
                 return;
             }
             SiteAccess::Automatic => {
@@ -5216,13 +5216,13 @@ impl App {
                 self.publish();
                 return;
             }
-            Command::CodexCopyConfig => {
+            Command::McpCopyConfig { format } => {
                 let Some(owner) = self.window_hwnd() else { return };
-                let result = crate::codex_mcp::config(&self.codex_profile).map_err(|error| error.to_string())
+                let result = crate::codex_mcp::config(&self.codex_profile, format).map_err(|error| error.to_string())
                     .and_then(|config| crate::clipboard::write_text(owner, &config).map_err(|error| error.to_string()));
                 match result {
-                    Ok(()) => self.toast("已复制 Codex MCP 配置", None),
-                    Err(error) => self.error(format!("无法复制 Codex MCP 配置：{error}")),
+                    Ok(()) => self.toast("已复制 Rove MCP 配置", None),
+                    Err(error) => self.error(format!("无法复制 Rove MCP 配置：{error}")),
                 }
                 return;
             }

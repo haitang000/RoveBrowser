@@ -54,7 +54,7 @@ test("AI Agent settings can be found and site rules can be managed independently
   await page.getByRole("searchbox", { name: "查找设置" }).fill("黑名单");
   await page.getByRole("button", { name: /AI Agent.*黑名单/ }).click();
   await expect(page.getByRole("tab", { name: "设置", exact: true })).toHaveAttribute("title", "rove://settings/ai-agent");
-  const allowAll = page.getByRole("switch", { name: "允许 Codex 访问所有网站" });
+  const allowAll = page.getByRole("switch", { name: "允许 MCP 访问所有网站" });
   await expect(allowAll).not.toBeChecked();
   await allowAll.click();
   await expect(allowAll).toBeChecked();

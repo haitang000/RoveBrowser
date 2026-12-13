@@ -9,7 +9,7 @@ export type CodexAccessChange =
   | { kind: "allowAll"; enabled: boolean }
   | { kind: "site"; list: CodexSiteList; site: string; add: boolean };
 
-export const CODEX_ALLOW_ALL = "允许 Codex 访问所有网站";
+export const CODEX_ALLOW_ALL = "允许 MCP 访问所有网站";
 export const CODEX_SITE_LISTS = [["allowlist", "白名单"], ["blocklist", "黑名单"]] as const;
 
 function webHostname(address: string): string | undefined {

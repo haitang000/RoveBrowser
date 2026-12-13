@@ -1,6 +1,7 @@
 //! Local stdio MCP front end for the active tab authorized in Rove.
 use crate::{
     agent_bridge::{self, Command, PageCommand, Request},
+    model::McpConfigFormat,
     web_script::Guard,
 };
 use serde::{Deserialize, Serialize};
@@ -31,14 +32,43 @@ pub fn profile_dir() -> Option<PathBuf> {
         })
 }
 
-pub fn config(profile: &Path) -> io::Result<String> {
-    let executable = std::env::current_exe()?;
+pub fn config(profile: &Path, format: McpConfigFormat) -> io::Result<String> {
+    let command = std::env::current_exe()?;
     let profile = std::path::absolute(profile)?;
-    Ok(format!(
-        "[mcp_servers.rove]\ncommand = {}\nargs = {}\n",
-        json!(executable),
-        json!(["--codex-mcp", &profile.to_string_lossy()])
-    ))
+    let args = json!(["--mcp", profile]);
+    let value = match format {
+        McpConfigFormat::Json => json!({"mcpServers":{"rove":{ "command":command, "args":args }}}),
+        McpConfigFormat::Vscode => {
+            json!({"servers":{"rove":{ "type":"stdio", "command":command, "args":args }}})
+        }
+        McpConfigFormat::Codex => {
+            return Ok(format!(
+                "[mcp_servers.rove]\ncommand = {}\nargs = {args}\n",
+                json!(command)
+            ))
+        }
+    };
+    Ok(serde_json::to_string_pretty(&value)?)
+}
+
+#[test]
+fn mcp_configs_share_command_and_profile() {
+    let profile = std::path::absolute("Rove 测试").unwrap();
+    let parse = |format| serde_json::from_str::<Value>(&config(&profile, format).unwrap()).unwrap();
+    let generic = &parse(McpConfigFormat::Json)["mcpServers"]["rove"];
+    let vscode = &parse(McpConfigFormat::Vscode)["servers"]["rove"];
+    assert_eq!(generic["args"], json!(["--mcp", profile]));
+    assert_eq!(generic["command"], json!(std::env::current_exe().unwrap()));
+    assert_eq!(vscode["type"], "stdio");
+    assert_eq!(vscode["args"], generic["args"]);
+    assert_eq!(vscode["command"], generic["command"]);
+    assert_eq!(
+        config(&profile, McpConfigFormat::Codex).unwrap(),
+        format!(
+            "[mcp_servers.rove]\ncommand = {}\nargs = {}\n",
+            generic["command"], generic["args"]
+        )
+    );
 }
 
 pub struct Grant {
@@ -142,7 +172,10 @@ fn authorize(command: &Command) -> Result<(), &'static str> {
 
 pub fn run_helper() -> bool {
     let mut args = std::env::args_os().skip(1);
-    if args.next().as_deref() != Some(std::ffi::OsStr::new("--codex-mcp")) {
+    if !matches!(
+        args.next().as_deref().and_then(|arg| arg.to_str()),
+        Some("--mcp" | "--codex-mcp")
+    ) {
         return false;
     }
     if let Some(profile) = args.next().map(PathBuf::from).or_else(profile_dir) {
@@ -210,7 +243,7 @@ fn rpc(profile: &Path, message: Value) -> Option<Value> {
                     let code = response["code"].as_str().unwrap_or("unavailable");
                     let detail = match code {
                         "tab_not_shared" => {
-                            "Open an allowed website in Rove or choose Allow Codex to use this tab."
+                            "Open an allowed website in Rove or choose Allow MCP to use this tab."
                         }
                         "site_blocked" => "This website is blocked in Rove's AI Agent settings.",
                         "tab_not_visible" => "Bring the shared tab into view in Rove.",

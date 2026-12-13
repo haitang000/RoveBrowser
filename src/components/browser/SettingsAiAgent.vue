@@ -30,12 +30,21 @@ function addSite(list: CodexSiteList) {
 </script>
 
 <template>
+  <section v-if="b.nativePopup" class="settings-group" :aria-label="b.t('Rove MCP 配置')">
+    <h3>{{ b.t('Rove MCP 配置') }}</h3>
+    <p class="codex-site-help">{{ b.t('使用同一份 Rove 资料的 MCP 客户端共用网站授权。复制配置不会授权网页。') }}</p>
+    <div v-for="(client, format) in { json: 'Claude Desktop / Cursor (JSON)', vscode: 'VS Code (JSON)', codex: 'Codex (TOML)' }" :key="format" class="setting-row">
+      <span>{{ client }}</span>
+      <button class="setting-button" type="button" :aria-label="`${b.t('复制配置')} · ${client}`"
+        @click="b.send({ type: 'mcpCopyConfig', format })">{{ b.t('复制配置') }}</button>
+    </div>
+  </section>
   <section class="settings-group" :aria-label="b.t('网站访问')">
     <h3>{{ b.t('网站访问') }}</h3>
     <div class="setting-row">
       <div class="setting-description">
         <label :for="`codex-allow-all-${tabId}`">{{ b.t(CODEX_ALLOW_ALL) }}</label>
-        <p :id="`codex-allow-all-help-${tabId}`">{{ b.t('开启后，Codex 可访问当前标签页中的网站，黑名单仍然有效。关闭时，白名单网站自动授权，其他网站可从浏览器菜单手动共享。') }}</p>
+        <p :id="`codex-allow-all-help-${tabId}`">{{ b.t('开启后，MCP 可访问当前标签页中的网站，黑名单仍然有效。关闭时，白名单网站自动授权，其他网站可从浏览器菜单手动共享。') }}</p>
       </div>
       <button :id="`codex-allow-all-${tabId}`" type="button" class="setting-toggle" role="switch"
         :aria-label="b.t(CODEX_ALLOW_ALL)" :aria-checked="b.settings.codexAccess.allowAll"
@@ -47,8 +56,8 @@ function addSite(list: CodexSiteList) {
   <section v-for="[list, title] in CODEX_SITE_LISTS" :key="list" class="settings-group codex-site-list" :aria-label="b.t(title)">
     <h3>{{ b.t(title) }}</h3>
     <p :id="`codex-${list}-help-${tabId}`" class="codex-site-help">{{ b.t(list === 'allowlist'
-      ? '自动授权 Codex 访问这些域名及其子域名。'
-      : '始终禁止 Codex 访问这些域名及其子域名。黑名单优先于其他授权。') }}</p>
+      ? '自动授权 MCP 访问这些域名及其子域名。'
+      : '始终禁止 MCP 访问这些域名及其子域名。黑名单优先于其他授权。') }}</p>
     <form class="setting-input-form codex-site-form" @submit.prevent="addSite(list)">
       <input v-model="drafts[list].input" type="text" placeholder="example.com" autocomplete="off" spellcheck="false"
         :aria-label="b.t('网站地址')" :aria-describedby="`codex-${list}-help-${tabId}`"

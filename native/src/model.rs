@@ -269,6 +269,14 @@ pub enum FindPane {
     Right,
 }
 
+#[derive(Clone, Copy, Deserialize, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum McpConfigFormat {
+    Json,
+    Vscode,
+    Codex,
+}
+
 #[derive(Deserialize, Debug)]
 #[serde(tag = "type")]
 // Keep the same command schema across the hosts, including platform-specific variants.
@@ -309,8 +317,8 @@ pub enum Command {
     CodexShareTab { id: String, url: String },
     #[serde(rename = "codexStopSharing")]
     CodexStopSharing,
-    #[serde(rename = "codexCopyConfig")]
-    CodexCopyConfig,
+    #[serde(rename = "mcpCopyConfig")]
+    McpCopyConfig { format: McpConfigFormat },
     #[serde(rename = "extensionsList")]
     ListExtensions,
     #[serde(rename = "extensionPin")]

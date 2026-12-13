@@ -40,7 +40,7 @@ export const SETTINGS_PANES = [
     id: "ai-agent",
     title: "AI Agent",
     icon: "agent",
-    keywords: "codex website access whitelist blacklist allowlist blocklist 网站访问",
+    keywords: "mcp claude cursor vscode codex website access whitelist blacklist allowlist blocklist 网站访问",
   },
   {
     id: "languages",

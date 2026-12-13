@@ -31,7 +31,7 @@ const url = `http://127.0.0.1:${server.address().port}/`;
 const env = { ...process.env, ERA_DATA_DIR: profile, ERA_DEBUG_PORT: String(debug) };
 delete env.ROVE_DEVTOOLS_MCP;
 const app = spawn(executable, [url], { env, windowsHide: true, stdio: ["ignore", "ignore", "inherit"] });
-const helper = spawn(executable, ["--codex-mcp", profile], { windowsHide: true, stdio: ["pipe", "pipe", "inherit"] });
+const helper = spawn(executable, ["--mcp", profile], { windowsHide: true, stdio: ["pipe", "pipe", "inherit"] });
 const appExit = once(app, "exit");
 const helperExit = once(helper, "exit");
 const responses = createInterface({ input: helper.stdout })[Symbol.asyncIterator]();
@@ -82,14 +82,22 @@ try {
     .find(page => page.url() === "https://era.ui/index.html"), "shell page");
   const popup = await waitFor(() => ui.context().pages().find(page => page.url().endsWith("?popup")), "browser menu surface");
   const send = command => ui.evaluate(command => window.ipc.postMessage(JSON.stringify(command)), command);
-  const stop = ui.getByRole("button", { name: "停止与 Codex 共享", exact: true });
+  const menu = ui.getByRole("button", { name: "浏览器菜单", exact: true });
+  const stop = popup.getByRole("menuitem", { name: "停止与 MCP 共享", exact: true });
   const agentGroup = ui.locator(".pinned-area").getByRole("tablist", { name: "Agent 操作中", exact: true });
   const regularTabs = ui.getByRole("tablist", { name: "标签页", exact: true });
   async function share() {
-    await ui.getByRole("button", { name: "浏览器菜单", exact: true }).click();
-    await popup.getByRole("menuitem", { name: "允许 Codex 使用此标签页", exact: true }).click();
-    await expect(stop).toBeVisible();
+    await menu.click();
+    const item = popup.getByRole("menuitem", { name: "允许 MCP 使用此标签页", exact: true });
+    await expect(item).toBeVisible();
+    await item.click();
+    await waitFor(() => call("rove_shared_tab"), "manual MCP grant");
+    await expect(agentGroup).toBeVisible();
   }
+  await expect(ui.getByRole("tab", { name: "Rove Codex fixture" })).toBeVisible();
+  await expect(ui.getByRole("button", { name: "刷新", exact: true })).toBeVisible();
+  // Let the initial WebView2 focus handoff finish before opening the native popup.
+  await delay(750);
   await expect(agentGroup).toHaveCount(0);
   await share();
   const tab = await call("rove_shared_tab");
@@ -112,8 +120,8 @@ try {
   await call("rove_click", target("Apply message"));
   const latest = await call("rove_snapshot", { id: tab.id });
   assert.match(latest.text, /Applied hello/);
+  await menu.click();
   await stop.click();
-  await expect(stop).toHaveCount(0);
   await expect(agentGroup).toHaveCount(0);
   await expect(regularTabs.locator(tabSelector)).toBeVisible();
   await call("rove_snapshot", { id: tab.id }, /tab_not_shared/);
@@ -150,16 +158,18 @@ try {
 
   const automaticAccess = { kind: "site", list: "allowlist", site: "127.0.0.1" };
   await send({ type: "codexAccessUpdate", change: { ...automaticAccess, add: true } });
-  await expect(ui.getByRole("button", { name: "管理 Codex 网站访问", exact: true })).toBeVisible();
+  await menu.click();
+  await expect(popup.getByRole("menuitem", { name: "管理 MCP 网站访问", exact: true })).toBeVisible();
+  await popup.keyboard.press("Escape");
   await expect(agentGroup).toHaveCount(0);
-  const automaticTab = await call("rove_shared_tab");
+  const automaticTab = await waitFor(() => call("rove_shared_tab"), "visible tab after closing the menu");
   assert.equal(automaticTab.url, url);
   await expect(agentGroup.locator(`[data-tab-id="${automaticTab.id}"]`)).toBeVisible();
   await send({ type: "codexAccessUpdate", change: { ...automaticAccess, add: false } });
   await expect(agentGroup).toHaveCount(0);
   await call("rove_shared_tab", {}, /tab_not_shared/);
 
-  const allowAll = ui.getByRole("switch", { name: "允许 Codex 访问所有网站" });
+  const allowAll = ui.getByRole("switch", { name: "允许 MCP 访问所有网站" });
   const allowlist = ui.getByRole("region", { name: "白名单" });
   const blocklist = ui.getByRole("region", { name: "黑名单" });
   const localUrl = url.replace("127.0.0.1", "localhost");
@@ -173,7 +183,9 @@ try {
     await address.press("Enter");
     await expect(list.getByRole("listitem")).toHaveText(expected);
   };
-  await openAgentSettings();
+  await menu.click();
+  await popup.getByRole("menuitem", { name: "Rove MCP 配置" }).click();
+  await expect(ui.getByRole("button", { name: /^复制配置/ })).toHaveCount(3);
   await expect(allowAll).not.toBeChecked();
   await allowAll.click();
   await expect(allowAll).toBeChecked();
@@ -215,7 +227,7 @@ try {
       return true;
     }, "persisted AI Agent settings");
   } finally { db.close(); }
-  console.log("Rove Codex MCP verified manual and automatic access, blacklist precedence, and saved site rules.");
+  console.log("Rove MCP verified manual and automatic access, blacklist precedence, and saved site rules.");
 } finally {
   helper.stdin.end();
   helper.kill();

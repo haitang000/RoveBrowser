@@ -75,15 +75,15 @@ function installStoreExtension() {
   close();
   if (tab) b.send({ type: "extensionsChromeStoreTab", id: tab.id });
 }
-function shareWithCodex() {
+function shareWithMcp() {
   close(true);
   if (codexAccess.value === "automatic") b.openSettings("ai-agent");
   else if (b.codexSharedTab) b.send({ type: "codexStopSharing" });
   else if (shareableTab.value) b.send({ type: "codexShareTab", id: shareableTab.value.id, url: shareableTab.value.url });
 }
-function copyCodexConfig() {
+function openMcpSettings() {
   close(true);
-  b.send({ type: "codexCopyConfig" });
+  b.openSettings("ai-agent");
 }
 function toggleReader(id: string) {
   close(true);
@@ -168,12 +168,12 @@ onBeforeUnmount(() => {
             <hr role="separator" />
             <div role="group" :aria-label="b.t('工具')">
               <button v-if="b.nativePopup && codexAccess !== 'blocked' && (shareableTab || b.codexSharedTab)" role="menuitem" tabindex="-1"
-                :title="codexAccess === 'manual' && !b.codexSharedTab ? b.t('Codex 可读取此网页并点击或填写页面元素') : undefined" @click="shareWithCodex">
+                :title="codexAccess === 'manual' && !b.codexSharedTab ? b.t('所有已连接的 MCP 客户端都可读取此网页并点击或填写页面元素') : undefined" @click="shareWithMcp">
                 <Icon :name="codexAccess === 'automatic' ? 'agent' : b.codexSharedTab ? 'stop' : 'extension'" :size="16" />
-                <span>{{ b.t(codexAccess === 'automatic' ? '管理 Codex 网站访问' : b.codexSharedTab ? '停止与 Codex 共享' : '允许 Codex 使用此标签页') }}</span>
+                <span>{{ b.t(codexAccess === 'automatic' ? '管理 MCP 网站访问' : b.codexSharedTab ? '停止与 MCP 共享' : '允许 MCP 使用此标签页') }}</span>
               </button>
-              <button v-if="b.nativePopup" role="menuitem" tabindex="-1" @click="copyCodexConfig">
-                <Icon name="copy" :size="16" /><span>{{ b.t('复制 Codex MCP 配置') }}</span>
+              <button v-if="b.nativePopup" role="menuitem" tabindex="-1" @click="openMcpSettings">
+                <Icon name="agent" :size="16" /><span>{{ b.t('Rove MCP 配置') }}</span>
               </button>
               <button v-if="b.nativePopup && chromeStoreDetailId(b.active?.url)" role="menuitem" tabindex="-1" @click="installStoreExtension">
                 <Icon name="extension" :size="16" /><span>{{ b.t('安装此商店扩展…') }}</span>
