@@ -4,7 +4,7 @@
       "tag_name": "v0.1.6-beta2",
       "draft": false,
       "prerelease": true,
-      "body": "# Rove 0.1.6-beta2\n\n这是 Rove 0.1.6 的第二个预发行版，适合提前体验；正式版仍是 0.1.5。\n\n## 新增与改进\n\n- **MCP 输入操作**：修复数字、日期和时间输入框无法填写的问题；通过浏览器原生键盘输入支持更多自定义文本框，并支持 iframe 内的输入。\n- **MCP 网页操作**：新增拖拽、iframe 列举、下拉框选项查看与选择，以及键盘按键工具。所有操作仍限于用户授权的当前标签页。\n- **Agent 操作提示**：光标尖端与实际点击位置对齐；按下鼠标时提供缩放反馈，操作说明文字增加 shimmer，并遵循减少动态效果设置。\n\n## 下载\n\n- Windows x64 安装版：`Rove-0.1.6-beta2-windows-x64-setup.exe`\n- Windows x64 便携版：`Rove-0.1.6-beta2-windows-x64.zip`\n- Linux x64 便携版：`Rove-0.1.6-beta2-linux-x64.tar.gz`\n- 校验：Windows 使用 `SHA256SUMS.txt`；Linux 使用同名 `.sha256` 文件。\n\nWindows 需要 Edge WebView2 Evergreen Runtime。Linux 以 Debian 12（glibc 2.36）为最低构建基线，需要 GTK 3 和 WebKitGTK 4.1；解压后运行 `./rove`。\n\n此 Linux Beta 包采用手动更新。需要在「设置 → 关于 Rove」里检查、下载并确认安装的用户，请使用 [Linux Canary](https://github.com/haitang000/RoveBrowser/releases/tag/canary)。\n",
+      "body": "# Rove 0.1.6-beta2\n\n这是 Rove 0.1.6 的第二个预发行版，适合提前体验；正式版仍是 0.1.5。\n\n## 新增与改进\n\n- **MCP 输入操作**：修复数字、日期和时间输入框无法填写的问题；通过浏览器原生键盘输入支持更多自定义文本框，并支持 iframe 内的输入。\n- **MCP 网页操作**：新增拖拽、iframe 列举、下拉框选项查看与选择，以及键盘按键工具。所有操作仍限于用户授权的当前标签页。\n- **Agent 操作提示**：光标尖端与实际点击位置对齐；按下鼠标时提供缩放反馈，操作说明文字增加 shimmer，并遵循减少动态效果设置。\n\n## 下载\n\n- Windows x64 安装版：`Rove-0.1.6-beta2-windows-x64-setup.exe`\n- Windows x64 便携版：`Rove-0.1.6-beta2-windows-x64.zip`\n- Linux x64 便携版：`Rove-0.1.6-beta2-linux-x64.tar.gz`\n- 校验：Windows 使用 `SHA256SUMS.txt`；Linux 使用同名 `.sha256` 文件。\n\nWindows 需要 Edge WebView2 Evergreen Runtime。Linux 以 Debian 12（glibc 2.36）为最低构建基线，需要 GTK 3 和 WebKitGTK 4.1；解压后运行 `./rove`。\n\n此 Linux Beta 包采用手动更新。需要在「设置 → 关于 Rove」里检查、下载并确认安装的用户，请使用 [Linux Canary](https://github.com/haitang000/RoveBrowser/releases/tag/canary)。\n\n\n",
       "assets": [
         {
           "name": "Rove-0.1.6-beta2-linux-x64.tar.gz",
@@ -19,12 +19,14 @@
         {
           "name": "Rove-0.1.6-beta2-windows-x64-setup.exe",
           "digest": "sha256:cfd27865fcacb55deeddf27d9f0a14fec7f64f437951ee48ecddd5e967623539",
-          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.6-beta2/Rove-0.1.6-beta2-windows-x64-setup.exe"
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.6-beta2/Rove-0.1.6-beta2-windows-x64-setup.exe",
+          "drive_url": "https://drive.google.com/open?id=1TT4Abtg_joLPNgffBVBQDZC7nyxdv3LB"
         },
         {
           "name": "Rove-0.1.6-beta2-windows-x64.zip",
           "digest": "sha256:dabdb25484120a58ddf35603b0b6eacae1d7715fd9fd269f30ba6d5810bc4e22",
-          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.6-beta2/Rove-0.1.6-beta2-windows-x64.zip"
+          "browser_download_url": "https://github.com/haitang000/RoveBrowser/releases/download/v0.1.6-beta2/Rove-0.1.6-beta2-windows-x64.zip",
+          "drive_url": "https://drive.google.com/open?id=1SydReKP7U1oKtuxln_Jr9mQ9aNzwK8eJ"
         },
         {
           "name": "SHA256SUMS.txt",
