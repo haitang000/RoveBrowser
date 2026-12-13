@@ -695,6 +695,7 @@ struct PreviewRender {
     next_capture: Option<Instant>,
 }
 pub fn run(update_message: Option<String>) -> Result<(), Box<dyn std::error::Error>> {
+    let _browser_image = crate::update_install::hold_browser_image(&std::env::current_exe()?)?;
     // Keep the existing profile location so the rename preserves sessions and logins.
     let data = crate::codex_mcp::profile_dir().ok_or("无法定位用户数据目录")?;
     let external_urls = crate::instance::startup_urls()?;

@@ -26,8 +26,6 @@ mod chrome_store;
 mod codex_access;
 #[cfg(windows)]
 mod codex_mcp;
-#[cfg(windows)]
-mod mcp_shutdown;
 mod download_organization;
 mod downloads;
 #[cfg(windows)]

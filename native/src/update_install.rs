@@ -350,9 +350,7 @@ fn run_update(id: Uuid, parent: u32, target: &Path, kind: PackageKind, hash: &st
         if sha256_file(target)? != hash {
             return Err("程序文件已变化，请重新检查更新。".into());
         }
-        let _shutdown = crate::mcp_shutdown::signal(target)
-            .map_err(|e| format!("无法通知 Rove MCP 服务退出：{e}"))?;
-        wait_until_replaceable(target, Duration::from_secs(5))?;
+        prepare_replacement(target, id)?;
         if let Err(error) = show_restart_notification(english) {
             eprintln!("Rove update notification: {error}");
         }
@@ -380,29 +378,59 @@ fn run_update(id: Uuid, parent: u32, target: &Path, kind: PackageKind, hash: &st
     }
 }
 
-// An idle MCP helper can still have the executable mapped until it exits.
-// Never truncate the file or force-close another browser profile.
-fn wait_until_replaceable(target: &Path, timeout: Duration) -> Result<(), String> {
-    let deadline = std::time::Instant::now() + timeout;
-    loop {
-        match check_replaceable(target) {
-            Err(_) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            result => return result,
+// Browser profiles must exit before installation. Stdio helpers deliberately
+// don't take this lock, so their mapped image can be renamed without killing them.
+pub fn hold_browser_image(target: &Path) -> io::Result<File> {
+    OpenOptions::new().read(true).share_mode(1).open(target)
+}
+
+const OLD_IMAGE: &str = ".rove-mcp-";
+
+fn cleanup_images(directory: &Path) {
+    let Ok(entries) = fs::read_dir(directory) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(id) = name.to_str().and_then(|n| n.strip_prefix(OLD_IMAGE))
+            .and_then(|n| n.strip_suffix(".old")) else { continue };
+        if Uuid::parse_str(id).is_ok() {
+            // Windows refuses deletion while any client still maps this image.
+            let _ = fs::remove_file(entry.path());
         }
     }
 }
 
-fn check_replaceable(target: &Path) -> Result<(), String> {
-    OpenOptions::new().write(true).open(target).map(drop).map_err(|error| {
-        format!("无法替换 Rove.exe，请关闭其他 Rove 实例和使用 Rove 的 MCP 客户端后重试。{error}")
-    })
+fn prepare_replacement(target: &Path, id: Uuid) -> Result<(), String> {
+    if OpenOptions::new().write(true).open(target).is_ok() {
+        return Ok(());
+    }
+    // Both Inno Setup and portable rollback expect a complete, writable old
+    // version at the original path. Finish the copy before moving the live image.
+    let copy = target.with_file_name(format!("{OLD_IMAGE}{id}.tmp"));
+    let live = copy.with_extension("pending");
+    let mut output = File::create_new(&copy).map_err(|e| e.to_string())?;
+    let result = (|| -> Result<(), String> {
+        io::copy(&mut File::open(target).map_err(|e| e.to_string())?, &mut output)
+            .map_err(|e| e.to_string())?;
+        drop(output);
+        fs::rename(target, &live)
+            .map_err(|e| format!("无法替换 Rove.exe，请关闭其他 Rove 浏览器窗口后重试。{e}"))?;
+        if let Err(error) = fs::rename(&copy, target) {
+            fs::rename(&live, target)
+                .map_err(|e| format!("无法恢复 Rove.exe，原文件保存在 {}：{e}", live.display()))?;
+            return Err(error.to_string());
+        }
+        let _ = fs::rename(&live, live.with_extension("old"));
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(copy);
+    }
+    result
 }
 
 fn verify_replacement(target: &Path, original_hash: &str) -> Result<(), String> {
     if sha256_file(target)? == original_hash {
-        return Err("安装后 Rove.exe 未变化，请关闭其他 Rove 实例和 MCP 客户端后重试。".into());
+        return Err("安装后 Rove.exe 未变化，请关闭其他 Rove 浏览器窗口后重试。".into());
     }
     Ok(())
 }
@@ -525,6 +553,11 @@ fn install_portable(target: &Path, stage: &Path) -> Result<(), String> {
 }
 
 pub fn startup_message() -> Option<String> {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(directory) = exe.parent() {
+            cleanup_images(directory);
+        }
+    }
     let cleanup = std::env::var(CLEANUP_ENV).ok();
     let message = std::env::var(RESULT_ENV).ok();
     std::env::remove_var(CLEANUP_ENV);
@@ -568,13 +601,45 @@ mod tests {
     }
 
     #[test]
+    fn mapped_helper_survives_portable_update() {
+        use std::process::Stdio;
+        const CHILD: &str = "ROVE_TEST_MAPPED_HELPER";
+        if std::env::var_os(CHILD).is_some() {
+            let mut input = [0];
+            io::stdin().read_exact(&mut input).unwrap();
+            assert_eq!(input, [42]);
+            return;
+        }
+        let update = fixture();
+        let directory = update.target.parent().unwrap();
+        fs::copy(std::env::current_exe().unwrap(), &update.target).unwrap();
+        write_zip(&update.package(), &[(APP_EXE, b"MZ new")]);
+        update.stage().unwrap();
+        let mut child = Command::new(&update.target)
+            .args(["--exact", "update_install::tests::mapped_helper_survives_portable_update"])
+            .env(CHILD, "1")
+            .stdin(Stdio::piped())
+            .spawn().unwrap();
+        prepare_replacement(&update.target, update.id).unwrap();
+        install_portable(&update.target, &portable_stage(directory, update.id)).unwrap();
+        assert_eq!(fs::read(&update.target).unwrap(), b"MZ new");
+        let old = directory.join(format!("{OLD_IMAGE}{}.old", update.id));
+        cleanup_images(directory);
+        assert!(old.exists());
+        child.stdin.take().unwrap().write_all(&[42]).unwrap();
+        assert!(child.wait().unwrap().success());
+        cleanup_images(directory);
+        assert!(!old.exists());
+    }
+
+    #[test]
     fn locked_or_unchanged_executable_cannot_report_success() {
         let update = fixture();
         let hash = sha256_file(&update.target).unwrap();
-        let lock = OpenOptions::new().read(true).share_mode(1).open(&update.target).unwrap();
-        assert!(wait_until_replaceable(&update.target, Duration::ZERO).is_err());
+        let lock = hold_browser_image(&update.target).unwrap();
+        assert!(prepare_replacement(&update.target, update.id).is_err());
         drop(lock);
-        check_replaceable(&update.target).unwrap();
+        prepare_replacement(&update.target, update.id).unwrap();
         assert_eq!(fs::read(&update.target).unwrap(), b"MZ old");
         assert!(verify_replacement(&update.target, &hash).is_err());
         fs::write(&update.target, b"MZ new").unwrap();
