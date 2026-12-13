@@ -5008,20 +5008,43 @@ impl App {
 
     fn codex_target(&mut self, id: &str, activity: agent_bridge::Activity) -> Result<(&Page, String, crate::agent_page::McpAccess), &'static str> {
         self.reconcile_codex_share();
-        let tab = self.state.active().filter(|tab| tab.id == id).ok_or("tab_not_shared")?;
+        let tab = self.state.active().filter(|tab| tab.id == id).ok_or("tab_not_shared")?.clone();
         let access = self.state.settings.codex_access.for_url(&tab.url);
         if access == SiteAccess::Blocked { return Err("site_blocked"); }
         if self.cancelled_mcp_tab.as_deref() == Some(id) { return Err("agent_cancelled"); }
         if access == SiteAccess::Automatic && self.codex_grant.is_none() {
-            let (_, url) = self.agent_page_target(id)?;
+            let _ = self.ensure_codex_tab_loaded(&tab)?;
+            let (_, url) = self.agent_page_document(&tab)?;
             self.codex_grant = crate::codex_mcp::Grant::new(id.to_owned(), &url, true);
             self.publish_codex();
         }
+        let _ = self.ensure_codex_tab_loaded(&tab)?;
+        let (page, url) = self.agent_page_document(&tab)?;
         let grant = self.codex_grant.as_ref().ok_or("tab_not_shared")?;
-        let (page, url) = self.agent_page_target(id)?;
+        if !self.state.visible_tab(id) || self.overlay || self.peek.is_some()
+            || self.fullscreen_page.as_ref().is_some_and(|(active, _)| active != id)
+            || !page.visible.get()
+        {
+            return Err("tab_not_visible");
+        }
         if !grant.allows(id, &url) { return Err("tab_not_shared"); }
         self.emit(json!({"type":"codexActivity","id":id}));
         Ok((page, url, grant.access(self.minimized_mcp_tab(), activity, &self.state.settings)))
+    }
+
+    fn ensure_codex_tab_loaded(&mut self, tab: &Tab) -> Result<(), &'static str> {
+        if self.pages.contains_key(&tab.id) {
+            return Ok(());
+        }
+        if !self.state.visible_tab(&tab.id) || self.overlay || self.peek.is_some()
+            || self.fullscreen_page.as_ref().is_some_and(|(active, _)| active != &tab.id)
+            || !model::is_tab_page(&tab.url)
+        {
+            return Err("tab_not_visible");
+        }
+        let page = self.build_page(tab).map_err(|_| "page_unavailable")?;
+        self.pages.insert(tab.id.clone(), page);
+        self.sync_layout().map_err(|_| "page_unavailable")
     }
 
     fn command(&mut self, mut c: Command, event_loop: Option<&ActiveEventLoop>) {

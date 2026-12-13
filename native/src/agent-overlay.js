@@ -23,7 +23,8 @@
       background:#007aff; color:white; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; unicode-bidi:plaintext }
     span + span { margin-top:3px; background:#fffffff5; color:#586171; white-space:normal; overflow-wrap:anywhere;
       display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical }
-    span.activity { color:transparent; background-color:transparent; background-image:linear-gradient(100deg,#586171 28%,#a3afbf 46%,#586171 64%);
+    span.activity { padding:0 6px; border-radius:5px; color:transparent; background-color:white; box-shadow:0 0 0 3px white;
+      background-image:linear-gradient(100deg,#586171 28%,#a3afbf 46%,#586171 64%);
       background-size:220% 100%; background-clip:text; animation:activity-shimmer 2.8s ease-in-out infinite }
     main[data-pressed="true"] svg { transform:scale(.84) }
     svg { transition:transform 105ms cubic-bezier(.23,1,.32,1) }
