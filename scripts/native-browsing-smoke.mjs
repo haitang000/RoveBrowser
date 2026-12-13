@@ -27,13 +27,30 @@ const checks = [];
 const samples = [];
 const server = createServer((req, res) => {
   if (req.url === '/favicon.ico') { res.writeHead(204); res.end(); return; }
+  if (req.url === '/popup-child') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end('<!doctype html><title>Popup child</title><button id="close" onclick="window.close()">Close popup</button><script>addEventListener("message", e => { if(e.origin === location.origin && e.source === opener && e.data === "rove-popup-close") window.close(); }); opener?.postMessage("rove-popup-ready", location.origin);</script>');
+    return;
+  }
   const index = Number(new URL(req.url, 'http://localhost').pathname.split('/').pop()) || 0;
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(`<!doctype html><title>Browsing fixture ${index}</title>
     <style>body{background:#164e63;color:white;font:24px system-ui;padding:32px}a{color:white}</style>
     <h1>Browsing fixture ${index}</h1><a id="next" href="/page/${index + 1}">Next article</a>
-    <button id="route">Change route</button><div style="height:1800px"></div>
+    <button id="route">Change route</button><button id="popup">Open popup</button><div style="height:1800px"></div>
     <script>window.documentId=${index};window.marker=crypto.randomUUID();
+    if(location.pathname === '/page/0'){
+      window.unwantedPopup = window.open('/popup-child', '_blank');
+    }
+    window.popupConfirmed = false;
+    addEventListener('message', event => {
+      if(event.origin === location.origin && event.source === window.popupHandle &&
+         event.data === 'rove-popup-ready') window.popupConfirmed = true;
+    });
+    document.querySelector('#popup').onclick=()=>{
+      window.popupHandle = window.open('', '_blank', 'popup,width=500,height=500');
+      setTimeout(() => { if (window.popupHandle) window.popupHandle.location.href = '/popup-child'; }, 100);
+    };
     document.querySelector('#route').onclick=()=>{
       history.pushState({},'', '/route/'+(++window.documentId));
       document.title='Route fixture '+window.documentId;
@@ -106,6 +123,20 @@ try {
   checks.push('30 SPA route/title changes keep the host responsive');
   const marker = await web.evaluate(() => window.marker);
   const first = await ui.evaluate(() => window.__browsingState.activeTab);
+  // Billing and sign-in flows can open an empty window in the click handler,
+  // then navigate it when an asynchronous request returns.
+  await web.locator('#popup').click();
+  await ui.waitForFunction(url => window.__browsingState.tabs.some(tab => tab.url === url), base + '/popup-child');
+  await web.waitForFunction(() => window.popupConfirmed);
+  const popupState = await ui.evaluate(() => window.__browsingState);
+  assert.notEqual(popupState.activeTab, first);
+  assert.equal(popupState.tabs.find(tab => tab.id === popupState.activeTab)?.url, base + '/popup-child');
+  await web.evaluate(() => window.popupHandle.postMessage('rove-popup-close', location.origin));
+  await ui.waitForFunction(id => window.__browsingState.activeTab === id &&
+    !window.__browsingState.tabs.some(tab => tab.url.endsWith('/popup-child')), first);
+  assert.equal(await web.evaluate(() => !window.unwantedPopup || window.unwantedPopup.closed), true);
+  checks.push('a clicked blank popup keeps its opener, navigates asynchronously and can close itself; unsolicited popups are blocked');
+
   for (let index = 0; index < 20; index++) {
     await send({ type: 'new', url: base + '/tab/' + index });
     await ui.waitForFunction(url => window.__browsingState.tabs.some(tab => tab.url === url && !tab.loading), base + '/tab/' + index);

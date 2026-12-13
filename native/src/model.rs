@@ -826,7 +826,7 @@ pub fn is_extension_page(url: &str) -> bool {
 }
 
 pub fn is_tab_page(url: &str) -> bool {
-    is_web(url) || is_extension_page(url) || is_local_file(url)
+    is_web(url) || is_extension_page(url) || is_local_file(url) || cfg!(windows) && url == "about:blank"
 }
 /// The site a page belongs to for per-site settings: the lowercased host with
 /// a leading `www.` dropped, as Zigzag's `HistoryStore.normalizedHost`. IP
@@ -1133,6 +1133,18 @@ impl State {
     }
     fn open_tab_after(&mut self, id: &str, input: &str) -> Result<(), String> {
         let url = normalize_with(input, &self.settings)?;
+        self.insert_after_tab(id, url)
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(crate) fn open_web_popup(&mut self, id: &str, url: String) -> Result<(), String> {
+        if url != "about:blank" && !is_web(&url) {
+            return Err("Invalid popup URL".into());
+        }
+        self.insert_after_tab(id, url)
+    }
+
+    fn insert_after_tab(&mut self, id: &str, url: String) -> Result<(), String> {
         let source = self.tabs.iter().enumerate()
             .find(|(_, tab)| tab.id == id)
             .map(|(index, tab)| (index, tab.space_id.clone()));

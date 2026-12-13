@@ -28,6 +28,7 @@ use webview2_com::{
     Microsoft::Web::WebView2::Win32::{
         ICoreWebView2, ICoreWebView2DownloadOperation, ICoreWebView2Environment,
         ICoreWebView2NavigationStartingEventArgs3,
+        ICoreWebView2Deferral, ICoreWebView2NewWindowRequestedEventArgs,
         ICoreWebView2NewWindowRequestedEventArgs2, ICoreWebView2NewWindowRequestedEventArgs3,
         ICoreWebView2_15, ICoreWebView2_18, ICoreWebView2_2, ICoreWebView2_3,
         ICoreWebView2_4, ICoreWebView2_9,
@@ -38,7 +39,8 @@ use webview2_com::{
         COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN,
         COREWEBVIEW2_NAVIGATION_KIND_BACK_OR_FORWARD, COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT,
     },
-    NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, SourceChangedEventHandler,
+    NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler,
+    SourceChangedEventHandler, WindowCloseRequestedEventHandler,
 };
 use windows::{
     core::{Interface, BOOL, PWSTR, HSTRING},
@@ -212,6 +214,7 @@ enum Event {
     IconsRefreshed(Vec<(String, Option<String>)>),
     Shortcut(String, bool, isize),
     Open(String, String),
+    WebPopupRequested,
     OpenApp(crate::external_uri::Request),
     PeekRequest(String, String, Option<Point>),
     PeekSurface(String, u64, Option<String>),
@@ -295,6 +298,20 @@ struct NavigationPolicy {
     current: RefCell<String>,
     host_navigation: Cell<bool>,
 }
+/// WebView2 event args stay on the UI thread. Only a wake signal enters the event loop.
+struct WebPopupRequest {
+    source: String,
+    url: String,
+    navigation: std::rc::Weak<NavigationPolicy>,
+    generation: u64,
+    args: ICoreWebView2NewWindowRequestedEventArgs,
+    deferral: ICoreWebView2Deferral,
+}
+impl Drop for WebPopupRequest {
+    fn drop(&mut self) { let _ = unsafe { self.deferral.Complete() }; }
+}
+type WebPopupInbox = Rc<RefCell<VecDeque<WebPopupRequest>>>;
+
 impl Page {
     fn exit_fullscreen(&self) -> wry::Result<()> {
         self.view.evaluate_script("if (document.fullscreenElement) document.exitFullscreen()")
@@ -438,6 +455,7 @@ struct PageLayout {
 /// stays a short argument list as more event families move onto it.
 #[derive(Clone)]
 struct PageShared {
+    web_popup_inbox: WebPopupInbox,
     peek_visible: Rc<Cell<bool>>,
     find_open: Rc<Cell<bool>>,
     downloads_open: Rc<Cell<bool>>,
@@ -588,6 +606,7 @@ struct App {
     permissions: permissions::Requests,
     permission_state: serde_json::Value,
     external_app: Option<(crate::external_uri::Request, Option<String>)>,
+    web_popup_inbox: WebPopupInbox,
     permission_shown_at: Instant,
     ui: Option<WebView>,
     last_focused_view: Rc<Cell<HWND>>,
@@ -805,6 +824,7 @@ pub fn run(update_message: Option<String>) -> Result<(), Box<dyn std::error::Err
         downloads,
         download_ops: Rc::new(RefCell::new(HashMap::new())),
         download_sources: Rc::new(RefCell::new(HashMap::new())),
+        web_popup_inbox: Default::default(),
         next_download_poll: None,
         downloads_open: Rc::new(Cell::new(false)),
         download_popup_visible: false,
@@ -2581,6 +2601,10 @@ impl App {
     }
 
     fn build_page(&mut self, tab: &Tab) -> Result<Page, Box<dyn std::error::Error>> {
+        self.build_browsing_page(tab, false)
+    }
+
+    fn build_browsing_page(&mut self, tab: &Tab, web_popup: bool) -> Result<Page, Box<dyn std::error::Error>> {
         let navigation = Rc::new(NavigationPolicy {
             external_document: Default::default(),
             bookmarked: Cell::new(tab.bookmark_id.is_some()),
@@ -2624,6 +2648,7 @@ impl App {
         unsafe { view.webview().Settings()?.SetIsZoomControlEnabled(true)?; }
         crate::web_settings::apply(&view, &self.state.settings)?;
         let shared = PageShared {
+            web_popup_inbox: self.web_popup_inbox.clone(),
             peek_visible: self.peek_visible.clone(),
             find_open: self.find_open.clone(),
             downloads_open: self.downloads_open.clone(),
@@ -2676,9 +2701,66 @@ impl App {
             sleep_failed_at: Cell::new(None),
         };
         page.restore_zoom(tab.zoom.unwrap_or_else(|| self.site_zoom_for(&tab.url)));
-        page.navigation.host_navigation.set(model::is_local_file(&tab.url));
-        page.view.load_url(&tab.url)?;
+        if web_popup {
+            let id = tab.id.clone();
+            let proxy = self.proxy.clone();
+            unsafe {
+                page.view.webview().add_WindowCloseRequested(
+                    &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+                        let _ = proxy.send_event(Event::Command(Command::Close { id: Some(id.clone()) }));
+                        Ok(())
+                    })),
+                    &mut 0,
+                )?;
+            }
+            // WebView2 requires an un-navigated child to preserve WindowProxy, the
+            // opener and subsequent JS location changes. The engine starts the load.
+        } else {
+            page.navigation.host_navigation.set(model::is_local_file(&tab.url));
+            page.view.load_url(&tab.url)?;
+        }
         Ok(page)
+    }
+
+    fn open_web_popup(&mut self, request: WebPopupRequest) -> Result<(), Box<dyn std::error::Error>> {
+        if self.quit_pending || self.window.is_none() { return Ok(()); }
+        let Some(navigation) = request.navigation.upgrade() else { return Ok(()); };
+        if navigation.external_document.generation() != request.generation { return Ok(()); }
+
+        // Peek has a temporary controller. Preserve its previous link behavior
+        // rather than giving a regular tab an opener that Peek may destroy.
+        if self.peek.as_ref().is_some_and(|peek| {
+            peek.tab.id == request.source && Rc::ptr_eq(&peek.page.navigation, &navigation)
+        }) {
+            let url = request.url.clone();
+            drop(request);
+            if model::is_web(&url) {
+                self.command(Command::OpenAfter { id: self.state.active_tab.clone(), url }, None);
+            }
+            return Ok(());
+        }
+        if !self.state.visible_tab(&request.source)
+            || !self.pages.get(&request.source).is_some_and(|p| Rc::ptr_eq(&p.navigation, &navigation))
+        {
+            return Ok(());
+        }
+
+        let mut next = self.state.clone();
+        next.open_web_popup(&request.source, request.url.clone())?;
+        let tab = next.active().ok_or("Missing popup tab")?.clone();
+        let page = self.build_browsing_page(&tab, true)?;
+        if navigation.external_document.generation() != request.generation {
+            return Ok(());
+        }
+        unsafe { request.args.SetNewWindow(&page.view.webview())?; }
+        self.close_find(true);
+        self.close_extension_menu();
+        self.state = next;
+        self.pages.insert(tab.id, page);
+        drop(request);
+        self.save();
+        self.publish();
+        self.sync()
     }
     fn invalidate_thumbnail(&mut self, id: &str) {
         if self.tab_captures.cancel(id) { self.schedule_tab_capture(); }
@@ -6824,6 +6906,12 @@ impl ApplicationHandler<Event> for App {
             }
             Event::Shortcut(key, shift, source) => self.shortcut(key, shift, source),
             Event::Open(id, url) => self.command(Command::OpenAfter { id, url }, Some(event_loop)),
+            Event::WebPopupRequested => {
+                let request = self.web_popup_inbox.borrow_mut().pop_front();
+                if let Some(request) = request {
+                    if let Err(error) = self.open_web_popup(request) { self.error(error); }
+                }
+            }
             Event::OpenApp(request) => {
                 self.sync_permissions();
                 if !request.live() || self.external_app.is_some() || self.peek.is_some()
@@ -7389,6 +7477,7 @@ fn register_page_events(
     let p = proxy.clone();
     let source_id = id.clone();
     let nav = navigation.clone();
+    let popup_inbox = Rc::downgrade(&shared.web_popup_inbox);
     let popup = NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
         if let Some(args) = args {
             unsafe {
@@ -7410,7 +7499,8 @@ fn register_page_events(
                     }
                     return Ok(());
                 }
-                if !model::is_web(&url) {
+                let blank = url.is_empty() || url == "about:blank";
+                if !blank && !model::is_web(&url) {
                     let mut user = BOOL::default();
                     args.IsUserInitiated(&mut user)?;
                     if let Some(uri) = crate::external_uri::request(&url, user.as_bool()) {
@@ -7455,7 +7545,26 @@ fn register_page_events(
                         let _ = p.send_event(Event::PeekRequest(source_id.clone(), url, point));
                     }
                 } else {
-                    let _ = p.send_event(Event::Open(source_id.clone(), url));
+                    let mut user = BOOL::default();
+                    args.IsUserInitiated(&mut user)?;
+                    let Some(inbox) = popup_inbox.upgrade().filter(|_| user.as_bool()) else { return Ok(()); };
+                    if inbox.borrow().len() < 4 {
+                        let deferral = args.GetDeferral()?;
+                        let mut queue = inbox.borrow_mut();
+                        queue.push_back(WebPopupRequest {
+                            source: source_id.clone(),
+                            url: if blank { "about:blank".into() } else { url },
+                            navigation: Rc::downgrade(&nav),
+                            generation: nav.external_document.generation(),
+                            args,
+                            deferral,
+                        });
+                        if p.send_event(Event::WebPopupRequested).is_err() {
+                            let rejected = queue.pop_back();
+                            drop(queue);
+                            drop(rejected);
+                        }
+                    }
                 }
             }
         }

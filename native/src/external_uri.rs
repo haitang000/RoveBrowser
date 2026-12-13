@@ -52,6 +52,8 @@ pub struct Document(Arc<AtomicU64>);
 
 impl Document {
     pub fn changed(&self) { self.0.fetch_add(1, Ordering::Relaxed); }
+    #[cfg(target_os = "windows")]
+    pub(crate) fn generation(&self) -> u64 { self.0.load(Ordering::Relaxed) }
 }
 
 pub struct Request {
