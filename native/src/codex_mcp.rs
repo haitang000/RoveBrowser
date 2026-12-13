@@ -194,7 +194,8 @@ fn authorize(command: &Command) -> Result<(), &'static str> {
             PageCommand::Snapshot { frame: None, .. }
             | PageCommand::Click { frame: None, .. }
             | PageCommand::Fill { frame: None, .. }
-            | PageCommand::Scroll { frame: None, .. },
+            | PageCommand::Scroll { frame: None, .. }
+            | PageCommand::Pointer { .. },
         }) if valid_label(&activity.agent, 32) && valid_label(&activity.action, 80) => Ok(()),
         _ => Err("invalid_request"),
     }
@@ -323,6 +324,9 @@ fn tools() -> Vec<Value> {
             json!({"id":id,"snapshot":snapshot,"element":element,"text":{"type":"string","maxLength":4096}}),
             json!(["id","snapshot","element","text"]), false),
         tool("rove_scroll", "Scroll the shared page by CSS pixels.", json!({"id":id,"dx":delta,"dy":delta}), json!(["id","dx","dy"]), false),
+        tool("rove_drag", "Drag from one viewport coordinate to another in the shared page. Coordinates are CSS pixels from the top-left of the page viewport; use a fresh snapshot first and keep both points within the viewport.",
+            json!({"id":id,"snapshot":snapshot,"x":{"type":"integer","minimum":0,"maximum":u32::MAX},"y":{"type":"integer","minimum":0,"maximum":u32::MAX},"to_x":{"type":"integer","minimum":0,"maximum":u32::MAX},"to_y":{"type":"integer","minimum":0,"maximum":u32::MAX}}),
+            json!(["id","snapshot","x","y","to_x","to_y"]), false),
     ]
 }
 
@@ -334,6 +338,7 @@ fn tool_command(params: &Value) -> Option<Value> {
         "rove_click" => "page_click",
         "rove_fill" => "page_fill",
         "rove_scroll" => "page_scroll",
+        "rove_drag" => "page_pointer",
         _ => return None,
     };
     let mut args = match params.get("arguments") {
@@ -348,6 +353,12 @@ fn tool_command(params: &Value) -> Option<Value> {
         if !args.is_empty() { return None; }
         json!({"op":op,"activity":activity})
     } else {
+        if op == "page_pointer" {
+            let (Some(x), Some(y), Some(to_x), Some(to_y)) = (
+                args.remove("x"), args.remove("y"), args.remove("to_x"), args.remove("to_y"),
+            ) else { return None; };
+            args.insert("event".into(), json!({"action":"drag","x":x,"y":y,"to_x":to_x,"to_y":to_y}));
+        }
         args.insert("op".into(), json!(op));
         json!({"op":"codex_page","activity":activity,"command":args})
     };
