@@ -13,7 +13,7 @@
   function checkPage() {
     if (Date.now() >= params.expires) return "timeout";
     if (location.href !== params.url) return "page_changed";
-    if (document.visibilityState !== "visible") return "tab_not_visible";
+    if (document.visibilityState !== "visible" && !(params.scope && params.minimized)) return "tab_not_visible";
     if (document.readyState === "loading" || !document.body) return "page_not_ready";
     return null;
   }
@@ -256,6 +256,9 @@
   element.scrollIntoView({ behavior: "instant", block: "nearest", inline: "nearest" });
   if (params.op !== "click") element.focus({ preventScroll: true });
   issue = checkElement();
+  // Scrolling or focusing can trigger page handlers. Never signal a retryable
+  // visibility failure to MCP once either of those effects has occurred.
+  if (params.scope && issue === "tab_not_visible") return error("page_changed");
   if (issue) return error(issue);
 
   if (params.op === "key") {

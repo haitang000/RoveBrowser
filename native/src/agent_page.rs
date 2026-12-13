@@ -22,6 +22,12 @@ const MAX_SELECTED_OPTIONS: usize = 32;
 const SCRIPT: &str = include_str!("agent-page.js");
 const WORLD: &str = "Rove Agent Page";
 
+pub struct McpAccess {
+    pub scope: Uuid,
+    pub allowed: Guard,
+    pub minimized: bool,
+}
+
 pub fn run(
     view: &WebView,
     frames: &Rc<Frames>,
@@ -29,7 +35,7 @@ pub fn run(
     command: PageCommand,
     deadline: Instant,
     reply: SyncSender<Response>,
-    access: Option<(Uuid, Guard)>,
+    access: Option<McpAccess>,
 ) {
     let frame = command.frame().map(str::to_owned);
     let operation = match parameters(command) {
@@ -43,13 +49,14 @@ pub fn run(
     let core = view.webview();
     let source = core.clone();
     let root_url = url.to_owned();
-    let (scope, access) = access.unzip();
+    let scope = access.as_ref().map(|a| a.scope);
+    let minimized = access.as_ref().is_some_and(|a| a.minimized);
     let guard: Guard = Rc::new(move || {
         let mut visible = BOOL::default();
         let mut url = PWSTR::null();
         // SAFETY: the controller and callback belong to the UI thread.
         Instant::now() < deadline
-            && access.as_ref().is_none_or(|allowed| allowed())
+            && access.as_ref().is_none_or(|a| (a.allowed)())
             && unsafe { controller.IsVisible(&mut visible) }.is_ok()
             && visible.as_bool()
             && unsafe { source.Source(&mut url) }.is_ok()
@@ -59,6 +66,7 @@ pub fn run(
         core,
         guard,
         scope,
+        minimized,
         deadline,
         reply,
     });
@@ -104,6 +112,7 @@ struct Execution {
     core: ICoreWebView2,
     guard: Guard,
     scope: Option<Uuid>,
+    minimized: bool,
     deadline: Instant,
     reply: SyncSender<Response>,
 }
@@ -121,6 +130,7 @@ impl Execution {
             .as_millis() as u64;
         params["url"] = json!(url);
         params["expires"] = json!(expires);
+        params["minimized"] = json!(self.minimized);
         params["scope"] = json!(self.scope.map(|scope| scope.to_string()));
         let expression = format!("({SCRIPT})({params})");
         let request = self.clone();

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -18,7 +18,7 @@ const executable = resolve(process.env.ERA_SMOKE_EXE || "native/target/debug/rov
 const debug = Number(process.env.ERA_TEST_CODEX_PORT || 22660);
 const server = createServer((_, res) => {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
-  res.end(`<!doctype html><title>Rove Codex fixture</title><h1>Shared test page</h1>
+  res.end(`<!doctype html><title>Rove Codex fixture</title><style>body{min-height:200vh}</style><h1>Shared test page</h1>
     <label>Message <input id="message"></label><button>Apply message</button><output></output>
     <script>document.querySelector('button').onclick = () => {
       document.querySelector('output').textContent = 'Applied ' + document.querySelector('input').value;
@@ -115,6 +115,31 @@ try {
   await call("rove_snapshot", { id: "other-tab" }, /tab_not_shared/);
   const frame = await rpc("tools/call", { name: "rove_snapshot", arguments: { id: tab.id, frame: "other-frame" } });
   assert.equal(frame.error.code, -32602);
+  // A persistent overlay must block access. Dismissing it during the next
+  // request should let that same MCP call complete without a new grant.
+  await send({ type: "overlay", visible: true });
+  await delay(150);
+  await call("rove_snapshot", { id: tab.id }, /tab_not_visible/);
+  const [recovered] = await Promise.all([
+    call("rove_snapshot", { id: tab.id }),
+    delay(350).then(() => send({ type: "overlay", visible: false })),
+  ]);
+  assert.match(recovered.text, /Shared test page/);
+  // Inspect the fixture's native window independently of DOM visibility.
+  const windowState = (restore = false) => execFileSync("powershell.exe", [
+    "-NoProfile", "-NonInteractive", "-Command",
+    `Add-Type -Name Window -Namespace RoveTest -MemberDefinition '
+      [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+      [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h, int cmd);'
+    $h = (Get-Process -Id ${app.pid}).MainWindowHandle
+    if (!$h.ToInt64()) { throw 'No Rove window' }
+    if (${restore ? "$true" : "$false"}) { [void][RoveTest.Window]::ShowWindowAsync($h, 9) }
+    [RoveTest.Window]::IsIconic($h)`,
+  ], { windowsHide: true, encoding: "utf8" }).trim();
+  await send({ type: "window", action: "minimize" });
+  await delay(500);
+  assert.equal(windowState(), "True");
+  assert.equal((await call("rove_shared_tab")).id, tab.id);
   const snapshot = await call("rove_snapshot", { id: tab.id });
   assert.match(snapshot.text, /Shared test page/);
   const target = label => ({ id: tab.id, snapshot: snapshot.snapshot, element: snapshot.elements.find(entry => entry.label === label).element });
@@ -122,6 +147,12 @@ try {
   await call("rove_click", target("Apply message"));
   const latest = await call("rove_snapshot", { id: tab.id });
   assert.match(latest.text, /Applied hello/);
+  const moved = await call("rove_scroll", { id: tab.id, dx: 0, dy: 120 });
+  assert.equal(moved.scroll.y, 120);
+  assert.equal(windowState(), "True");
+  windowState(true);
+  await delay(500);
+  assert.equal(windowState(), "False");
   await menu.click();
   await stop.click();
   await expect(agentGroup).toHaveCount(0);
@@ -167,7 +198,16 @@ try {
   const automaticTab = await waitFor(() => call("rove_shared_tab"), "visible tab after closing the menu");
   assert.equal(automaticTab.url, url);
   await expect(agentGroup.locator(`[data-tab-id="${automaticTab.id}"]`)).toBeVisible();
+  await send({ type: "window", action: "minimize" });
+  await delay(500);
+  assert.equal(windowState(), "True");
+  await call("rove_snapshot", { id: automaticTab.id });
   await send({ type: "codexAccessUpdate", change: { ...automaticAccess, add: false } });
+  await delay(200);
+  await call("rove_snapshot", { id: automaticTab.id }, /tab_not_shared/);
+  assert.equal(windowState(), "True");
+  windowState(true);
+  await delay(500);
   await expect(agentGroup).toHaveCount(0);
   await call("rove_shared_tab", {}, /tab_not_shared/);
 

@@ -4979,6 +4979,18 @@ impl App {
         self.publish_codex();
     }
 
+    fn minimized_mcp_tab(&self) -> bool {
+        self.window.as_ref().is_some_and(|w| w.is_minimized() == Some(true))
+            && self.state.active().is_some_and(|tab| {
+                match self.state.settings.codex_access.for_url(&tab.url) {
+                    SiteAccess::Blocked => false,
+                    SiteAccess::Automatic => true,
+                    SiteAccess::Manual => self.codex_grant.as_ref()
+                        .is_some_and(|grant| grant.allows(&tab.id, &tab.url)),
+                }
+            })
+    }
+
     fn codex_target(&mut self, id: &str) -> Result<(&Page, String, &crate::codex_mcp::Grant), &'static str> {
         self.reconcile_codex_share();
         let tab = self.state.active().filter(|tab| tab.id == id).ok_or("tab_not_shared")?;
@@ -5560,6 +5572,7 @@ impl App {
                 return;
             }
             Command::Layout { primary, secondary, sidebar, viewport, live_resize, sidebar_motion } => {
+                if self.minimized_mcp_tab() { return; }
                 self.receive_sidebar_resize();
                 if self.split_handle.as_ref().is_some_and(|handle| handle.dragging())
                     || self.sidebar_handle.as_ref().is_some_and(|handle| handle.dragging()) { return; }
@@ -6410,6 +6423,7 @@ impl ApplicationHandler<Event> for App {
                 } else if !self.ready || !self.state.onboarding.completed || self.quit_pending || self.updating {
                     Err("unavailable")
                 } else {
+                    let minimized = self.minimized_mcp_tab();
                     match request.command {
                         AgentCommand::Codex(_) => {
                             let id = self.state.active_tab.clone();
@@ -6419,7 +6433,7 @@ impl ApplicationHandler<Event> for App {
                         AgentCommand::Page(command) => match self.codex_target(command.tab_id()) {
                             Ok((page, url, grant)) => {
                                 crate::agent_page::run(&page.view, &page.agent_frames, &url, command,
-                                    request.deadline, request.reply, Some(grant.access()));
+                                    request.deadline, request.reply, Some(grant.access(minimized)));
                                 return;
                             }
                             Err(code) => Err(code),
@@ -7241,6 +7255,8 @@ impl ApplicationHandler<Event> for App {
                 self.finish_split_resize();
                 self.sidebar_expected_width = None;
                 self.dismiss_tab_preview();
+                // Keep the last usable shell and page viewport until restore.
+                if self.minimized_mcp_tab() { return; }
                 self.resize_page_slots();
                 // sync_layout includes page bounds and viewport synchronization.
                 // Run it once, before the shell and caption do their own work.

@@ -2,7 +2,6 @@
 use crate::{
     agent_bridge::{self, Command, PageCommand, Request},
     model::McpConfigFormat,
-    web_script::Guard,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -106,9 +105,9 @@ impl Grant {
         self.tab == id && origin(url).as_ref() == Some(&self.origin)
     }
 
-    pub fn access(&self) -> (Uuid, Guard) {
+    pub fn access(&self, minimized: bool) -> crate::agent_page::McpAccess {
         let active = self.active.clone();
-        (self.scope, Rc::new(move || active.get()))
+        crate::agent_page::McpAccess { scope: self.scope, allowed: Rc::new(move || active.get()), minimized }
     }
 }
 
@@ -247,7 +246,7 @@ fn rpc(profile: &Path, message: Value) -> Option<Value> {
             let Some(command) = tool_command(params) else {
                 return Some(rpc_error(id, -32602, "Unknown tool or invalid arguments"));
             };
-            let (content, error) = match bridge_call(profile, command) {
+            let (content, error) = match call_when_visible(&command, |cmd| bridge_call(profile, cmd)) {
                 Ok(response) if response["status"] == "ok" => {
                     (response["result"].to_string(), false)
                 }
@@ -258,7 +257,8 @@ fn rpc(profile: &Path, message: Value) -> Option<Value> {
                             "Open an allowed website in Rove or choose Allow MCP to use this tab."
                         }
                         "site_blocked" => "This website is blocked in Rove's AI Agent settings.",
-                        "tab_not_visible" => "Bring the shared tab into view in Rove.",
+                        "tab_not_visible" => "Close overlays or Peek previews and check the active tab in Rove. Check rove_shared_tab again before continuing.",
+                        "page_not_ready" => "Wait for the page to finish loading and read a fresh snapshot.",
                         "stale_snapshot" | "page_changed" => {
                             "Read a fresh page snapshot before retrying."
                         }
@@ -324,7 +324,56 @@ fn tool_command(params: &Value) -> Option<Value> {
     Some(value)
 }
 
-fn bridge_call(profile: &Path, command: Value) -> io::Result<Value> {
+// Sleep only on the stdio helper thread. Each attempt goes through the full
+// browser authorization checks. Never replay ambiguous transport failures.
+fn call_when_visible(
+    command: &Value,
+    mut send: impl FnMut(&Value) -> io::Result<Value>,
+) -> io::Result<Value> {
+    let start = std::time::Instant::now();
+    let read = matches!(command["op"].as_str(), Some("codex_shared_tab" | "page_snapshot"));
+    let mut response = send(command)?;
+    for ms in [100, 200, 400, 600, 700] {
+        let delay = Duration::from_millis(ms);
+        if response["status"] != "error"
+            || !(response["code"] == "tab_not_visible"
+                || (read && response["code"] == "page_not_ready"))
+            || start.elapsed() + delay > Duration::from_millis(2200)
+        {
+            break;
+        }
+        std::thread::sleep(delay);
+        response = send(command)?;
+    }
+    Ok(response)
+}
+
+#[test]
+fn visibility_retry_stops_on_revocation_or_uncertain_action() {
+    let click = json!({"op":"page_click"});
+    let mut replies = ["tab_not_visible", "tab_not_shared"].into_iter();
+    let result = call_when_visible(&click, |_| {
+        Ok(json!({"status":"error","code":replies.next().unwrap()}))
+    }).unwrap();
+    assert_eq!(result["code"], "tab_not_shared");
+
+    for code in ["page_not_ready", "page_changed", "stale_snapshot", "timeout", "site_blocked"] {
+        let mut attempts = 0;
+        call_when_visible(&click, |_| {
+            attempts += 1;
+            Ok(json!({"status":"error","code":code}))
+        }).unwrap();
+        assert_eq!(attempts, 1, "{code}");
+    }
+    let mut attempts = 0;
+    assert!(call_when_visible(&click, |_| {
+        attempts += 1;
+        Err(io::Error::other("disconnected"))
+    }).is_err());
+    assert_eq!(attempts, 1);
+}
+
+fn bridge_call(profile: &Path, command: &Value) -> io::Result<Value> {
     let mut bytes = Vec::new();
     File::open(profile.join(ENDPOINT_FILE))?
         .take(MAX_ENDPOINT + 1)
