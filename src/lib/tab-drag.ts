@@ -17,6 +17,7 @@ interface TabDrag {
 
 interface TabDragContext {
   state: Ref<TabDrag | undefined>;
+  committing: Ref<TabDrag | undefined>;
   menuOpen: Ref<boolean>;
 }
 
@@ -122,7 +123,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
   let frame = 0, lastFrame = 0;
   let lastRegions = "";
   let suppressClick = false;
-  let pending = false;
+  const committing = shallowRef<TabDrag>();
   let finishDrop: (() => void) | undefined;
   let resetTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -168,8 +169,12 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     finishDrop?.();
     clearTimeout(resetTimer);
     stopTracking();
-    pending = false;
     state.value = undefined;
+    // Keep the handoff animation-free through the host's final list render.
+    const drop = committing.value;
+    if (drop) void nextTick(() => {
+      if (committing.value === drop) committing.value = undefined;
+    });
   }
 
   function press(event: PointerEvent) {
@@ -344,7 +349,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     const rows = rowsIn(target, drag.key);
     const anchor = rows[drag.index] || rows.at(-1);
     const after = drag.index >= rows.length;
-    pending = true;
+    committing.value = drag;
     state.value = { ...drag, dragging: false };
     stopTracking();
     // The local order stays in place until the native host acknowledges it.
@@ -479,7 +484,10 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     event.stopPropagation();
   }
   function visibilityChanged() { if (document.hidden) reset(); }
-  watch([() => b.state.tabs, () => b.state.pins, () => b.state.pinLayouts], () => { if (pending) reset(); });
+  watch([() => b.state.tabs, () => b.state.pins, () => b.state.pinLayouts], () => {
+    // An acknowledgement can arrive after a new press has already started.
+    if (state.value?.dragging === false) reset();
+  });
   watch([() => b.state.activeSpace, () => b.state.sidebarCollapsed, () => b.spaceFormOpen, () => b.codexSharedTab], reset);
   onMounted(() => {
     document.addEventListener("pointerdown", allowClick, true);
@@ -505,6 +513,6 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     document.removeEventListener("visibilitychange", visibilityChanged);
     window.removeEventListener("blur", reset);
   });
-  provide(tabDragKey, { state, menuOpen });
+  provide(tabDragKey, { state, committing, menuOpen });
   return { press, captureLost };
 }

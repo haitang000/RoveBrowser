@@ -139,7 +139,8 @@ html[data-reduce-motion="true"] :is(.bubble-enter-active, .bubble-leave-active) 
 .tab-row.tab-drag-source {
   opacity: 0;
   pointer-events: none;
-  transition: none;
+  /* Vue probes the first row for move support, even when it is the hidden source. */
+  transform: none !important;
 }
 .tab-drag-away {
   position: absolute;
@@ -201,12 +202,14 @@ body > .tab-drag-folder { padding: 0 3px; }
   visibility: visible;
 }
 :where(:root:not([data-animations-off~="tabEnter"])) .tab-enter-active,
-:where(:root:not([data-animations-off~="tabLeave"])) .tab-leave-active,
-:where(:root:not([data-animations-off~="tabMove"])) .tab-move {
+:where(:root:not([data-animations-off~="tabLeave"])) .tab-leave-active {
   transition:
     transform var(--motion-slide) var(--ease-out),
     opacity var(--motion-selection) var(--ease-out),
     background var(--motion-quick) var(--ease-out);
+}
+:where(:root:not([data-animations-off~="tabMove"])) .tab-move {
+  transition: transform var(--motion-slide) var(--ease-out);
 }
 :where(:root:not([data-animations-off~="tabEnter"])) .tab-enter-from {
   opacity: 0;

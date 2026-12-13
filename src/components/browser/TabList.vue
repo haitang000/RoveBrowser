@@ -9,6 +9,10 @@ const props = defineProps<{ rows: TabRow[]; folders?: PinFolder[]; order?: strin
 const emit = defineEmits<{ menu: [event: MouseEvent, tab: Tab] }>();
 const group = ref<{ $el: HTMLElement }>();
 const drag = useTabDrag();
+const committing = computed(() => {
+  const drop = drag?.committing.value;
+  return drop && (drop.source === group.value?.$el || drop.target === group.value?.$el);
+});
 const keyOf = (tab: Tab) => tab.bookmarkId || tab.id;
 const sourceHere = computed(() => drag?.state.value?.source === group.value?.$el);
 const sourceAway = computed(() => sourceHere.value && drag?.state.value?.target && drag.state.value.target !== group.value?.$el);
@@ -48,6 +52,8 @@ function beforeLeave(element: Element) {
     ref="group"
     tag="div"
     name="tab"
+    :css="!committing"
+    :move-class="committing ? 'tab-drop-static' : 'tab-move'"
     class="tab-list"
     role="tablist"
     @before-leave="beforeLeave"

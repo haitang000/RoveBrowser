@@ -96,6 +96,22 @@ test("the full row stays opaque under the pointer while neighbours make room; ca
   expect(await order(page)).toEqual(original);
 });
 
+test("neighbours slide back when the dragged row leaves the first slot", async ({ page }) => {
+  await setup(page);
+  const last = (await row(page, "gamma").boundingBox())!;
+  await start(page, "gamma");
+  await over(page, "start");
+  await expect(rows(page).first()).toHaveAttribute("data-tab-id", "gamma");
+  const first = row(page, "start");
+  await expect(first).not.toHaveClass(/tab-move/);
+  await page.evaluate(() => document.documentElement.style.setProperty("--motion-slide", "2000ms"));
+  await page.mouse.move(last.x + 40, last.y + 24);
+  expect(await order(page)).toEqual(["start", "alpha", "beta", "gamma"]);
+  await expect(first).toHaveClass(/tab-move/);
+  expect(await first.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m42)).toBeGreaterThan(0);
+  await page.mouse.up();
+});
+
 test("real mouse drags keep a solid row under the pointer and insert after the last regular or pinned tab", async ({ page }) => {
   await setup(page);
   const from = (await row(page, "alpha").boundingBox())!;
@@ -134,6 +150,7 @@ test("release slides the preview into the reordered slot before revealing the ro
   await page.clock.runFor(160);
   await expect(preview).toHaveCount(0);
   await expect(row(page, "gamma")).toHaveCSS("opacity", "1");
+  expect(await row(page, "gamma").evaluate(el => el.getAnimations().length)).toBe(0);
   expect((await row(page, "gamma").boundingBox())!.y).toBeCloseTo(destination.y);
 });
 
@@ -198,8 +215,10 @@ test("crossing the fixed area opens one gap, leaving removes it and dropping con
   await page.mouse.move(header.x + 40, header.y + header.height / 2);
   await expect(page.locator(".tab-drag-gap, .tab-drag-away")).toHaveCount(0);
   await over(page, "wiki");
+  await page.evaluate(() => document.documentElement.style.setProperty("--motion-slide", "2000ms"));
   await page.mouse.up();
   await expect(page.locator('.pinned-tabs [data-tab-id="alpha"]')).toBeVisible();
+  expect(await row(page, "alpha").evaluate(el => el.getAnimations().length)).toBe(0);
   await expect(rows(page)).toHaveCount(3);
   await expect(page.locator(".tab-drag-item, .tab-drag-source, .tab-drag-gap")).toHaveCount(0);
 });
