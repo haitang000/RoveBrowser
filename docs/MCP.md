@@ -43,7 +43,9 @@ Windows 版 Rove 内置本地 stdio MCP 服务。客户端通过 `Rove.exe --mcp
 
 操作期间按 Esc 可以停止共享。手动共享需要重新授权。自动授权的标签页会暂停访问并返回 `agent_cancelled`，切换到其他标签再切回来即可恢复。
 
-先调用 `rove_shared_tab` 获取当前获授权的标签页 ID，再调用 `rove_snapshot` 读取主文档。`rove_click` 和 `rove_fill` 使用最近一次快照中的元素编号，`rove_scroll` 按像素滚动页面。`rove_drag` 使用快照中元素的视口坐标，在页面视口内从起点拖到终点；坐标单位为 CSS 像素，页面变化或滚动后请重新获取快照。页面发生变化后，重新获取快照。
+先调用 `rove_shared_tab` 获取当前获授权的标签页 ID，再调用 `rove_snapshot` 读取主文档。`rove_click` 和 `rove_fill` 使用最近一次快照中的元素编号，`rove_scroll` 按像素滚动页面。`rove_options` 列出下拉框选项，必要时通过 `offset` 分页；`rove_select` 选择返回的选项编号，多选框可传空数组清除选择。`rove_key` 向页面或指定元素发送按键，可带 `ctrl`、`alt`、`meta`、`shift` 修饰键。
+
+`rove_frames` 列出嵌入页面及其 frame 引用。把引用作为 `frame` 传给 `rove_snapshot`，之后即可对该 frame 的快照使用 `rove_click`、`rove_fill`、`rove_scroll`、`rove_options`、`rove_select` 和 `rove_key`。frame 引用失效时重新调用 `rove_frames`。`rove_drag` 仍作用于顶层视口，使用 CSS 像素坐标；起点和终点都必须位于视口内。页面变化或滚动后请重新获取快照。
 
 可从菜单选择「停止与 MCP 共享」。切换或关闭标签页、跨源导航、退出 Rove 也会结束手动共享。自动授权可在「设置 → AI Agent」管理，只适用于当前标签页。黑名单始终优先，域名规则包括子域名。
 

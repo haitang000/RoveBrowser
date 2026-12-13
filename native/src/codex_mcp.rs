@@ -191,10 +191,14 @@ fn authorize(command: &Command) -> Result<(), &'static str> {
         Command::Codex(CodexCommand::Status { activity }
         | CodexCommand::SharedTab { activity }
         | CodexCommand::Page { activity, command:
-            PageCommand::Snapshot { frame: None, .. }
-            | PageCommand::Click { frame: None, .. }
-            | PageCommand::Fill { frame: None, .. }
-            | PageCommand::Scroll { frame: None, .. }
+            PageCommand::Frames { .. }
+            | PageCommand::Snapshot { .. }
+            | PageCommand::Click { .. }
+            | PageCommand::Fill { .. }
+            | PageCommand::Scroll { .. }
+            | PageCommand::Options { .. }
+            | PageCommand::Select { .. }
+            | PageCommand::Key { .. }
             | PageCommand::Pointer { .. },
         }) if valid_label(&activity.agent, 32) && valid_label(&activity.action, 80) => Ok(()),
         _ => Err("invalid_request"),
@@ -304,6 +308,8 @@ fn tools() -> Vec<Value> {
     let snapshot = json!({"type":"string","description":"Latest snapshot ID for this tab."});
     let element = json!({"type":"integer","minimum":1});
     let delta = json!({"type":"integer","minimum":-16000,"maximum":16000});
+    let frame = json!({"type":"string","description":"Frame reference from rove_frames, if operating inside an iframe."});
+    let option = json!({"type":"integer","minimum":1});
     let tool = |name, description, mut properties: Value, mut required: Value, read_only| {
         properties["agent"] = json!({"type":"string","minLength":1,"maxLength":32,"description":"Your agent display name."});
         properties["action"] = json!({"type":"string","minLength":1,"maxLength":80,"description":"Brief current operation for the user, without secrets or field values."});
@@ -316,14 +322,25 @@ fn tools() -> Vec<Value> {
     vec![
         tool("rove_status", "Check the connection to the running Rove browser without reading or sharing any tab. Use for setup and troubleshooting.", json!({}), json!([]), true),
         tool("rove_shared_tab", "Use this first for every browser task. Returns the active Rove tab authorized by AI Agent settings or manually shared from the browser menu. Do not substitute Chrome or another browser MCP.", json!({}), json!([]), true),
-        tool("rove_snapshot", "Read visible text and actionable elements in the shared tab's main document.",
-            json!({"id":id,"offset":{"type":"integer","minimum":0,"maximum":u32::MAX}}), json!(["id"]), true),
+        tool("rove_frames", "List iframe references in the shared tab. Use a returned frame reference with snapshot and element tools to work inside that frame.",
+            json!({"id":id}), json!(["id"]), true),
+        tool("rove_snapshot", "Read visible text and actionable elements in the shared tab or a selected iframe.",
+            json!({"id":id,"frame":frame,"offset":{"type":"integer","minimum":0,"maximum":u32::MAX}}), json!(["id"]), true),
         tool("rove_click", "Click an element from the latest snapshot. Confirm actions with lasting effects.",
-            json!({"id":id,"snapshot":snapshot,"element":element}), json!(["id","snapshot","element"]), false),
+            json!({"id":id,"frame":frame,"snapshot":snapshot,"element":element}), json!(["id","snapshot","element"]), false),
         tool("rove_fill", "Replace text in a field from the latest snapshot. Password and file fields are excluded.",
-            json!({"id":id,"snapshot":snapshot,"element":element,"text":{"type":"string","maxLength":4096}}),
+            json!({"id":id,"frame":frame,"snapshot":snapshot,"element":element,"text":{"type":"string","maxLength":4096}}),
             json!(["id","snapshot","element","text"]), false),
-        tool("rove_scroll", "Scroll the shared page by CSS pixels.", json!({"id":id,"dx":delta,"dy":delta}), json!(["id","dx","dy"]), false),
+        tool("rove_scroll", "Scroll the shared page or selected iframe by CSS pixels.", json!({"id":id,"frame":frame,"dx":delta,"dy":delta}), json!(["id","dx","dy"]), false),
+        tool("rove_options", "List options for a select element from the latest snapshot. Continue with offset when nextOffset is present.",
+            json!({"id":id,"frame":frame,"snapshot":snapshot,"element":element,"offset":{"type":"integer","minimum":0,"maximum":u32::MAX}}),
+            json!(["id","snapshot","element"]), true),
+        tool("rove_select", "Select option numbers returned by rove_options for this snapshot and element. Use an empty array to clear a multiple select.",
+            json!({"id":id,"frame":frame,"snapshot":snapshot,"element":element,"options":{"type":"array","items":option,"maxItems":32}}),
+            json!(["id","snapshot","element","options"]), false),
+        tool("rove_key", "Send a key to the focused page element, or focus an element from the latest snapshot first. Supports Enter, Tab, arrows, editing keys and Ctrl/Alt/Meta/Shift modifiers.",
+            json!({"id":id,"frame":frame,"snapshot":snapshot,"element":element,"key":{"type":"string","minLength":1,"maxLength":32},"modifiers":{"type":"array","items":{"type":"string","enum":["alt","ctrl","meta","shift"]}}}),
+            json!(["id","snapshot","key"]), false),
         tool("rove_drag", "Drag from one viewport coordinate to another in the shared page. Coordinates are CSS pixels from the top-left of the page viewport; use a fresh snapshot first and keep both points within the viewport.",
             json!({"id":id,"snapshot":snapshot,"x":{"type":"integer","minimum":0,"maximum":u32::MAX},"y":{"type":"integer","minimum":0,"maximum":u32::MAX},"to_x":{"type":"integer","minimum":0,"maximum":u32::MAX},"to_y":{"type":"integer","minimum":0,"maximum":u32::MAX}}),
             json!(["id","snapshot","x","y","to_x","to_y"]), false),
@@ -334,10 +351,14 @@ fn tool_command(params: &Value) -> Option<Value> {
     let op = match params["name"].as_str()? {
         "rove_status" => "codex_status",
         "rove_shared_tab" => "codex_shared_tab",
+        "rove_frames" => "page_frames",
         "rove_snapshot" => "page_snapshot",
         "rove_click" => "page_click",
         "rove_fill" => "page_fill",
         "rove_scroll" => "page_scroll",
+        "rove_options" => "page_options",
+        "rove_select" => "page_select",
+        "rove_key" => "page_key",
         "rove_drag" => "page_pointer",
         _ => return None,
     };
@@ -345,7 +366,7 @@ fn tool_command(params: &Value) -> Option<Value> {
         None => serde_json::Map::new(),
         Some(value) => value.as_object()?.clone(),
     };
-    if args.contains_key("op") || args.contains_key("frame") {
+    if args.contains_key("op") {
         return None;
     }
     let activity = json!({"agent":args.remove("agent")?, "action":args.remove("action")?});
