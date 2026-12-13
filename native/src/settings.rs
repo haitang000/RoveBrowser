@@ -135,6 +135,7 @@ pub struct Settings {
     pub download_folder: String,
     pub organize_downloads: bool,
     pub workspace_number_hints: bool,
+    pub auto_check_updates: bool,
     /// Preview follows versioned GitHub releases. Canary follows packaged pushes.
     pub update_channel: String,
     pub preview_update_source: UpdateSource,
@@ -174,6 +175,7 @@ impl Default for Settings {
             download_folder: String::new(),
             organize_downloads: false,
             workspace_number_hints: false,
+            auto_check_updates: true,
             update_channel: default_update_channel().into(),
             preview_update_source: UpdateSource::default(),
             canary_update_source: UpdateSource::default(),
@@ -663,6 +665,14 @@ mod tests {
         restored.shortcuts.insert(SWAP_SPLIT_SHORTCUT.into(), None);
         restored.validate().unwrap();
         assert!(restored.action(&binding).is_none());
+    }
+
+    #[test]
+    fn automatic_update_checks_default_on_and_preserve_opt_out() {
+        let legacy: Settings = serde_json::from_str("{}").unwrap();
+        assert!(legacy.auto_check_updates);
+        let settings: Settings = serde_json::from_str(r#"{"autoCheckUpdates":false}"#).unwrap();
+        assert_eq!(serde_json::to_value(settings).unwrap()["autoCheckUpdates"], false);
     }
 
     #[test]

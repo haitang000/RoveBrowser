@@ -925,6 +925,43 @@ test("Preview and Canary each remember a download source", async ({ page }) => {
   await expect(source).toHaveValue("gitlab");
 });
 
+test("automatic updates can be disabled while manual checks and cancellation still work", async ({ page }) => {
+  type UpdateWindow = Window & { updateCommands: Command[] };
+  await page.addInitScript((settings: Settings) => {
+    const w = window as UpdateWindow;
+    w.__ERA_NATIVE__ = true;
+    w.__ERA_INITIAL_STATE__ = {
+      spaces: [{ id: "personal", name: "Personal", color: "sky" }],
+      activeSpace: "personal", activeTab: "settings", settings,
+      tabs: [{ id: "settings", spaceId: "personal", title: "设置", url: "rove://settings/about", pinned: false }],
+      favorites: [], pins: [], theme: "light", sidebarCollapsed: false, closed: [],
+    };
+    w.updateCommands = [];
+    w.ipc = { postMessage(text) { w.updateCommands.push(JSON.parse(text)); } };
+  }, settingsFor({ autoCheckUpdates: false }));
+  await page.reload();
+  const toggle = page.getByRole("switch", { name: "自动检查更新" });
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  const commands = () => page.evaluate(() => (window as UpdateWindow).updateCommands.filter(c => c.type.startsWith("update")));
+  expect(await commands()).toEqual([]);
+  await toggle.click();
+  expect(await page.evaluate(() => (window as UpdateWindow).updateCommands.find(c => c.type === "settingsUpdate")))
+    .toMatchObject({ settings: { autoCheckUpdates: true } });
+  const notice = page.locator(".update-notice");
+  const check = page.getByRole("button", { name: "检查更新", exact: true });
+  for (const phase of ["checking", "downloading", "ready"]) {
+    await check.click();
+    await page.evaluate(phase => window.__ERA_RECEIVE__?.({
+      type: "updateStatus", phase, channel: "preview", message: phase, offerId: "verified",
+    }), phase);
+    if (phase === "ready") await page.getByRole("alertdialog").getByRole("button", { name: "稍后" }).click();
+    await notice.getByRole("button", { name: "取消" }).click();
+    await expect(notice).toHaveCount(0);
+    await expect(check).toBeEnabled();
+  }
+  expect(await commands()).toEqual(Array(3).fill([{ type: "updateCheck" }, { type: "updateCancel" }]).flat());
+});
+
 test("startup update stays in the sidebar until restart is requested", async ({ page }) => {
   type StartupWindow = Window & { updateCommands: Command[] };
   await page.addInitScript(() => {

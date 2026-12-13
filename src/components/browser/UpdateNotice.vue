@@ -122,6 +122,9 @@ const label = computed(() => {
             <div>{{ label }}</div>
             <small v-if="offer">{{ b.t("重启以应用更新") }}</small>
           </div>
+          <button v-if="b.canCancelUpdate" type="button" class="cancel-update" :aria-label="b.t('取消')" :title="b.t('取消')" @click="b.cancelUpdate()">
+            <Icon name="close" :size="15" />
+          </button>
           <button v-if="offer" type="button" @click="b.installUpdate(offer)">{{ b.t("重启") }}</button>
         </div>
       </div>
@@ -156,6 +159,14 @@ button {
   background: var(--accent);
 }
 button:hover { background: color-mix(in srgb, var(--accent) 90%, var(--ink)); }
+.cancel-update {
+  display: grid;
+  place-items: center;
+  padding: 5px;
+  color: var(--ink);
+  background: transparent;
+}
+.cancel-update:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); }
 .update-ring {
   flex: none;
   width: 18px;

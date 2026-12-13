@@ -357,6 +357,8 @@ pub enum Command {
     RemoveExtension { ticket: String },
     #[serde(rename = "updateCheck")]
     UpdateCheck,
+    #[serde(rename = "updateCancel")]
+    UpdateCancel,
     #[serde(rename = "updateInstall")]
     UpdateInstall {
         #[serde(rename = "offerId")]

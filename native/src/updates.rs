@@ -2,6 +2,7 @@
 //! A static feed advertises versioned Preview releases and packaged Canary
 //! pushes. Canary compares commits even when the package version is unchanged.
 
+use crate::update_task::UpdateTask;
 use crate::https;
 use crate::settings::UpdateSource as Source;
 use crate::update_install::{PackageKind, PreparedUpdate};
@@ -173,11 +174,11 @@ pub struct Offer {
     release: Release,
 }
 
-pub fn check(channel: Channel, source: Source) -> Result<Offer, Report> {
+pub fn check(channel: Channel, source: Source, task: &UpdateTask) -> Result<Offer, Report> {
     let target = std::env::current_exe()
         .map_err(|_| Report::new(channel, "error", "无法定位当前的 Rove 程序。"))?;
     let kind = PackageKind::for_executable(&target);
-    let outcome = lookup(channel, kind);
+    let outcome = lookup(channel, kind, task);
     let report = report(channel, outcome.as_ref().map_err(String::as_str));
     match outcome {
         Ok(Outcome::Available(release)) => Ok(Offer {
@@ -198,7 +199,7 @@ impl Offer {
         self.release.drive_url.as_deref()
     }
 
-    pub fn download(self, progress: impl Fn(Report)) -> Result<DownloadedUpdate, Report> {
+    pub fn download(self, task: &UpdateTask, progress: impl Fn(Report)) -> Result<DownloadedUpdate, Report> {
         let Self { mut report, target, kind, release, channel, source, .. } = self;
         report.phase = "downloading";
         report.message = "正在下载并校验更新包。".into();
@@ -206,10 +207,10 @@ impl Offer {
         let result = (|| {
             let update = PreparedUpdate::new(target, kind)?;
             let release = match source {
-                Source::Gitlab => gitlab_package(release, channel, kind)?,
+                Source::Gitlab => gitlab_package(release, channel, kind, task)?,
                 _ => release,
             };
-            let checksum = download(&release, source, &update.package(), &mut |received, total| {
+            let checksum = download(task, &release, source, &update.package(), &mut |received, total| {
                 let Some(message) = download_progress(received, total) else { return };
                 if message == report.message { return; }
                 report.message = message;
@@ -325,8 +326,8 @@ fn canary_report(outcome: Result<&Outcome, &str>) -> Report {
         Err(message) => Report::new(Channel::Canary, "error", message),
     }
 }
-fn lookup(channel: Channel, kind: PackageKind) -> Result<Outcome, String> {
-    let body = get_text(UPDATE_FEED, allowed_feed, "application/json", JSON_LIMIT)?;
+fn lookup(channel: Channel, kind: PackageKind, task: &UpdateTask) -> Result<Outcome, String> {
+    let body = get_text(task, UPDATE_FEED, allowed_feed, "application/json", JSON_LIMIT)?;
     let release = parse_feed(&body, channel, kind)?;
     match channel {
         Channel::Preview => {
@@ -500,9 +501,9 @@ fn allowed_drive_download(url: &Url) -> bool {
         && url.path() == "/download"
 }
 
-fn gitlab_json(path: &str) -> Result<Value, String> {
+fn gitlab_json(task: &UpdateTask, path: &str) -> Result<Value, String> {
     let raw = format!("{GITLAB_PROJECT}/{path}");
-    let body = get_text(&raw, |url| url.as_str() == raw, "application/json", JSON_LIMIT)?;
+    let body = get_text(task, &raw, |url| url.as_str() == raw, "application/json", JSON_LIMIT)?;
     serde_json::from_str(&body).map_err(|_| "无法读取 GitLab 构建信息。".into())
 }
 
@@ -527,7 +528,7 @@ fn allowed_gitlab_download(url: &Url) -> bool {
         && url.query().is_none() && url.path().starts_with("/api/v4/projects/2/jobs/")
 }
 
-fn gitlab_package(mut release: Release, channel: Channel, kind: PackageKind) -> Result<Release, String> {
+fn gitlab_package(mut release: Release, channel: Channel, kind: PackageKind, task: &UpdateTask) -> Result<Release, String> {
     // Use the same release chosen from the canonical manifest. Never silently
     // substitute an older Canary if its GitLab mirror is still building.
     let reference = if channel == Channel::Canary { "main" } else { &release.tag };
@@ -535,18 +536,18 @@ fn gitlab_package(mut release: Release, channel: Channel, kind: PackageKind) -> 
     let mut query = url::form_urlencoded::Serializer::new(String::new());
     query.append_pair("ref", reference).append_pair("status", "success").append_pair("per_page", "5");
     if let Some(sha) = expected_sha { query.append_pair("sha", sha); }
-    let data = gitlab_json(&format!("pipelines?{}", query.finish()))?;
+    let data = gitlab_json(task, &format!("pipelines?{}", query.finish()))?;
     for id in gitlab_pipeline_ids(&data, reference, expected_sha) {
-        let jobs = gitlab_json(&format!("pipelines/{id}/jobs?per_page=50"))?;
+        let jobs = gitlab_json(task, &format!("pipelines/{id}/jobs?per_page=50"))?;
         let Some(job) = gitlab_job_id(&jobs, reference) else { continue; };
         let base = format!("{GITLAB_PROJECT}/jobs/{job}/artifacts/release");
         if let Some(sha) = expected_sha {
             let marker = format!("{base}/ROVE-CANARY-COMMIT.txt");
-            let Ok(build) = get_text(&marker, |url| url.as_str() == marker, "text/plain", 256) else { continue; };
+            let Ok(build) = get_text(task, &marker, |url| url.as_str() == marker, "text/plain", 256) else { continue; };
             if !build.trim().eq_ignore_ascii_case(sha) { continue; }
         }
         let sums = format!("{base}/SHA256SUMS.txt");
-        let sums = get_text(&sums, |url| allowed_gitlab_download(url) && url.as_str() == sums, "text/plain", SUM_LIMIT)?;
+        let sums = get_text(task, &sums, |url| allowed_gitlab_download(url) && url.as_str() == sums, "text/plain", SUM_LIMIT)?;
         let name = format!("Rove-{}{}", release.version_text, kind.suffix());
         let Some(checksum) = checksum_for(&sums, &name) else { continue; };
         release.asset_url = format!("{base}/{name}");
@@ -559,6 +560,7 @@ fn gitlab_package(mut release: Release, channel: Channel, kind: PackageKind) -> 
 }
 
 fn download(
+    task: &UpdateTask,
     release: &Release,
     source: Source,
     path: &Path,
@@ -577,18 +579,20 @@ fn download(
     let expected = if let Some(expected) = &release.checksum {
         expected.clone()
     } else if let Some(checksum) = &release.checksum_url {
-        let sums = get_text(checksum, allowed_download, "text/plain", SUM_LIMIT)?;
+        let sums = get_text(task, checksum, allowed_download, "text/plain", SUM_LIMIT)?;
         checksum_for(&sums, &release.asset_name).ok_or("找不到这个更新包的校验值。")?
     } else {
         return Err("发布页缺少更新包的 SHA-256 校验值。".into());
     };
+    task.ensure_active()?;
     let cache_key = format!("{}-{}", source.as_str(), release.asset_name);
     if let Some(cached) = crate::update_cache::open(&cache_key, PACKAGE_LIMIT) {
         if restore_package(cached, path, &expected) {
             return Ok(expected);
         }
     }
-    save_to(&url, allowed, path, PACKAGE_LIMIT, progress)?;
+    save_to(task, &url, allowed, path, PACKAGE_LIMIT, progress)?;
+    task.ensure_active()?;
     if !sha256_file(path)?.eq_ignore_ascii_case(&expected) {
         return Err("更新包校验失败，已取消安装。".into());
     }
@@ -688,10 +692,12 @@ pub fn sha256_file(path: &Path) -> Result<String, String> {
         Ok(out.iter().map(|byte| format!("{byte:02x}")).collect())
     }
 }
-fn get_text(raw: &str, allowed: impl Fn(&Url) -> bool, accept: &str, max: u64) -> Result<String, String> {
+fn get_text(task: &UpdateTask, raw: &str, allowed: impl Fn(&Url) -> bool, accept: &str, max: u64) -> Result<String, String> {
+    task.ensure_active()?;
     let url = Url::parse(raw).map_err(|_| "更新地址无效。")?;
     let mut body = Vec::new();
     https::fetch(&url, allowed, accept, max, METADATA_TIMEOUTS, &mut |chunk| {
+        task.ensure_active()?;
         body.extend_from_slice(chunk);
         Ok(())
     }).map_err(fetch_error)?;
@@ -699,14 +705,17 @@ fn get_text(raw: &str, allowed: impl Fn(&Url) -> bool, accept: &str, max: u64) -
     String::from_utf8(body).map_err(|_| "更新服务器返回了无法识别的内容。".into())
 }
 fn save_to(
+    task: &UpdateTask,
     url: &Url,
     allowed: impl Fn(&Url) -> bool,
     path: &Path,
     max: u64,
     progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> Result<(), String> {
+    task.ensure_active()?;
     let mut file = std::fs::File::create_new(path).map_err(|_| "无法保存安装包。")?;
     let result = https::fetch_with_progress(url, allowed, "application/octet-stream", max, DOWNLOAD_TIMEOUTS, &mut |chunk| {
+        task.ensure_active()?;
         file.write_all(chunk).map_err(|_| "无法保存安装包。".into())
     }, progress).map_err(fetch_error);
     drop(file);

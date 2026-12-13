@@ -452,6 +452,8 @@ export const english: Readonly<Record<string, string>> = {
   "通过 GitHub 更新…": "Update through GitHub…",
   "从 Google Drive 下载 ↗": "Download from Google Drive ↗",
   "无法打开 Google Drive 下载页面。": "Could not open the Google Drive download page.",
+  "自动检查更新": "Automatically check for updates",
+  "启动 Rove 时检查并下载可用更新，重启前会征求你的确认。": "Check for and download available updates when Rove starts. Rove will ask before restarting.",
   "检查更新": "Check for updates",
   "正在检查更新…": "Checking update…",
   "正在下载更新": "Downloading update",

@@ -395,6 +395,12 @@ export const useBrowser = defineStore("browser", () => {
       && reportedUpdate.value.source === platformUpdateSource.value ? reportedUpdate.value : idleUpdate,
   );
   const updating = computed(() => ["checking", "downloading", "extracting", "installing"].includes(updateStatus.value.phase));
+  const canCancelUpdate = computed(() => ["checking", "downloading", "ready"].includes(updateStatus.value.phase));
+  function cancelUpdate() {
+    if (!native || !canCancelUpdate.value) return;
+    send({ type: "updateCancel" });
+    reportedUpdate.value = idleUpdate;
+  }
   function checkUpdates() {
     if (updating.value) return;
     if (!native) {
@@ -1284,8 +1290,11 @@ export const useBrowser = defineStore("browser", () => {
   }
   send({ type: popupWindow ? "popupReady" : "ready" });
   if (native && !popupWindow) {
-    if (onboardingOpen.value) watch(onboardingOpen, checkUpdates, { once: true });
-    else checkUpdates();
+    const checkOnStartup = () => {
+      if (settings.value.autoCheckUpdates) checkUpdates();
+    };
+    if (onboardingOpen.value) watch(onboardingOpen, checkOnStartup, { once: true });
+    else checkOnStartup();
   }
   return {
     canOutputPage, pageOutputShortcut, outputPage,
@@ -1343,6 +1352,8 @@ export const useBrowser = defineStore("browser", () => {
     updateSource,
     updating,
     checkUpdates,
+    canCancelUpdate,
+    cancelUpdate,
     installUpdate,
     claimUpdatePrompt,
     openUpdateDrive,

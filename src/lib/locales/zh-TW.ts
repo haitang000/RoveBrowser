@@ -453,6 +453,8 @@ export const traditionalChinese: Readonly<Record<string, string>> = {
   "通过 GitHub 更新…": "透過 GitHub 更新…",
   "从 Google Drive 下载 ↗": "從 Google Drive 下載 ↗",
   "无法打开 Google Drive 下载页面。": "無法開啟 Google Drive 下載頁面。",
+  "自动检查更新": "自動檢查更新",
+  "启动 Rove 时检查并下载可用更新，重启前会征求你的确认。": "啟動 Rove 時檢查並下載可用更新，重新啟動前會徵求你的確認。",
   "检查更新": "檢查更新",
   "正在检查更新…": "正在檢查更新…",
   "正在下载更新": "正在下載更新",

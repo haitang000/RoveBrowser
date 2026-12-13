@@ -1,4 +1,5 @@
 //! Updates for the official, user-owned Linux x64 Canary tarball.
+use crate::update_task::UpdateTask;
 use flate2::read::GzDecoder;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -138,10 +139,11 @@ fn asset_redirect(from: &Url, location: &str) -> Option<Url> {
         .then_some(url)
 }
 
-fn read_update(mut input: impl Read, max: usize, deadline: Instant) -> Result<Vec<u8>, String> {
+fn read_update(task: &UpdateTask, mut input: impl Read, max: usize, deadline: Instant) -> Result<Vec<u8>, String> {
     let mut output = Vec::new();
     let mut buffer = [0u8; 32 * 1024];
     loop {
+        task.ensure_active()?;
         if Instant::now() >= deadline {
             return Err("读取 GitHub 更新数据超时。".into());
         }
@@ -156,7 +158,7 @@ fn read_update(mut input: impl Read, max: usize, deadline: Instant) -> Result<Ve
     }
 }
 
-fn fetch(url: &str, redirects: bool, seconds: u64, max: usize) -> Result<Vec<u8>, String> {
+fn fetch(task: &UpdateTask, url: &str, redirects: bool, seconds: u64, max: usize) -> Result<Vec<u8>, String> {
     // Use the same system HTTP/TLS stack as WebKitGTK. Never invoke an
     // external executable; validate every GitHub CDN redirect before opening it.
     let session = Session::new();
@@ -165,6 +167,7 @@ fn fetch(url: &str, redirects: bool, seconds: u64, max: usize) -> Result<Vec<u8>
     let mut url = Url::parse(url).map_err(|_| "Linux 更新地址无效。")?;
     let deadline = Instant::now() + Duration::from_secs(seconds);
     for _ in 0..=4 {
+        task.ensure_active()?;
         if Instant::now() >= deadline {
             return Err("读取 GitHub 更新数据超时。".into());
         }
@@ -182,7 +185,7 @@ fn fetch(url: &str, redirects: bool, seconds: u64, max: usize) -> Result<Vec<u8>
             if headers.content_length() > max as i64 {
                 return Err("更新数据超过大小上限。".into());
             }
-            return read_update(body.into_read(), max, deadline);
+            return read_update(task, body.into_read(), max, deadline);
         }
         if !redirects || !matches!(status, Status::MovedPermanently | Status::Found | Status::SeeOther | Status::TemporaryRedirect | Status::PermanentRedirect) {
             return Err(format!("GitHub 更新请求失败（{status:?}）。"));
@@ -243,13 +246,14 @@ fn unpack(archive: &[u8], release: &Release) -> Result<Vec<u8>, String> {
     Ok(binary)
 }
 
-pub fn check(progress: impl FnOnce(&str)) -> Result<Check, String> {
+pub fn check(task: &UpdateTask, progress: impl FnOnce(&str)) -> Result<Check, String> {
     portable_target()?;
     let installed = running_build().ok_or("无法识别当前 Canary 构建。")?;
-    let metadata = fetch(FEED, false, 20, 1024 * 1024)?;
+    let metadata = fetch(task, FEED, false, 20, 1024 * 1024)?;
     let Some(release) = lookup(&metadata, installed)? else {
         return Ok(Check::Current);
     };
+    task.ensure_active()?;
     progress(&release.version);
     let cache_key = format!("linux-{}", release.version);
     let cached = crate::update_cache::open(&cache_key, PACKAGE_LIMIT as u64).and_then(|mut file| {
@@ -260,7 +264,8 @@ pub fn check(progress: impl FnOnce(&str)) -> Result<Check, String> {
     let binary = match cached {
         Some(binary) => binary,
         None => {
-            let archive = fetch(&release.asset, true, 180, PACKAGE_LIMIT)?;
+            let archive = fetch(task, &release.asset, true, 180, PACKAGE_LIMIT)?;
+            task.ensure_active()?;
             let binary = unpack(&archive, &release)?;
             crate::update_cache::store(&cache_key, |file| file.write_all(&archive));
             binary
@@ -367,16 +372,16 @@ mod tests {
             assert!(asset_redirect(&initial, bad).is_none());
         }
         let deadline = Instant::now() + Duration::from_secs(10);
-        assert_eq!(read_update(b"test".as_slice(), 4, deadline).unwrap(), b"test");
-        assert!(read_update(b"test!".as_slice(), 4, deadline).is_err());
+        assert_eq!(read_update(&UpdateTask::default(), b"test".as_slice(), 4, deadline).unwrap(), b"test");
+        assert!(read_update(&UpdateTask::default(), b"test!".as_slice(), 4, deadline).is_err());
     }
 
     #[test]
     #[ignore = "downloads the public Canary asset from GitHub"]
     fn live_feed_and_archive_without_external_tools() {
-        let metadata = fetch(FEED, false, 20, 1024 * 1024).unwrap();
+        let metadata = fetch(&UpdateTask::default(), FEED, false, 20, 1024 * 1024).unwrap();
         let release = lookup(&metadata, (0, 0)).unwrap().unwrap();
-        let archive = fetch(&release.asset, true, 90, PACKAGE_LIMIT).unwrap();
+        let archive = fetch(&UpdateTask::default(), &release.asset, true, 90, PACKAGE_LIMIT).unwrap();
         assert!(unpack(&archive, &release).is_ok());
     }
 

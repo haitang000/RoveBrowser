@@ -65,6 +65,20 @@ function changeSource(event: Event) {
         </div>
       </div>
 
+      <div class="setting-row about-channel">
+        <div class="setting-description">
+          <label :for="'auto-check-updates-' + tabId">{{ b.t('自动检查更新') }}</label>
+          <p>{{ b.t('启动 Rove 时检查并下载可用更新，重启前会征求你的确认。') }}</p>
+        </div>
+        <button
+          :id="'auto-check-updates-' + tabId"
+          class="setting-toggle"
+          role="switch"
+          :aria-checked="b.settings.autoCheckUpdates"
+          @click="b.send({ type: 'settingsUpdate', settings: { ...b.settings, autoCheckUpdates: !b.settings.autoCheckUpdates } })"
+        ><span /></button>
+      </div>
+
       <div v-if="!b.linux" class="setting-row about-channel">
         <div class="setting-description">
           <label :for="channelId">{{ b.t('更新通道') }}</label>

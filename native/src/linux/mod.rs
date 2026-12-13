@@ -5,6 +5,7 @@ mod updates;
 #[cfg(test)]
 mod smoke;
 
+use crate::update_task::UpdateTask;
 use crate::{
     external_uri, history, history_search,
     model::{self, Command, Rect, State},
@@ -40,8 +41,8 @@ enum Event {
     Page(pages::Event),
     OpenApp(external_uri::Request),
     DismissSidebarMenu,
-    UpdateDownloading(String),
-    UpdateChecked(std::result::Result<updates::Check, String>),
+    UpdateDownloading(UpdateTask, String),
+    UpdateChecked(UpdateTask, std::result::Result<updates::Check, String>),
     Download(downloads::Event),
     HistorySearch(history_search::Request, rusqlite::Result<Vec<Entry>>),
     HistoryPage(String, rusqlite::Result<history::Page>),
@@ -64,7 +65,7 @@ struct App {
     external_urls: Vec<String>,
     overlay: bool,
     quit_pending: bool,
-    update_busy: bool,
+    update_task: Option<UpdateTask>,
     update_download: Option<updates::Download>,
     restart: Option<updates::Restart>,
     swap_key_held: Cell<Option<u16>>,
@@ -182,7 +183,7 @@ impl App {
             external_urls,
             overlay: false,
             quit_pending: false,
-            update_busy: false,
+            update_task: None,
             update_download: None,
             restart: None,
             swap_key_held: Cell::new(None),
@@ -277,11 +278,12 @@ impl App {
         match event {
             Event::Command(command) => self.command(command)?,
             Event::DismissSidebarMenu => self.emit(json!({"type":"sidebarMenuDismissed"})),
-            Event::UpdateDownloading(version) => self.update_status(
+            Event::UpdateDownloading(task, _) | Event::UpdateChecked(task, _) if task.cancelled() => {}
+            Event::UpdateDownloading(_, version) => self.update_status(
                 "downloading", "发现新版本，正在下载 Linux 更新…", Some(&version), None,
             ),
-            Event::UpdateChecked(result) => {
-                self.update_busy = false;
+            Event::UpdateChecked(_, result) => {
+                self.update_task = None;
                 match result {
                     Ok(updates::Check::Current) => self.update_status(
                         "current", "Canary 已是最新版本。", None, None,
@@ -524,8 +526,13 @@ impl App {
                 self.pages
                     .history(&self.state, id.as_deref(), pages::Navigation::Reload)
             }
+            Command::UpdateCancel => {
+                if let Some(task) = self.update_task.take() { task.cancel(); }
+                self.update_download = None;
+                self.update_status("idle", "", None, None);
+            }
             Command::UpdateCheck => {
-                if self.update_busy {
+                if self.update_task.is_some() {
                     return Ok(());
                 }
                 if let Some(download) = &self.update_download {
@@ -533,18 +540,19 @@ impl App {
                         Some(&download.version), Some(&download.id));
                     return Ok(());
                 }
-                self.update_busy = true;
+                let task = UpdateTask::default();
+                self.update_task = Some(task.clone());
                 self.update_status("checking", "正在检查更新…", None, None);
                 let sender = self.sender.clone();
                 std::thread::spawn(move || {
-                    let result = updates::check(|version| {
-                        send(&sender, Event::UpdateDownloading(version.to_owned()));
+                    let result = updates::check(&task, |version| {
+                        send(&sender, Event::UpdateDownloading(task.clone(), version.to_owned()));
                     });
-                    send(&sender, Event::UpdateChecked(result));
+                    send(&sender, Event::UpdateChecked(task, result));
                 });
             }
             Command::UpdateInstall { offer_id } => {
-                if self.update_busy {
+                if self.update_task.is_some() {
                     return Ok(());
                 }
                 if let Some(download) = self.update_download.as_ref().filter(|d| d.id == offer_id) {

@@ -98,6 +98,7 @@ mod suggestions;
 #[cfg(windows)]
 mod thumbnails;
 mod update_cache;
+mod update_task;
 #[cfg(windows)]
 mod update_install;
 #[cfg(windows)]

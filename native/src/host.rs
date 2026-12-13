@@ -1,3 +1,4 @@
+use crate::update_task::UpdateTask;
 use crate::{
     agent_bridge::{self, BrowserCommand},
     chrome_store,
@@ -261,9 +262,10 @@ enum Event {
     SleepDone(String, bool),
     StorageWriteError(String),
     PermissionsChanged,
-    UpdateChecked(Result<crate::updates::Offer, crate::updates::Report>),
+    UpdateChecked(UpdateTask, Result<crate::updates::Offer, crate::updates::Report>),
+    DownloadProgress(UpdateTask, crate::updates::Report),
     UpdateProgress(crate::updates::Report),
-    UpdateDownloaded(Result<crate::updates::DownloadedUpdate, crate::updates::Report>),
+    UpdateDownloaded(UpdateTask, Result<crate::updates::DownloadedUpdate, crate::updates::Report>),
     UpdatePrepared(Result<(crate::update_install::PreparedUpdate, crate::updates::Report), crate::updates::Report>),
 }
 struct Page {
@@ -527,6 +529,7 @@ struct App {
     codex_listener: Option<crate::codex_mcp::Listener>,
     codex_grant: Option<crate::codex_mcp::Grant>,
     updating: bool,
+    update_task: Option<UpdateTask>,
     update_offer: Option<crate::updates::Offer>,
     downloaded_update: Option<crate::updates::DownloadedUpdate>,
     update_message: Option<String>,
@@ -759,6 +762,7 @@ pub fn run(update_message: Option<String>) -> Result<(), Box<dyn std::error::Err
         codex_listener: None,
         codex_grant: None,
         updating: false,
+        update_task: None,
         update_offer: None,
         downloaded_update: None,
         update_message,
@@ -5230,6 +5234,17 @@ impl App {
                 self.tab_switcher_input(input);
                 return;
             }
+            Command::UpdateCancel => {
+                // Once installation starts the verified package belongs to the installer.
+                if self.updating && self.update_task.is_none() { return; }
+                if let Some(task) = self.update_task.take() { task.cancel(); }
+                self.updating = false;
+                self.update_offer = None;
+                self.downloaded_update = None;
+                let channel = crate::updates::Channel::parse(&self.state.settings.update_channel);
+                self.publish_update(crate::updates::Report::new(channel, "idle", ""));
+                return;
+            }
             Command::UpdateCheck => {
                 if self.updating { return; }
                 if let Some(update) = &self.downloaded_update {
@@ -5237,13 +5252,15 @@ impl App {
                     return;
                 }
                 self.update_offer = None;
+                let task = UpdateTask::default();
+                self.update_task = Some(task.clone());
                 self.updating = true;
                 let channel = crate::updates::Channel::parse(&self.state.settings.update_channel);
                 let source = self.state.settings.update_source();
                 self.publish_update(crate::updates::Report::new(channel, "checking", "正在检查更新…"));
                 let proxy = self.proxy.clone();
                 std::thread::spawn(move || {
-                    let _ = proxy.send_event(Event::UpdateChecked(crate::updates::check(channel, source)));
+                    let _ = proxy.send_event(Event::UpdateChecked(task.clone(), crate::updates::check(channel, source, &task)));
                 });
                 return;
             }
@@ -6547,24 +6564,29 @@ impl ApplicationHandler<Event> for App {
                 self.report_data_clear(kind, ok);
                 self.clear_next_browsing_data();
             }
-            Event::UpdateChecked(result) => match result {
+            Event::UpdateChecked(task, _) | Event::DownloadProgress(task, _) | Event::UpdateDownloaded(task, _)
+                if task.cancelled() => {}
+            Event::DownloadProgress(_, report) => self.publish_update(report),
+            Event::UpdateChecked(task, result) => match result {
                 Ok(offer) => {
                     self.update_offer = Some(offer.clone());
                     let proxy = self.proxy.clone();
                     std::thread::spawn(move || {
-                        let result = offer.download(|report| {
-                            let _ = proxy.send_event(Event::UpdateProgress(report));
+                        let result = offer.download(&task, |report| {
+                            let _ = proxy.send_event(Event::DownloadProgress(task.clone(), report));
                         });
-                        let _ = proxy.send_event(Event::UpdateDownloaded(result));
+                        let _ = proxy.send_event(Event::UpdateDownloaded(task, result));
                     });
                 }
                 Err(report) => {
+                    self.update_task = None;
                     self.updating = false;
                     self.publish_update(report);
                 }
             },
             Event::UpdateProgress(report) => self.publish_update(report),
-            Event::UpdateDownloaded(result) => {
+            Event::UpdateDownloaded(_, result) => {
+                self.update_task = None;
                 self.updating = false;
                 match result {
                     Ok(update) => {

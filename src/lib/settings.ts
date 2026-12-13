@@ -76,7 +76,7 @@ export const SETTINGS_PANES = [
     id: "about",
     title: "关于 Rove",
     icon: "info",
-    keywords: "about version check for updates preview canary github google drive 关于 版本 软件更新 检查更新 更新通道",
+    keywords: "about version automatically check for updates 自动检查更新 preview canary github google drive 关于 版本 软件更新 检查更新 更新通道",
   },
 ] as const;
 export type SettingsPane = (typeof SETTINGS_PANES)[number]["id"];
@@ -210,6 +210,7 @@ export interface Settings {
   organizeDownloads: boolean;
   workspaceNumberHints: boolean;
   /** Preview follows versioned GitHub releases. Canary follows packaged pushes. */
+  autoCheckUpdates: boolean;
   updateChannel: "preview" | "canary";
   previewUpdateSource: UpdateSource;
   canaryUpdateSource: UpdateSource;
@@ -246,6 +247,7 @@ export const defaultSettings = (): Settings => ({
   downloadFolder: "",
   organizeDownloads: false,
   workspaceNumberHints: false,
+  autoCheckUpdates: true,
   updateChannel: "preview",
   previewUpdateSource: "github",
   canaryUpdateSource: "github",
@@ -301,6 +303,7 @@ export function settingsFor(value?: Partial<Settings>): Settings {
   settings.readAloudEnabled = settings.readAloudEnabled === true;
   settings.workspaceNumberHints = settings.workspaceNumberHints === true;
   if (!READ_ALOUD_RATES.some(([rate]) => rate === settings.readAloudRate)) settings.readAloudRate = 0;
+  settings.autoCheckUpdates = settings.autoCheckUpdates !== false;
   settings.updateChannel = settings.updateChannel === "canary" ? "canary" : "preview";
   if (!isUpdateSource(settings.previewUpdateSource)) settings.previewUpdateSource = "github";
   if (!isUpdateSource(settings.canaryUpdateSource)) settings.canaryUpdateSource = "github";
