@@ -91,8 +91,19 @@
     delete globalThis.__roveActivity;
   }
   const onHide = () => close();
+  async function pauseForCapture(id) {
+    if (id !== scope || !host.isConnected) return false;
+    host.style.setProperty("visibility", "hidden", "important");
+    // Wait for a paint, but don't stall when minimized WebViews suspend frames.
+    await Promise.race([
+      new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+      new Promise(resolve => setTimeout(resolve, 120)),
+    ]);
+    return true;
+  }
   function update(id, info) {
     if (id !== scope || !host.isConnected) return false;
+    host.style.removeProperty("visibility");
     name.textContent = info.agent;
     action.textContent = info.action;
     clearTimeout(timer);
@@ -125,6 +136,6 @@
   document.addEventListener("pointerdown", onPointerDown, true);
   document.addEventListener("pointerup", onPointerUp, true);
   document.addEventListener("pointercancel", onPointerUp, true);
-  globalThis.__roveActivity = { update, close, move, press };
+  globalThis.__roveActivity = { update, close, move, press, pauseForCapture };
   update(scope, activity);
 }

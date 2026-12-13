@@ -82,6 +82,7 @@ try {
   helper.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
   const tools = (await rpc("tools/list")).result.tools;
   assert.ok(tools.some(tool => tool.name === "rove_status" && tool.annotations.readOnlyHint));
+  assert.ok(tools.some(tool => tool.name === "rove_screenshot" && tool.annotations.readOnlyHint));
   for (const tool of tools) {
     for (const key of ["agent", "action"]) assert.ok(tool.inputSchema.required.includes(key));
   }
@@ -123,6 +124,41 @@ try {
   await share();
   const tab = await call("rove_shared_tab");
   assert.equal(tab.url, url);
+  await call("rove_screenshot", { id: "other-tab" }, /tab_not_shared/);
+  async function checkScreenshot(id) {
+    const { result } = await rpc("tools/call", {
+      name: "rove_screenshot",
+      arguments: { id, agent: "Smoke Agent", action: "Testing screenshot" },
+    });
+    const [screenshot] = result.content;
+    assert.equal(result.isError, false, screenshot.text);
+    assert.equal(screenshot.type, "image");
+    assert.equal(screenshot.mimeType, "image/jpeg");
+    const jpeg = Buffer.from(screenshot.data, "base64");
+    assert.ok(jpeg.subarray(0, 2).equals(Buffer.from([0xff, 0xd8])));
+    assert.ok(jpeg.length <= 300 * 1024);
+    const [width, height, blue, dark, light] = await ui.evaluate(async data => {
+      const image = new Image();
+      image.src = `data:image/jpeg;base64,${data}`;
+      await image.decode();
+      // The fixture is monochrome. Reject blank images and the blue agent banner.
+      const canvas = new OffscreenCanvas(image.naturalWidth, image.naturalHeight);
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(image, 0, 0);
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      let blue = 0, dark = 0, light = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] < 60 && pixels[i + 1] > 65 && pixels[i + 2] > 210) blue++;
+        if (pixels[i] < 80) dark++;
+        if (pixels[i] > 200) light++;
+      }
+      return [canvas.width, canvas.height, blue, dark, light];
+    }, screenshot.data);
+    assert.ok(width > 0 && height > 0 && width <= 1280 && height <= 960);
+    assert.ok(dark > 100 && light > 100, "Empty screenshot");
+    assert.ok(blue < 100, `Agent overlay leaked into screenshot: ${blue} blue pixels`);
+  }
+  await checkScreenshot(tab.id);
   const tabSelector = `[data-tab-id="${tab.id}"]`;
   await expect(regularTabs.locator(tabSelector).locator(".agent-badge")).toBeVisible();
   await call("rove_snapshot", { id: "other-tab" }, /tab_not_shared/);
@@ -146,14 +182,21 @@ try {
   const visibleResult = await call("rove_snapshot", { id: tab.id });
   assert.match(visibleResult.text, /Applied visible × 7/);
   assert.match(visibleResult.text, /Visible note/);
-  // Inspect the fixture's native window independently of DOM visibility.
+  // MainWindowHandle can point to an untitled helper once Rove is minimized.
   const windowState = (restore = false) => execFileSync("powershell.exe", [
     "-NoProfile", "-NonInteractive", "-Command",
     `Add-Type -Name Window -Namespace RoveTest -MemberDefinition '
       [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
-      [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h, int cmd);'
-    $h = (Get-Process -Id ${app.pid}).MainWindowHandle
-    if (!$h.ToInt64()) { throw 'No Rove window' }
+      [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h, int cmd);
+      [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, IntPtr cls, string title);
+      [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);'
+    $h = [IntPtr]::Zero
+    do {
+      $h = [RoveTest.Window]::FindWindowEx([IntPtr]::Zero, $h, [IntPtr]::Zero, 'Rove')
+      if (!$h.ToInt64()) { throw 'No Rove window' }
+      [uint32]$owner = 0
+      [void][RoveTest.Window]::GetWindowThreadProcessId($h, [ref]$owner)
+    } while ($owner -ne ${app.pid})
     if (${restore ? "$true" : "$false"}) { [void][RoveTest.Window]::ShowWindowAsync($h, 9) }
     [RoveTest.Window]::IsIconic($h)`,
   ], { windowsHide: true, encoding: "utf8" }).trim();
@@ -161,6 +204,7 @@ try {
   await delay(500);
   assert.equal(windowState(), "True");
   assert.equal((await call("rove_shared_tab")).id, tab.id);
+  await checkScreenshot(tab.id);
   const snapshot = await call("rove_snapshot", { id: tab.id });
   assert.doesNotMatch(snapshot.text, /Smoke Agent|Testing rove/);
   assert.match(snapshot.text, /Shared test page/);
@@ -183,6 +227,7 @@ try {
   await expect(badge).toHaveCount(0);
   await expect(regularTabs.locator(tabSelector)).toBeVisible();
   await call("rove_snapshot", { id: tab.id }, /tab_not_shared/);
+  await call("rove_screenshot", { id: tab.id }, /tab_not_shared/);
   await share();
   await call("rove_click", { ...target("Apply message"), snapshot: latest.snapshot }, /stale_snapshot/);
   await ui.keyboard.press("Escape");
@@ -286,6 +331,7 @@ try {
   }, "blacklist precedence over both automatic grants");
   await send({ type: "codexShareTab", id: automaticallyShared.id, url: localUrl });
   await call("rove_shared_tab", {}, /site_blocked/);
+  await call("rove_screenshot", { id: automaticallyShared.id }, /site_blocked/);
 
   await openAgentSettings();
   await allowAll.click();

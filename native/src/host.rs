@@ -177,6 +177,15 @@ enum PageLoad {
 enum Event {
     Agent(crate::agent_bridge::Request),
     Codex(crate::agent_bridge::Request),
+    CodexScreenshot {
+        id: String,
+        url: String,
+        scope: uuid::Uuid,
+        generation: u64,
+        deadline: Instant,
+        reply: std::sync::mpsc::SyncSender<agent_bridge::Response>,
+        image: Option<String>,
+    },
     ExternalUrls(Vec<String>),
     ImportSources(Vec<crate::import::Source>),
     ImportRead(Vec<crate::import::Batch>),
@@ -5012,21 +5021,17 @@ impl App {
         let access = self.state.settings.codex_access.for_url(&tab.url);
         if access == SiteAccess::Blocked { return Err("site_blocked"); }
         if self.cancelled_mcp_tab.as_deref() == Some(id) { return Err("agent_cancelled"); }
-        if access == SiteAccess::Automatic && self.codex_grant.is_none() {
-            let _ = self.ensure_codex_tab_loaded(&tab)?;
-            let (_, url) = self.agent_page_document(&tab)?;
+        if access != SiteAccess::Automatic && self.codex_grant.is_none() {
+            return Err("tab_not_shared");
+        }
+        self.ensure_codex_tab_loaded(&tab)?;
+        if self.codex_grant.is_none() {
+            let (_, url) = self.agent_page_target(id)?;
             self.codex_grant = crate::codex_mcp::Grant::new(id.to_owned(), &url, true);
             self.publish_codex();
         }
-        let _ = self.ensure_codex_tab_loaded(&tab)?;
-        let (page, url) = self.agent_page_document(&tab)?;
+        let (page, url) = self.agent_page_target(id)?;
         let grant = self.codex_grant.as_ref().ok_or("tab_not_shared")?;
-        if !self.state.visible_tab(id) || self.overlay || self.peek.is_some()
-            || self.fullscreen_page.as_ref().is_some_and(|(active, _)| active != id)
-            || !page.visible.get()
-        {
-            return Err("tab_not_visible");
-        }
         if !grant.allows(id, &url) { return Err("tab_not_shared"); }
         self.emit(json!({"type":"codexActivity","id":id}));
         Ok((page, url, grant.access(self.minimized_mcp_tab(), activity, &self.state.settings)))
@@ -6481,6 +6486,24 @@ impl ApplicationHandler<Event> for App {
                                 json!({"id":id,"url":url,"title":title})
                             })
                         }
+                        AgentCommand::Codex(CodexCommand::Screenshot { id, activity }) => {
+                            let proxy = self.proxy.clone();
+                            match self.codex_target(&id, activity) {
+                                Ok((page, url, access)) => {
+                                    let scope = access.scope;
+                                    let generation = page.navigation.external_document.generation();
+                                    let reply = request.reply;
+                                    let deadline = request.deadline;
+                                    crate::agent_page::screenshot(&page.view, access, deadline, move |image| {
+                                        let _ = proxy.send_event(Event::CodexScreenshot {
+                                            id, url, scope, generation, deadline, reply, image,
+                                        });
+                                    });
+                                    return;
+                                }
+                                Err(code) => Err(code),
+                            }
+                        }
                         AgentCommand::Codex(CodexCommand::Page { activity, command }) => match self.codex_target(command.tab_id(), activity) {
                             Ok((page, url, access)) => {
                                 crate::agent_page::run(&page.view, &page.agent_frames, &url, command,
@@ -6493,6 +6516,27 @@ impl ApplicationHandler<Event> for App {
                     }
                 };
                 let _ = request.reply.try_send(result.map_or_else(Response::error, Response::ok));
+            }
+            Event::CodexScreenshot { id, url, scope, generation, deadline, reply, image } => {
+                use agent_bridge::Response;
+                // Never let a replacement grant or a reload at the same URL inherit the capture.
+                self.reconcile_codex_share();
+                let response = if Instant::now() >= deadline {
+                    Response::error("timeout")
+                } else if !self.ready || !self.codex_grant.as_ref().is_some_and(|grant| {
+                    grant.scope == scope && grant.allows(&id, &url)
+                }) {
+                    Response::error("tab_not_shared")
+                } else if !self.agent_page_target(&id).is_ok_and(|(page, current)| {
+                    current == url && page.navigation.external_document.generation() == generation
+                }) {
+                    Response::error("page_changed")
+                } else if let Some(data) = image {
+                    Response::ok(json!({"data":data}))
+                } else {
+                    Response::error("screenshot_failed")
+                };
+                let _ = reply.try_send(response);
             }
             Event::RestoreKeyboardFocus => self.restore_keyboard_focus(),
             Event::WorkspaceHintInput => {

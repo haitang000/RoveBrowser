@@ -7,7 +7,7 @@ use std::sync::{
 };
 use webview2_com::{
     CapturePreviewCompletedHandler,
-    Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+    Microsoft::Web::WebView2::Win32::{ICoreWebView2, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG},
 };
 use windows::Win32::{
     Foundation::HGLOBAL,
@@ -53,6 +53,13 @@ fn capture_png(
     view: &WebView,
     done: impl FnOnce(windows::core::Result<IStream>) + 'static,
 ) -> windows::core::Result<()> {
+    capture_core_png(&view.webview(), done)
+}
+
+fn capture_core_png(
+    core: &ICoreWebView2,
+    done: impl FnOnce(windows::core::Result<IStream>) + 'static,
+) -> windows::core::Result<()> {
     // A null HGLOBAL asks COM to allocate and free its own backing buffer.
     let stream = unsafe { CreateStreamOnHGlobal(HGLOBAL::default(), true)? };
     let output = stream.clone();
@@ -61,7 +68,7 @@ fn capture_png(
         Ok(())
     }));
     unsafe {
-        view.webview().CapturePreview(
+        core.CapturePreview(
             COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
             &stream,
             &handler,
@@ -95,6 +102,39 @@ pub struct Preview {
     pub size: [u32; 2],
     pub bgra: Vec<u8>,
     pub image: String,
+}
+
+pub fn agent_screenshot(
+    core: &ICoreWebView2,
+    captured: impl FnOnce() + 'static,
+    done: impl FnOnce(Option<String>) + Send + 'static,
+) -> windows::core::Result<()> {
+    capture_core_png(core, move |result| {
+        captured();
+        let Ok(png) = result.and_then(|stream| read_png(&stream, 64 * 1024 * 1024)) else {
+            done(None);
+            return;
+        };
+        std::thread::spawn(move || done(agent_jpeg(&png)));
+    })
+}
+
+// 300 KiB becomes 400 KiB of raw base64, within the 512 KiB bridge limit.
+fn agent_jpeg(png: &[u8]) -> Option<String> {
+    let mut image = decode_png(png).ok()?;
+    for (width, height, quality) in [(1280, 960, 85), (1280, 960, 65), (800, 600, 60), (480, 360, 55)] {
+        if image.width() > width || image.height() > height {
+            image = image.thumbnail(width, height);
+        }
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, quality)
+            .encode_image(&image.to_rgb8())
+            .ok()?;
+        if jpeg.len() <= 300 * 1024 {
+            return Some(STANDARD.encode(jpeg));
+        }
+    }
+    None
 }
 
 pub fn screenshot(
@@ -244,6 +284,20 @@ fn small_jpeg(png: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn agent_image_is_bounded_raw_base64_jpeg() {
+        for (size, expected) in [((1600, 900), (1280, 720)), ((320, 240), (320, 240))] {
+            let source = image::RgbImage::from_pixel(size.0, size.1, image::Rgb([22, 34, 56]));
+            let mut png = std::io::Cursor::new(Vec::new());
+            source.write_to(&mut png, image::ImageFormat::Png).unwrap();
+            let jpeg = STANDARD.decode(agent_jpeg(png.get_ref()).unwrap()).unwrap();
+            assert!(jpeg.len() <= 300 * 1024);
+            let decoded = image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg).unwrap();
+            assert_eq!((decoded.width(), decoded.height()), expected);
+        }
+        assert!(agent_jpeg(b"invalid screenshot").is_none());
+    }
+
     #[test]
     fn thumbnail_is_a_real_bounded_image() {
         let source = image::RgbImage::from_pixel(1600, 900, image::Rgb([222, 32, 40]));

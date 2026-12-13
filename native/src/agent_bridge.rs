@@ -28,6 +28,8 @@ pub enum CodexCommand {
     Status { activity: Activity },
     #[serde(rename = "codex_shared_tab")]
     SharedTab { activity: Activity },
+    #[serde(rename = "codex_screenshot")]
+    Screenshot { id: String, activity: Activity },
     #[serde(rename = "codex_page")]
     Page { activity: Activity, command: PageCommand },
 }

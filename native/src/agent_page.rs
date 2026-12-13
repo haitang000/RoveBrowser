@@ -25,9 +25,47 @@ const WORLD: &str = "Rove Agent Page";
 const OVERLAY: &str = include_str!("agent-overlay.js");
 
 pub fn show_activity(view: &WebView, access: McpAccess) {
+    show_activity_on(&view.webview(), access);
+}
+
+fn show_activity_on(core: &ICoreWebView2, access: McpAccess) {
     let config = access.overlay;
-    web_script::evaluate(&view.webview(), WORLD, format!("({OVERLAY})({config}); true"),
+    web_script::evaluate(core, WORLD, format!("({OVERLAY})({config}); true"),
         move || (access.allowed)(), Rc::new(|_| {}));
+}
+
+pub fn screenshot(
+    view: &WebView,
+    access: McpAccess,
+    deadline: Instant,
+    done: impl FnOnce(Option<String>) + Clone + Send + 'static,
+) {
+    let core = view.webview();
+    let allowed = access.allowed.clone();
+    let scope = access.scope;
+    web_script::evaluate(&view.webview(), WORLD,
+        format!("globalThis.__roveActivity?.pauseForCapture('{scope}') ?? true"),
+        move || Instant::now() < deadline && allowed(),
+        Rc::new(move |paused| {
+            if Instant::now() >= deadline || !(access.allowed)() {
+                done.clone()(None);
+                return;
+            }
+            // Restore the existing cursor as soon as WebView2 has captured the pixels,
+            // without waiting for JPEG encoding on the worker thread.
+            let restore = {
+                let core = core.clone();
+                let access = access.clone();
+                move || show_activity_on(&core, access)
+            };
+            if paused != Some(Value::Bool(true))
+                || crate::capture::agent_screenshot(&core, restore.clone(), done.clone()).is_err()
+            {
+                restore();
+                done.clone()(None);
+            }
+        }),
+    );
 }
 
 pub fn hide_activity(view: &WebView, scope: Uuid) {
@@ -35,6 +73,7 @@ pub fn hide_activity(view: &WebView, scope: Uuid) {
         format!("globalThis.__roveActivity?.close('{scope}')"), || true, Rc::new(|_| {}));
 }
 
+#[derive(Clone)]
 pub struct McpAccess {
     pub overlay: Value,
     pub scope: Uuid,
