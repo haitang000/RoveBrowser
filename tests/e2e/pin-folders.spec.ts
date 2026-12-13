@@ -93,3 +93,29 @@ test("folders reorder among root pins and their contents can move by drag or men
   await expect(root(page).locator(':scope > [data-bookmark-id="pin-github"]')).toBeVisible();
   await expect(first).toBeVisible();
 });
+
+test("folder covers reverse mid-transition and respect reduced motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const folder = await createFolder(page, "动画");
+  const cover = folder.locator(".pin-folder-icon .front");
+  const open = await cover.evaluate(el => getComputedStyle(el).transform);
+  await expect(folder).toHaveAttribute("aria-expanded", "true");
+  const midway = await folder.evaluate(button => {
+    const front = button.querySelector(".front")!;
+    (button as HTMLElement).click();
+    return new Promise<string>(resolve => requestAnimationFrame(() => {
+      const motion = front.getAnimations().find(a => a instanceof CSSTransition && a.transitionProperty === "transform")!;
+      motion.currentTime = Number(motion.effect!.getTiming().duration) / 2;
+      const value = getComputedStyle(front).transform;
+      (button as HTMLElement).click();
+      resolve(value);
+    }));
+  });
+  expect(midway).not.toBe(open);
+  await expect(cover).toHaveCSS("transform", open);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await folder.click();
+  await expect(folder).toHaveAttribute("aria-expanded", "false");
+  await expect(cover).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, 0)");
+  expect(await cover.evaluate(el => el.getAnimations().length)).toBe(0);
+});

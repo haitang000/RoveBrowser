@@ -6,6 +6,7 @@ import { useTabDrag } from "../../lib/tab-drag";
 import type { PinFolder, Tab } from "../../lib/types";
 import type { TabRow } from "../../lib/tab-rows";
 import Icon from "../common/Icon.vue";
+import PinFolderIcon from "./PinFolderIcon.vue";
 import TabList from "./TabList.vue";
 
 const props = defineProps<{ spaceId: string; rows: TabRow[]; agentTab?: Tab; doomedIds?: ReadonlySet<string> }>();
@@ -58,8 +59,7 @@ function openMenu(event: MouseEvent, id?: string) {
     </div>
     <details v-if="agentTab" :key="agentTab.id" class="agent-pin-group" data-agent-pin-group open>
       <summary class="pin-folder-header pin-folder-toggle">
-        <Icon name="chevronDown" :size="12" />
-        <Icon name="folder" :size="16" />
+        <PinFolderIcon />
         <span>{{ b.t('Agent 操作中') }}</span>
       </summary>
       <TabList class="pin-folder-tabs" :rows="[{ tab: agentTab }]" :aria-label="b.t('Agent 操作中')"
@@ -74,9 +74,8 @@ function openMenu(event: MouseEvent, id?: string) {
         }" :data-pin-folder-header="folder.id" @contextmenu.prevent.stop="openMenu($event, folder.id)">
           <button type="button" class="pin-folder-toggle" :aria-expanded="!folder.collapsed" :title="folder.name"
             :aria-description="folder.collapsed && containsActive(folder) ? b.t('包含当前网页') : undefined" @click="toggle(folder)">
-            <Icon name="chevronDown" :size="12" />
-            <Icon name="folder" :size="16" class="pin-folder-icon" :data-color="folder.color ?? 'default'"
-              :style="{ '--folder-color': PIN_FOLDER_COLORS[folder.color ?? 'default'].fill }" />
+            <PinFolderIcon :data-color="folder.color ?? 'default'"
+              :style="{ '--folder-color': folder.color && folder.color !== 'default' ? PIN_FOLDER_COLORS[folder.color].fill : undefined }" />
             <span>{{ folder.name }}</span>
           </button>
           <button type="button" class="pin-folder-action pin-folder-more" :aria-label="b.t('{name}的文件夹操作', { name: folder.name })"
@@ -120,14 +119,7 @@ function openMenu(event: MouseEvent, id?: string) {
   font-size: 13px;
   text-align: left;
 }
-.pin-folder-toggle > svg { flex-shrink: 0; opacity: .75; }
-.pin-folder-toggle > .pin-folder-icon:not([data-color="default"]) {
-  color: color-mix(in srgb, var(--folder-color) 82%, var(--ink));
-  opacity: 1;
-}
-.pin-folder-toggle[aria-expanded="false"] > svg:first-child,
-.agent-pin-group:not([open]) > summary > svg:first-child { transform: rotate(-90deg); }
-.pin-folder-toggle > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pin-folder-toggle > span { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-pin-group > summary { list-style: none; cursor: pointer; }
 .agent-pin-group > summary::-webkit-details-marker { display: none; }
 .pin-folder-action {
