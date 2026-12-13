@@ -217,7 +217,12 @@ impl Execution {
         let mut expression = format!("({SCRIPT})({params})");
         if let Some(config) = &self.overlay {
             let show = format!("({OVERLAY})({config});");
-            if !self.minimized && matches!(params["op"].as_str(), Some("click" | "fill")) {
+            // Only the top document owns the activity overlay. A child frame has its
+            // own snapshot and viewport, so never run its element script in the root.
+            if frame.is_some() {
+                let guard = self.guard.clone();
+                web_script::evaluate(&self.core, WORLD, show, move || guard(), Rc::new(|_| {}));
+            } else if !self.minimized && matches!(params["op"].as_str(), Some("click" | "fill")) {
                 // Re-enter through the native guard after the animation. A revoked
                 // grant must never commit a click queued before Escape.
                 params["prepare"] = json!(true);
@@ -242,8 +247,9 @@ impl Execution {
                 });
                 web_script::evaluate(&self.core, WORLD, preview, move || guard(), prepared);
                 return;
+            } else {
+                expression.insert_str(0, &show);
             }
-            expression.insert_str(0, &show);
         }
         if let Some(frame) = frame {
             web_script::evaluate_frame(

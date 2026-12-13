@@ -16,12 +16,20 @@ const profile = await mkdtemp(join(temp, "rove-codex-mcp-"));
 createLegacyNativeProfile(profile, { askBeforeQuit: false, reduceMotion: true, devtoolsMcp: false });
 const executable = resolve(process.env.ERA_SMOKE_EXE || "native/target/debug/rove.exe");
 const debug = Number(process.env.ERA_TEST_CODEX_PORT || 22660);
-const server = createServer((_, res) => {
+const server = createServer((req, res) => {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
+  if (req.url === "/same-editor" || req.url === "/cross-editor") {
+    res.end(`<!doctype html><textarea aria-label="YAML">old: value</textarea>
+      <button onclick="document.querySelector('pre').textContent = document.querySelector('textarea').value">Preview YAML</button>
+      <pre></pre>`);
+    return;
+  }
   res.end(`<!doctype html><title>Rove Codex fixture</title><style>body{min-height:200vh}</style><h1>Shared test page</h1>
     <label>Message <input id="message"></label><label>Quantity <input id="quantity" type="number"></label>
     <div contenteditable="true" role="textbox" aria-label="Notes">Old note</div>
     <button>Apply message</button><output></output>
+    <div><iframe title="Same editor" src="/same-editor"></iframe>
+      <iframe title="Cross editor" src="http://localhost:${server.address().port}/cross-editor"></iframe></div>
     <script>document.querySelector('button').onclick = () => {
       document.querySelector('output').textContent = 'Applied ' + document.querySelector('#message').value + ' × ' + document.querySelector('#quantity').value;
     };</script>`);
@@ -182,6 +190,25 @@ try {
   const visibleResult = await call("rove_snapshot", { id: tab.id });
   assert.match(visibleResult.text, /Applied visible × 7/);
   assert.match(visibleResult.text, /Visible note/);
+  // The top-level activity overlay must not redirect frame actions to the root document.
+  const editors = await waitFor(async () => {
+    const { frames } = await call("rove_frames", { id: tab.id });
+    const targets = ["/same-editor", "/cross-editor"].map(path => frames.find(f => f.url?.endsWith(path)));
+    return targets.every(Boolean) && targets;
+  }, "same-origin and cross-origin editors");
+  for (const { frame, url: editorUrl } of editors) {
+    const target = { id: tab.id, frame };
+    const before = await call("rove_snapshot", target);
+    const field = label => ({ ...target, snapshot: before.snapshot, element: before.elements.find(e => e.label === label).element });
+    const yaml = `services:\n  demo:\n    name: 测试${new URL(editorUrl).pathname}`;
+    await call("rove_fill", { ...field("YAML"), text: yaml });
+    await call("rove_click", field("Preview YAML"));
+    const after = await call("rove_snapshot", target);
+    assert.ok(after.text.includes(yaml), `${editorUrl}: ${after.text}`);
+  }
+  await call("rove_click", { id: tab.id, snapshot: visibleResult.snapshot,
+    element: visibleResult.elements.find(e => e.label === "Apply message").element });
+  assert.match((await call("rove_snapshot", { id: tab.id })).text, /Applied visible × 7/);
   // MainWindowHandle can point to an untitled helper once Rove is minimized.
   const windowState = (restore = false) => execFileSync("powershell.exe", [
     "-NoProfile", "-NonInteractive", "-Command",
