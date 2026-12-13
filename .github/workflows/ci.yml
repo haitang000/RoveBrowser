@@ -9,13 +9,13 @@ permissions:
 jobs:
   linux:
     name: Build and test WebKitGTK on Ubuntu
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 30
     env:
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_PROFILE_TEST_DEBUG: 0
     steps:
-      - uses: actions/checkout@v6
+      - uses: useblacksmith/checkout@v1
         with:
           persist-credentials: false
 
@@ -45,11 +45,11 @@ jobs:
   linux-package:
     name: Package Linux x64
     needs: linux
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     container: rust:1.99.1-bookworm
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v6
+      - uses: useblacksmith/checkout@v1
         with:
           persist-credentials: false
 
@@ -88,7 +88,7 @@ jobs:
 
   windows:
     name: Build and test on Windows
-    runs-on: windows-latest
+    runs-on: blacksmith-4vcpu-windows-2025
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -161,7 +161,7 @@ jobs:
     name: Publish Canary
     if: github.ref == 'refs/heads/main' && github.repository == 'haitang000/RoveBrowser'
     needs: [windows, linux-package]
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 20
     permissions:
       contents: write
@@ -169,7 +169,7 @@ jobs:
       group: publish-update-feed
       queue: max
     steps:
-      - uses: actions/checkout@v6
+      - uses: useblacksmith/checkout@v1
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v8
