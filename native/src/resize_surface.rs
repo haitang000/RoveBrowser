@@ -1767,7 +1767,7 @@ mod tests {
             let commits = std::rc::Rc::new(Cell::new(0));
             let reveals = std::rc::Rc::new(Cell::new(0));
             let cancels = std::rc::Rc::new(Cell::new(0));
-            for cancelled in [false, true] {
+            for (reduced, cancelled) in [(false, false), (false, true), (true, false)] {
                 surface.begin_split([20, 20, 200, 150], [8.; 4], 1.)?;
                 let count = commits.clone();
                 let shown = reveals.clone();
@@ -1790,32 +1790,36 @@ mod tests {
                 {
                     let frame = surface.frame.borrow();
                     let frame = frame.as_ref().unwrap();
-                    // No capture callback: the fallback must still start and
-                    // support both completion and cancellation.
+                    // Set the mode before the first tick: reduced motion
+                    // finishes the relocation immediately, as on headless CI.
+                    frame.motion.borrow_mut().reduced = reduced;
+                    // No capture callback: exercise the live-wrapper fallback.
                     std::thread::sleep(std::time::Duration::from_millis(125));
                     frame.tick()?;
                     assert!(frame.pending_show.get().is_none());
                     assert!(!frame.frozen.get());
-                    // Sampling a frame mid-move requires full motion even
-                    // when Windows has disabled client-area animations.
-                    frame.motion.borrow_mut().reduced = false;
-                    frame.relocation.borrow_mut().as_mut().unwrap().started =
-                        Some(frame.now() - MOVE_DURATION / 2.);
-                    frame.tick()?;
-                    assert!(frame.bounds.get()[2] > 100 && frame.bounds.get()[2] < 200);
-                    let mut rect = RECT::default();
-                    GetClientRect(source, &mut rect)?;
-                    assert_eq!(rect.right, 200, "the source stays at its original width");
-                    if !cancelled {
+                    if reduced {
+                        assert!(frame.relocation.borrow().is_none());
+                        assert_eq!(frame.bounds.get()[2], 100);
+                    } else {
                         frame.relocation.borrow_mut().as_mut().unwrap().started =
-                            Some(frame.now() - MOVE_DURATION - 0.01);
+                            Some(frame.now() - MOVE_DURATION / 2.);
                         frame.tick()?;
+                        assert!(frame.bounds.get()[2] > 100 && frame.bounds.get()[2] < 200);
+                        let mut rect = RECT::default();
+                        GetClientRect(source, &mut rect)?;
+                        assert_eq!(rect.right, 200, "the source stays at its original width");
+                        if !cancelled {
+                            frame.relocation.borrow_mut().as_mut().unwrap().started =
+                                Some(frame.now() - MOVE_DURATION - 0.01);
+                            frame.tick()?;
+                        }
                     }
                 }
                 surface.end();
             }
-            assert_eq!(commits.get(), 2);
-            assert_eq!(reveals.get(), 1);
+            assert_eq!(commits.get(), 3);
+            assert_eq!(reveals.get(), 2);
             assert_eq!(cancels.get(), 1);
             // Exit completion keeps the source cloaked until the app can hide
             // or remove it. A failed capture must not block either direction.
