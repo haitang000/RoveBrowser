@@ -41,7 +41,12 @@
   svg.setAttribute("width", "32");
   svg.setAttribute("height", "32");
   const arrow = document.createElementNS(svg.namespaceURI, "path");
-  arrow.setAttribute("d", "M0 0 Q-1 -2 2 -1 L25 9 Q28 11 25 12 L15 15 12 25 Q11 28 9 25 Z");
+  arrow.setAttribute("d", [
+    "M1.3 4.3 C.5 2.1 2.1 .5 4.3 1.3",
+    "L24.8 9 C27 9.8 27 11.6 24.8 12.2",
+    "L17 14.4 Q15 15 14.4 17",
+    "L12.2 24.8 C11.6 27 9.8 27 9 24.8 Z",
+  ].join(" "));
   arrow.setAttribute("fill", "#23272d");
   arrow.setAttribute("stroke", "white");
   arrow.setAttribute("stroke-width", "2");
