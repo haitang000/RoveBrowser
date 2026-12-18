@@ -185,6 +185,7 @@ export interface Settings {
   searchSuggestions: boolean;
   sidebarDensity: SidebarDensity;
   largeSpaceNames: boolean;
+  oneSpacePerSwipe: boolean;
   favoritesPerRow: number;
   defaultPageZoom: number;
   readAloudEnabled: boolean;
@@ -224,6 +225,7 @@ export const defaultSettings = (): Settings => ({
   searchSuggestions: true,
   sidebarDensity: "standard",
   largeSpaceNames: true,
+  oneSpacePerSwipe: false,
   favoritesPerRow: 4,
   defaultPageZoom: 1,
   readAloudEnabled: false,
@@ -296,6 +298,7 @@ export function settingsFor(value?: Partial<Settings>): Settings {
   settings.language = interfaceLanguage(settings.language);
   if (!WEBSITE_LANGUAGES.some(([id]) => id === settings.websiteLanguage)) settings.websiteLanguage = "";
   settings.sidebarDensity = sidebarDensityFor(settings.sidebarDensity);
+  settings.oneSpacePerSwipe = settings.oneSpacePerSwipe === true;
   settings.animationOverrides = animationOverridesFor(value?.animationOverrides);
   if (settings.sidebarResizeAnimation !== "full") settings.sidebarResizeAnimation = "standard";
   settings.secureDns = settings.secureDns !== false;

@@ -13,6 +13,9 @@ const b = useBrowser(), viewport = ref<HTMLElement>(), track = ref<HTMLElement>(
 const center = ref(b.state.activeSpace), width = ref(240), offset = ref(0);
 const panes = ref([{ id: center.value, slot: 0 }]);
 const tracking = ref(false), settling = ref(false);
+const createProgress = ref(0);
+const canPullToCreate = computed(() => !props.blocked && b.state.spaces.length < 16
+  && index.value >= 0 && index.value === b.state.spaces.length - 1);
 const scroll = new Map<string, number>();
 const motion = matchMedia("(prefers-reduced-motion: reduce)");
 const systemReduced = ref(motion.matches);
@@ -20,6 +23,8 @@ const enabled = computed(() => b.animationOn("spaceSwitch"));
 const reduced = computed(() => !enabled.value || systemReduced.value || b.settings.reduceMotion);
 let phase: "idle" | "deciding" | "scrolling" | "tracking" | "finished" = "idle";
 let trackedSurface: SwipeSurface | undefined;
+let formReleasedAt = -Infinity;
+let switchedThisContact = false;
 let lastEvent = -Infinity, lastDeltaX = 0, accumX = 0, accumY = 0, travel = 0;
 let samples: SwipeSample[] = [], release: ReturnType<typeof setTimeout> | undefined;
 let animations: Animation[] = [], generation = 0, observer: ResizeObserver | undefined;
@@ -94,6 +99,9 @@ async function switchTo(id: string, velocity?: number, send = false) {
   const from = neighbor ? neighbor.slot * width.value + shown : side * width.value + shown;
   panes.value = [{ id: center.value, slot: -side }, { id, slot: 0 }];
   center.value = id;
+  // Only continuous pixel swipes participate in the contact lock.
+  switchedThisContact = send && velocity !== undefined;
+  createProgress.value = 0;
   phase = "finished";
   trackedSurface = undefined;
   tracking.value = false;
@@ -126,14 +134,21 @@ const tabs: SwipeSurface = {
     if (target) void switchTo(target.id, undefined, true);
   },
 };
-function finish(cancelled = false) {
+function finish(cancelled = false, releaseTime = lastEvent) {
   clearRelease();
   if (phase !== "tracking" || !trackedSurface) return;
   const surface = trackedSurface;
+  const create = !cancelled && createProgress.value === 1 && canPullToCreate.value;
+  createProgress.value = 0;
   trackedSurface = undefined;
   phase = "finished";
-  // Use the last input time, not the silence timer, so a flick retains its release velocity.
-  const velocity = cancelled ? 0 : swipeVelocity(samples, lastEvent);
+  if (create) {
+    tracking.value = false;
+    b.openSpaceCreation();
+    return;
+  }
+  // With a physical release, a pause before lifting must discard stale flick velocity.
+  const velocity = cancelled ? 0 : swipeVelocity(samples, releaseTime);
   const bounds = surface.geometry();
   const direction = cancelled ? 0 : swipeLanding(swipeOffset(travel, bounds), velocity, bounds.width);
   surface.settle(direction, swipeOffsetVelocity(travel, velocity, bounds));
@@ -144,6 +159,23 @@ function cancel() {
   phase = "finished";
 }
 function begin() { phase = "deciding"; accumX = 0; accumY = 0; samples = []; clearRelease(); }
+function followsContact() {
+  return createProgress.value > 0 || (trackedSurface !== undefined && trackedSurface !== tabs);
+}
+
+watch(() => b.touchpadDown, (down) => {
+  if (down) {
+    switchedThisContact = false;
+    formReleasedAt = -Infinity;
+    if (followsContact()) clearRelease();
+    else if (phase !== "tracking") phase = "idle";
+  } else if (followsContact()) {
+    formReleasedAt = performance.now() / 1000;
+    finish(false, formReleasedAt);
+  } else if (b.settings.oneSpacePerSwipe && trackedSurface === tabs) {
+    finish();
+  }
+}, { flush: "sync" });
 
 function wheel(event: WheelEvent, alternate?: SwipeSurface) {
   if ((!alternate && props.blocked) || b.state.sidebarCollapsed || event.ctrlKey || event.metaKey || event.altKey) { cancel(); return; }
@@ -156,12 +188,29 @@ function wheel(event: WheelEvent, alternate?: SwipeSurface) {
   const dy = (event.shiftKey && !event.deltaX ? 0 : event.deltaY) * unit;
   if (!dx && !dy) return;
   const now = performance.now() / 1000, gap = now - lastEvent;
+  // Without contact reports, require a break in the wheel stream. A renewed
+  // impulse alone may just be the second half of a long swipe.
+  if (b.touchpadDown === undefined && gap > SPACE_SWIPE.wheelTurnGap) switchedThisContact = false;
+  // Even in continuous mode, reaching the end cannot also start creation.
+  if (switchedThisContact && !alternate && event.deltaMode === 0
+    && (b.settings.oneSpacePerSwipe || (!bounds.hasRight && dx < 0))) {
+    lastEvent = now;
+    if (Math.abs(dx) > Math.abs(dy)) event.preventDefault();
+    return;
+  }
+  // Measure inertia from lift, even if the fingers paused before releasing.
+  if (now - formReleasedAt <= SPACE_SWIPE.wheelTurnGap && event.deltaMode === 0 && !event.shiftKey && Math.abs(dx) > Math.abs(dy)) {
+    formReleasedAt = now;
+    event.preventDefault();
+    return;
+  }
   const reversed = phase === "finished" && dx * accumX < 0 && Math.abs(dx) >= SPACE_SWIPE.axisLock;
   const precise = event.deltaMode === 0;
   const renewed = precise && phase === "finished" && Math.abs(dx) > Math.abs(dy)
     && (swipeNewImpulse(dx, lastDeltaX)
       || (gap * 1000 > swipeReleaseDelay(samples) && Math.abs(dx) >= SPACE_SWIPE.axisLock && Math.abs(dx) >= Math.abs(lastDeltaX)));
-  if (gap > SPACE_SWIPE.wheelTurnGap || phase === "idle" || reversed || renewed) {
+  const holding = b.touchpadDown && followsContact();
+  if ((!holding && gap > SPACE_SWIPE.wheelTurnGap) || phase === "idle" || reversed || renewed) {
     if (phase === "tracking") finish();
     begin();
   }
@@ -199,6 +248,19 @@ function wheel(event: WheelEvent, alternate?: SwipeSurface) {
   event.preventDefault();
   const pulled = swipeOffset(travel, bounds);
   surface.move(pulled);
+  // Count only this gesture, excluding any interrupted rubber-band animation.
+  const share = surface === tabs && !switchedThisContact && canPullToCreate.value && !event.shiftKey && b.touchpadDown !== false
+    && event.deltaMode === 0 && accumX < 0 && bounds.width > 0
+    ? -accumX / (bounds.width * SPACE_SWIPE.createShare) : 0;
+  // A small reversal at the threshold shouldn't repeatedly replay the pop.
+  createProgress.value = share >= 1 || (createProgress.value === 1 && share >= 0.92) ? 1 : share;
+  if (alternate && b.touchpadDown) return;
+  if (createProgress.value > 0) {
+    clearRelease();
+    // Only hosts without touchpad contact reports infer release from silence.
+    if (b.touchpadDown === undefined) release = setTimeout(() => finish(), SPACE_SWIPE.createReleaseDelay);
+    return;
+  }
   // Coasting releases both a successful swipe and a spring home. At the edges
   // there is no target space; its inertia must not keep stretching the list.
   if (swipeCoasting(samples)
@@ -216,6 +278,8 @@ function reset() {
 }
 function motionChanged() { systemReduced.value = motion.matches; reset(); }
 watch([enabled, () => b.settings.reduceMotion], reset);
+// Preserve the pull as the tabs slide out, then restore them offscreen.
+watch(() => b.spaceCreation, (draft) => { if (!draft) reset(); });
 function visibilityChanged() { if (document.hidden) cancel(); }
 watch(() => b.state.activeSpace, (id) => { if (id !== center.value) void switchTo(id); });
 watch(() => props.blocked || b.state.sidebarCollapsed, (blocked) => { if (blocked) cancel(); });
@@ -239,11 +303,64 @@ defineExpose({ wheel, cancel });
 
 <template>
   <div ref="viewport" class="space-viewport" :class="{ 'space-tracking': tracking, 'space-settling': settling, 'space-reduced': reduced }">
-    <div ref="track" class="space-track" :style="{ transform: `translateX(${offset}px)` }">
-      <SpaceList v-for="pane in panes" :key="pane.id" :space-id="pane.id" :saved-scroll="scroll.get(pane.id) || 0"
-        :data-pane-space="pane.id" :inert="pane.id !== b.state.activeSpace" :aria-hidden="pane.id !== b.state.activeSpace"
-        :style="{ transform: reduced ? 'none' : `translateX(${pane.slot * width}px)` }"
-        @scroll="remember" @menu="(e, t) => emit('menu', e, t)" />
+    <div class="space-feather" :style="{ maskPosition: `${Math.min(100, createProgress * 300)}% 0` }">
+      <div ref="track" class="space-track" :style="{ transform: `translateX(${offset}px)` }">
+        <SpaceList v-for="pane in panes" :key="pane.id" :space-id="pane.id" :saved-scroll="scroll.get(pane.id) || 0"
+          :data-pane-space="pane.id" :inert="pane.id !== b.state.activeSpace" :aria-hidden="pane.id !== b.state.activeSpace"
+          :style="{ transform: reduced ? 'none' : `translateX(${pane.slot * width}px)` }"
+          @scroll="remember" @menu="(e, t) => emit('menu', e, t)" />
+      </div>
     </div>
+    <Transition name="pull" :css="!reduced">
+      <div v-if="createProgress" class="space-create-pull" :class="{ ready: createProgress === 1 }"
+        :style="{ opacity: Math.min(1, createProgress * 5) }" aria-hidden="true">
+        <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <g v-if="createProgress < 1" stroke-width="2.6">
+            <circle cx="20" cy="20" r="14" opacity=".22" />
+            <circle cx="20" cy="20" r="14" pathLength="1" stroke-dasharray="1"
+              :stroke-dashoffset="1 - createProgress" transform="rotate(-90 20 20)" />
+          </g>
+          <g v-else>
+            <circle cx="20" cy="20" r="19" fill="currentColor" stroke="none" />
+            <path stroke="white" stroke-width="1.7" d="M19 14h-3a3 3 0 0 0-3 3v7a3 3 0 0 0 3 3h7a3 3 0 0 0 3-3v-2M18 22l1-3 6-6a1.5 1.5 0 0 1 2 2l-6 6z" />
+          </g>
+        </svg>
+        {{ b.t('新建 Space') }}
+      </div>
+    </Transition>
   </div>
 </template>
+
+<style scoped>
+.space-feather {
+  height: 100%;
+  mask-image: linear-gradient(to left, transparent 72px, black 112px);
+  mask-size: calc(100% + 112px) 100%;
+  mask-repeat: no-repeat;
+}
+.space-viewport:not(.space-reduced) .space-feather {
+  transition: mask-position 180ms cubic-bezier(.23, 1, .32, 1);
+}
+.space-tracking:not(.space-reduced) .space-feather { transition-duration: 90ms; }
+.pull-enter-active, .pull-leave-active { transition: opacity 120ms ease-out, transform 150ms ease-out; }
+.pull-enter-from, .pull-leave-to { opacity: 0 !important; transform: translateX(10px); }
+.space-create-pull {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 78px;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 5px;
+  pointer-events: none;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--ink) 78%, transparent);
+}
+.space-create-pull svg { width: 40px; color: #129fff; }
+.space-create-pull.ready svg { color: #49a6f6; }
+.space-viewport:not(.space-reduced) .ready svg { animation: create-pop 150ms ease-out; }
+@keyframes create-pop {
+  from { transform: scale(.78); }
+  65% { transform: scale(1.06); }
+}
+</style>

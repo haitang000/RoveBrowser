@@ -49,6 +49,8 @@ mod history_search;
 #[cfg(windows)]
 mod host;
 #[cfg(windows)]
+mod touchpad;
+#[cfg(windows)]
 mod https;
 mod model;
 mod new_tab;

@@ -21,7 +21,7 @@ const tabDrag = provideTabDrag(sidebar);
 const spaceDeck = ref<InstanceType<typeof SpaceDeck>>();
 const spaceName = ref<HTMLElement>();
 const pageTrack = ref<HTMLElement>();
-const editorSession = ref<number>();
+const editorSession = ref<{ id: number; creating: boolean }>();
 const editorPull = ref(0);
 const systemMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const editorBlocked = computed(() => b.browserMenuOpen || b.quitOpen || b.sidebarResizing || Boolean(b.peek || b.contextMenu));
@@ -46,7 +46,7 @@ async function slidePage(from: number, velocity?: number) {
   editorPull.value = 0;
   await nextTick();
   if (generation !== slideGeneration) return;
-  const to = b.spaceEditor ? -pageWidth : 0;
+  const to = b.spaceFormOpen ? -pageWidth : 0;
   if (pageTrack.value && !reducedMotion() && !b.state.sidebarCollapsed && Math.abs(from - to) > 0.1) {
     const spring = velocity === undefined ? undefined : settleFrames(from - to, velocity, to);
     const slide = pageTrack.value.animate(spring?.frames ?? [
@@ -59,7 +59,7 @@ async function slidePage(from: number, velocity?: number) {
     if (generation !== slideGeneration) return;
     stopPageSlide();
   }
-  if (!b.spaceEditor) editorSession.value = undefined;
+  if (!b.spaceFormOpen) editorSession.value = undefined;
 }
 
 function dismissEditor(restoreFocus: boolean) {
@@ -75,29 +75,32 @@ const editorSwipe: SwipeSurface = {
   },
   move(pulled) { editorPull.value = reducedMotion() ? 0 : pulled; },
   settle(direction, velocity) {
-    if (!b.spaceEditor) return;
+    if (!b.spaceFormOpen) return;
     if (direction === -1) {
       exitVelocity = velocity;
-      dismissEditor(true);
+      if (b.spaceCreation) {
+        b.closeSpaceCreation();
+        void nextTick(() => spaceName.value?.focus({ preventScroll: true }));
+      } else dismissEditor(true);
     } else void slidePage(presentedOffset(true), velocity);
   },
 };
 function wheel(event: WheelEvent) {
-  spaceDeck.value?.wheel(event, b.spaceEditor && !editorBlocked.value ? editorSwipe : undefined);
+  spaceDeck.value?.wheel(event, b.spaceFormOpen && !editorBlocked.value ? editorSwipe : undefined);
 }
-watch(() => b.spaceEditor, (id, previous) => {
-  const from = presentedOffset(Boolean(previous));
+watch([() => b.spaceEditor, () => b.spaceCreation], ([id, draft], [previous, previousDraft]) => {
+  const from = presentedOffset(Boolean(previous || previousDraft));
   const velocity = exitVelocity;
   exitVelocity = undefined;
   spaceDeck.value?.cancel();
-  if (id) editorSession.value = ++nextSession;
+  if (id || draft) editorSession.value = { id: ++nextSession, creating: Boolean(draft) };
   void slidePage(from, velocity);
 }, { immediate: true });
 watch(editorBlocked, (blocked) => { if (blocked) spaceDeck.value?.cancel(); });
 function resetPageSlide() {
   stopPageSlide();
   editorPull.value = 0;
-  if (!b.spaceEditor) editorSession.value = undefined;
+  if (!b.spaceFormOpen) editorSession.value = undefined;
 }
 watch(pageTrack, (track, _, onCleanup) => {
   pageWidth = track?.clientWidth ?? 0;
@@ -137,10 +140,9 @@ function showMenu(e: MouseEvent, tab: Tab) {
         </button>
       </div>
     </template>
-    <SpaceCreatePage v-if="b.spaceCreation" />
-    <div v-else class="sidebar-pages">
-      <div ref="pageTrack" class="sidebar-page-track" :style="{ transform: b.spaceEditor ? `translateX(calc(-100% + ${editorPull}px))` : undefined }">
-        <div class="sidebar-tabs-page" :inert="Boolean(b.spaceEditor)" :aria-hidden="Boolean(b.spaceEditor)">
+    <div class="sidebar-pages">
+      <div ref="pageTrack" class="sidebar-page-track" :style="{ transform: b.spaceFormOpen ? `translateX(calc(-100% + ${editorPull}px))` : undefined }">
+        <div class="sidebar-tabs-page" :inert="b.spaceFormOpen" :aria-hidden="b.spaceFormOpen">
           <div class="sidebar-header">
             <h1 ref="spaceName" class="space-name editable" :class="{compact: !b.settings.largeSpaceNames}" :title="b.t('{name} · 编辑空间', { name: b.space.name })" role="button" tabindex="0" @click="b.toggleSpaceEditor(b.space.id)" @keydown.enter.prevent="b.toggleSpaceEditor(b.space.id)">
               <SpaceGlyph v-if="b.space.icon" :icon="b.space.icon" :size="b.settings.largeSpaceNames ? 22 : 13" />
@@ -152,8 +154,9 @@ function showMenu(e: MouseEvent, tab: Tab) {
           <NowPlaying />
           <UpdateNotice />
         </div>
-        <div v-if="editorSession" class="sidebar-editor-page" :inert="!b.spaceEditor" :aria-hidden="!b.spaceEditor">
-          <SpaceEditor :key="editorSession" :inactive="!b.spaceEditor" @dismiss="dismissEditor" />
+        <div v-if="editorSession" :key="editorSession.id" class="sidebar-editor-page" :inert="!b.spaceFormOpen" :aria-hidden="!b.spaceFormOpen">
+          <SpaceCreatePage v-if="editorSession.creating" />
+          <SpaceEditor v-else :inactive="!b.spaceEditor" @dismiss="dismissEditor" />
         </div>
       </div>
     </div>

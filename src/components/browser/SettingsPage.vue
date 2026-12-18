@@ -646,6 +646,20 @@ const groups = computed<Group[]>(() => [
     ],
   },
   {
+    pane: "spaces",
+    title: b.t("触控板手势"),
+    rows: [
+      {
+        id: "one-space-per-swipe",
+        title: b.t("每次滑动只切换一个工作区"),
+        detail: b.t("在侧栏左右滑动切换工作区后，抬手再滑才能继续切换。"),
+        kind: "toggle",
+        setting: "oneSpacePerSwipe",
+        keywords: "touchpad trackpad gesture swipe space 触摸板 手势 单次 滑动",
+      },
+    ],
+  },
+  {
     pane: "experimental",
     title: b.t("工作区"),
     rows: [

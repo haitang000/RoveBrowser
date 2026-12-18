@@ -186,6 +186,7 @@ declare global {
       width?: number;
       reset?: boolean;
       leftWidth?: number;
+      down?: boolean;
       resizing?: boolean;
       state?: BrowserState;
       patch?: import("./state-snapshot").StatePatch;

@@ -5,6 +5,8 @@ import { commandLook, type LookFields } from "../../lib/space-look";
 import SpaceForm from "./SpaceForm.vue";
 
 const b = useBrowser();
+// Keep the outgoing form painted while the sidebar slides back.
+const session = b.spaceCreation!;
 const saving = ref(false);
 let existingIds = new Set<string>();
 
@@ -31,17 +33,17 @@ watch(() => b.error, (error) => { if (error) saving.value = false; });
 
 <template>
   <SpaceForm
-    v-if="b.spaceCreation"
-    v-model:name="b.spaceCreation.name"
-    v-model:icon="b.spaceCreation.icon"
-    :look="b.spaceCreation"
+    :inactive="!b.spaceCreation"
+    v-model:name="session.name"
+    v-model:icon="session.icon"
+    :look="session"
     :saving="saving"
     @submit="create"
     @dismiss="cancel"
     @preview="preview"
     @commit="preview"
   >
-    <button class="primary-button" type="submit" :disabled="!b.spaceCreation.name.trim() || saving || b.state.spaces.length >= 16">{{ saving ? b.t('正在创建…') : b.t('创建 Space') }}</button>
+    <button class="primary-button" type="submit" :disabled="!session.name.trim() || saving || b.state.spaces.length >= 16">{{ saving ? b.t('正在创建…') : b.t('创建 Space') }}</button>
     <button class="plain-button" type="button" :disabled="saving" @click="cancel">{{ b.t('取消') }}</button>
   </SpaceForm>
 </template>

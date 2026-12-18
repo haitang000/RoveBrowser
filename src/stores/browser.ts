@@ -36,6 +36,7 @@ import { compareHistory, historyMatches, type HistoryEdit, type HistoryQuery, ty
 import type { ContextMenuBackdrop, PageContextMenu } from "../lib/context-menu";
 import { AWAKE_SITES_STORAGE_KEY, normalizeAwakeSites } from "../lib/tab-sleep";
 const WORKSPACE_HINTS_STORAGE_KEY = "rove.workspaceNumberHints";
+const ONE_SPACE_PER_SWIPE_KEY = "rove.oneSpacePerSwipe";
 
 type MotionSettings = Pick<Settings, "animationOverrides" | "reduceMotion" | "sidebarResizeAnimation">;
 function sameMotion(a: MotionSettings, b: MotionSettings) {
@@ -63,6 +64,7 @@ export const useBrowser = defineStore("browser", () => {
   const permissionRules = ref<PermissionRule[]>([]);
   const splitResize = ref<{ id: string; other: string; ratio: number; resizing: boolean; preferredRatio?: number }>();
   const splitHovered = ref(false);
+  const touchpadDown = ref<boolean>();
   const splitClick = ref(0);
   const splitControls = ref<{ x: number; y: number; gap: number; id: string; other: string }>();
   const sidebarResize = ref<{ width: number; resizing: boolean; reset: boolean; leftWidth?: number }>();
@@ -175,6 +177,10 @@ export const useBrowser = defineStore("browser", () => {
       const enabled = localStorage.getItem(WORKSPACE_HINTS_STORAGE_KEY) === "true";
       if (enabled) state.value.settings = settingsFor({ ...state.value.settings, workspaceNumberHints: true });
     } catch { /* Keep the hints off. */ }
+    try {
+      if (localStorage.getItem(ONE_SPACE_PER_SWIPE_KEY) === "true")
+        state.value.settings = settingsFor({ ...state.value.settings, oneSpacePerSwipe: true });
+    } catch { /* Keep continuous switching enabled. */ }
     watch(() => state.value.newTab, (value) => {
       try { localStorage.setItem(NEW_TAB_STORAGE_KEY, JSON.stringify(newTabSettings(value))); } catch { /* Keep the current layout in memory. */ }
     }, { deep: true });
@@ -354,6 +360,9 @@ export const useBrowser = defineStore("browser", () => {
     if (!native && !popupWindow) {
       try { localStorage.setItem(WORKSPACE_HINTS_STORAGE_KEY, String(enabled)); } catch { /* Keep the preference in memory. */ }
     }
+  });
+  if (!native && !popupWindow) watch(() => settings.value.oneSpacePerSwipe, (enabled) => {
+    try { localStorage.setItem(ONE_SPACE_PER_SWIPE_KEY, String(enabled)); } catch { /* Use the in-memory setting. */ }
   });
   const language = computed(() => settings.value.language);
   function t(source: string, values?: Record<string, string | number>) {
@@ -994,6 +1003,10 @@ export const useBrowser = defineStore("browser", () => {
     if (native && !popupWindow) send({ type: "downloadsPanel", open });
   });
   window.__ERA_RECEIVE__ = (e) => {
+    if (e.type === "touchpadContact" && typeof e.down === "boolean") {
+      touchpadDown.value = e.down;
+      return;
+    }
     if (e.type === "screenshotPreview" && popupWindow) screenshotPreview.value = e.screenshotPreview ?? undefined;
     if (e.type === "pageContextMenu" && popupWindow) {
       if (e.pageMenu || pageContextMenu.value?.ticket === e.ticket) pageContextMenu.value = e.pageMenu ?? undefined;
@@ -1336,6 +1349,7 @@ export const useBrowser = defineStore("browser", () => {
     permissionRules,
     splitResize,
     splitHovered,
+    touchpadDown,
     splitClick,
     splitControls,
     sidebarResize,

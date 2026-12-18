@@ -175,6 +175,7 @@ enum PageLoad {
 
 #[derive(Debug)]
 enum Event {
+    TouchpadContact(bool),
     Agent(crate::agent_bridge::Request),
     Codex(crate::agent_bridge::Request),
     CodexScreenshot {
@@ -6415,6 +6416,10 @@ impl ApplicationHandler<Event> for App {
             let caption = crate::caption::Caption::new(root, ui.hwnd())?;
             caption.refresh(window.scale_factor())?;
             self.caption = Some(caption);
+            let contact_proxy = self.proxy.clone();
+            crate::touchpad::listen(root, move |down| {
+                let _ = contact_proxy.send_event(Event::TouchpadContact(down));
+            });
             let proxy = self.proxy.clone();
             let pending_layout = self.pending_layout.clone();
             let split_ui = ui.webview();
@@ -6459,6 +6464,12 @@ impl ApplicationHandler<Event> for App {
     }
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event) {
         match event {
+            Event::TouchpadContact(down) => {
+                if let Some(ui) = &self.ui {
+                    let message = json!({ "type": "touchpadContact", "down": down });
+                    let _ = unsafe { ui.webview().PostWebMessageAsJson(&HSTRING::from(message.to_string())) };
+                }
+            }
             Event::Agent(request) => {
                 use agent_bridge::{Command as AgentCommand, Response};
                 let response = if Instant::now() >= request.deadline {

@@ -110,6 +110,7 @@ pub struct Settings {
     pub search_suggestions: bool,
     pub sidebar_density: String,
     pub large_space_names: bool,
+    pub one_space_per_swipe: bool,
     pub favorites_per_row: u8,
     pub default_page_zoom: f64,
     pub read_aloud_enabled: bool,
@@ -152,6 +153,7 @@ impl Default for Settings {
             search_suggestions: true,
             sidebar_density: "standard".into(),
             large_space_names: true,
+            one_space_per_swipe: false,
             favorites_per_row: 4,
             default_page_zoom: 1.0,
             read_aloud_enabled: false,
@@ -554,17 +556,21 @@ mod tests {
         assert!(!saved.settings.animation_enabled("tabTilt"));
     }
     #[test]
-    fn workspace_number_hints_default_to_off_and_round_trip() {
+    fn workspace_preferences_default_to_off_and_round_trip() {
         let legacy: Settings = serde_json::from_str(r#"{"sleepTabs":true}"#).unwrap();
         assert!(!legacy.workspace_number_hints);
+        assert!(!legacy.one_space_per_swipe);
         let mut state = State::default();
         let mut settings = state.settings.clone();
         settings.workspace_number_hints = true;
+        settings.one_space_per_swipe = true;
         state.apply(&Command::UpdateSettings { settings }).unwrap();
         let stored = serde_json::to_value(&state).unwrap();
         assert_eq!(stored["settings"]["workspaceNumberHints"], true);
+        assert_eq!(stored["settings"]["oneSpacePerSwipe"], true);
         let restored: State = serde_json::from_value(stored).unwrap();
         assert!(restored.settings.workspace_number_hints);
+        assert!(restored.settings.one_space_per_swipe);
     }
     #[test]
     fn shortcut_validation_is_atomic_and_has_one_owner() {

@@ -210,6 +210,39 @@ test("a right swipe drags the editor and exits without switching Spaces", async 
   await expect(currentName(page)).toBeFocused();
 });
 
+test("creation follows a held right swipe, keeps a cancelled draft and consumes return inertia", async ({ page }) => {
+  await chooseBrowserMenuItem(page, "工作区 Studio");
+  await settled(page);
+  const contact = (down: boolean) => page.evaluate(down => window.__ERA_RECEIVE__?.({ type: "touchpadContact", down }), down);
+  await contact(true);
+  await wheel(page, 300);
+  await contact(false);
+  const field = page.getByRole("textbox", { name: "工作区名称" });
+  await field.fill("临时草稿");
+  const track = page.locator(".sidebar-page-track");
+  const pull = () => track.evaluate(el => el.clientWidth + new DOMMatrixReadOnly(getComputedStyle(el).transform).m41);
+  await expect.poll(pull).toBe(0);
+  await contact(true);
+  await wheel(page, -28, 0, 0, ".space-form-scroll");
+  await page.waitForTimeout(300);
+  expect(await pull()).toBe(28);
+  await wheel(page, -12);
+  expect(await pull()).toBe(40);
+  await contact(false);
+  await expect.poll(pull).toBe(0);
+  await expect(field).toHaveValue("临时草稿");
+  await contact(true);
+  await wheel(page, -140);
+  await page.waitForTimeout(300);
+  expect(await pull()).toBe(140);
+  await contact(false);
+  await wheel(page, -120);
+  await expect(field).toHaveCount(0);
+  await settled(page);
+  await expect(currentName(page)).toHaveText("Studio");
+  await expect(currentName(page)).toBeFocused();
+});
+
 test("a real horizontal wheel gesture tracks the neighboring list and lands once", async ({ page }) => {
   const bounds = await page.locator(".sidebar-header").boundingBox();
   await page.mouse.move(bounds!.x + 50, bounds!.y + 15);
@@ -373,6 +406,131 @@ test("vertical intent locks for the gesture and Ctrl wheel keeps its default", a
   expect(prevented).toBe(false);
 });
 
+test("one Space per swipe persists and locks both directions until the next contact", async ({ page }) => {
+  const toggle = page.getByRole("switch", { name: "每次滑动只切换一个工作区", exact: true });
+  const open = async () => {
+    await chooseBrowserMenuItem(page, "设置");
+    await page.getByRole("button", { name: "工作区", exact: true }).click();
+  };
+  const contact = (down: boolean) => page.evaluate(down => window.__ERA_RECEIVE__?.({ type: "touchpadContact", down }), down);
+  await open();
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await page.reload();
+  await expect(currentName(page)).toHaveText("Personal");
+  for (const [dx, name] of [[300, "Work"], [300, "Studio"], [-300, "Work"], [-300, "Personal"]] as const) {
+    await contact(true);
+    await wheel(page, dx);
+    await expect(currentName(page)).toHaveText(name);
+    await page.waitForTimeout(300);
+    await wheel(page, dx);
+    await wheel(page, -dx);
+    await contact(false);
+    await wheel(page, dx);
+    await settled(page);
+    await expect(currentName(page)).toHaveText(name);
+    await expect(page.locator(".space-form")).toHaveCount(0);
+  }
+  await open();
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await page.reload();
+  await contact(true);
+  await wheel(page, 300);
+  await expect(currentName(page)).toHaveText("Work");
+  await page.waitForTimeout(300);
+  await wheel(page, 300);
+  await expect(currentName(page)).toHaveText("Studio");
+  await contact(false);
+});
+
+test("landing on the last Space requires a fresh contact before pulling to create", async ({ page }) => {
+  await chooseBrowserMenuItem(page, "工作区 Work");
+  await settled(page);
+  const contact = (down: boolean) => page.evaluate(down => window.__ERA_RECEIVE__?.({ type: "touchpadContact", down }), down);
+  await contact(true);
+  await wheel(page, 300);
+  await expect(currentName(page)).toHaveText("Studio");
+  await wheel(page, 5);
+  await wheel(page, 300);
+  await expect(page.locator(".space-create-pull")).toHaveCount(0);
+  await page.waitForTimeout(350);
+  await wheel(page, 300);
+  await expect(page.locator(".space-create-pull")).toHaveCount(0);
+  await contact(false);
+  await wheel(page, 240);
+  await settled(page);
+  await expect(page.locator(".space-form")).toHaveCount(0);
+  await expect(currentName(page)).toHaveText("Studio");
+  await contact(true);
+  await wheel(page, 300);
+  await expect(page.locator(".space-create-pull.ready")).toBeVisible();
+  await contact(false);
+  await expect(page.getByRole("heading", { name: "创建 Space" })).toBeVisible();
+});
+
+test("pulling past the last Space previews creation, allows reversal and opens a blank draft on release", async ({ page }) => {
+  await chooseBrowserMenuItem(page, "工作区 Studio");
+  await settled(page);
+  const preview = await page.locator(".sidebar").evaluate(async (target) => {
+    const pull = async (deltaX: number) => {
+      target.dispatchEvent(new WheelEvent("wheel", { deltaX, bubbles: true, cancelable: true }));
+      await Promise.resolve();
+      const badge = target.querySelector(".space-create-pull")!;
+      return badge.classList.contains("ready") ? "ready" : Number(badge.querySelector("[stroke-dashoffset]")!.getAttribute("stroke-dashoffset"));
+    };
+    return [await pull(50), await pull(50), await pull(200), await pull(-200)];
+  });
+  expect(preview[0]).toBeGreaterThan(preview[1] as number);
+  expect(preview[2]).toBe("ready");
+  expect(preview[3]).toBe(preview[1]);
+  await settled(page);
+  await expect(currentName(page)).toHaveText("Studio");
+  await wheel(page, 300);
+  await expect(page.getByRole("heading", { name: "创建 Space" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "工作区名称" })).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await expect(currentName(page)).toHaveText("Studio");
+});
+
+test("touchpad contact keeps the same pull through deceleration, pauses and threshold jitter", async ({ page }) => {
+  await chooseBrowserMenuItem(page, "工作区 Studio");
+  await settled(page);
+  const contact = (down: boolean) => page.evaluate(down => window.__ERA_RECEIVE__?.({ type: "touchpadContact", down }), down);
+  await contact(true);
+  await packets(page, [10, 35, 30, 15, 8, 3]);
+  const badge = page.locator(".space-create-pull");
+  const feather = page.locator(".space-feather");
+  await expect(feather).toHaveCSS("transition-duration", "0.09s");
+  await page.waitForTimeout(350);
+  await expect(feather).toHaveCSS("mask-position", "100% 0px");
+  await expect(badge).toBeVisible();
+  const width = await page.locator(".sidebar").evaluate(el => el.getBoundingClientRect().width);
+  await wheel(page, width * 0.85 - 100);
+  await expect(badge).toHaveClass(/ready/);
+  await page.waitForTimeout(500);
+  await wheel(page, -4);
+  await expect(badge).toHaveClass(/ready/);
+  await expect(currentName(page)).toHaveText("Studio");
+  await contact(false);
+  await expect(page.getByRole("heading", { name: "创建 Space" })).toBeVisible();
+  const slide = () => page.locator(".sidebar-page-track").evaluate(el => {
+    const animation = el.getAnimations()[0]!;
+    const frames = (animation.effect as KeyframeEffect).getKeyframes();
+    animation.finish();
+    return frames.map(frame => frame.transform);
+  });
+  const opening = await slide();
+  expect(opening).toEqual(["translateX(0px)", `translateX(${-await page.locator(".sidebar-page-track").evaluate(el => el.clientWidth)}px)`]);
+  await page.keyboard.press("Escape");
+  expect(await slide()).toEqual(opening.reverse());
+  await expect(page.locator(".space-form")).toHaveCount(0);
+  await wheel(page, 300);
+  await expect(badge).toHaveCount(0);
+});
+
 test("first and last spaces rubber band without wrapping; notched wheels switch once", async ({ page }) => {
   await wheel(page, -300);
   expect(await offset(page)).toBeGreaterThan(0);
@@ -382,7 +540,7 @@ test("first and last spaces rubber band without wrapping; notched wheels switch 
   await chooseBrowserMenuItem(page, "工作区 Studio");
   await settled(page);
   await page.waitForTimeout(260);
-  await wheel(page, 300);
+  await wheel(page, 100);
   expect(await offset(page)).toBeLessThan(0);
   expect(await offset(page)).toBeGreaterThan(-120);
   await settled(page);

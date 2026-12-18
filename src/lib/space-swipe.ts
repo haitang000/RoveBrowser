@@ -9,6 +9,8 @@ export const SPACE_SWIPE = {
   wheelTurnGap: 0.25,
   edgeGive: 0.5,
   edgeStiffness: 0.55,
+  createShare: 0.85,
+  createReleaseDelay: 150,
   settleResponse: 0.15,
   switchDuration: 220,
   backgroundDuration: 200,
