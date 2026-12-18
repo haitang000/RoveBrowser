@@ -162,19 +162,31 @@
     const dx = x - startX, dy = y - startY;
     const distance = Math.hypot(dx, dy);
     if (reduce || matchMedia("(prefers-reduced-motion: reduce)").matches || distance < 3) return;
-    const bend = Math.min(.18, 68 / distance);
+    // Sample once per flight. Opposing offsets give a gentle S-shaped path.
+    const spread = Math.min(.19, 80 / distance) * Math.min(1, distance / 180);
+    const side = Math.random() < .5 ? -1 : 1;
+    function control(t, direction) {
+      const offset = direction * spread * (.35 + .65 * Math.random());
+      return {
+        x: Math.max(0, Math.min(innerWidth - 1, startX + dx * t + dy * offset)),
+        y: Math.max(0, Math.min(innerHeight - 1, startY + dy * t - dx * offset)),
+      };
+    }
+    const first = control(1 / 3, side);
+    const second = control(2 / 3, Math.random() < .25 ? -side : side);
     const frames = Array.from({ length: 25 }, (_, i) => {
-      const t = i / 24, arc = 4 * t * (1 - t) * bend;
-      return { transform: transform(startX + dx * t + dy * arc, startY + dy * t - dx * arc) };
+      const t = i / 24, u = 1 - t;
+      const cubic = (a, b, c, d) => u ** 3 * a + 3 * u * t * (u * b + t * c) + t ** 3 * d;
+      return { transform: transform(cubic(startX, first.x, second.x, x), cubic(startY, first.y, second.y, y)) };
     });
     const duration = Math.min(480, 180 + distance * .32);
-    const flight = cursor.animate(frames, { duration, easing: "cubic-bezier(.36,0,.18,1)" });
+    const flight = cursor.animate(frames, { duration, easing: "cubic-bezier(.32,0,.42,1)" });
     // Let the tail lag behind the tip on launch, then swing back as the cursor brakes.
-    const tilt = 8 * (dx - dy) / (Math.SQRT2 * Math.max(distance, 240));
+    const tilt = 18 * (dx - dy) / (Math.SQRT2 * Math.max(distance, 240));
     const lean = svg.animate([
-      { rotate: "0deg", easing: "ease-out" },
-      { rotate: tilt + "deg", offset: .22, easing: "ease-in-out" },
-      { rotate: -tilt * .45 + "deg", offset: .57, easing: "ease-in-out" },
+      { rotate: "0deg", easing: "cubic-bezier(.3,0,.5,1)" },
+      { rotate: tilt + "deg", offset: .26, easing: "ease-in-out" },
+      { rotate: -tilt * .4 + "deg", offset: .68, easing: "ease-in-out" },
       { rotate: "0deg" },
     ], { duration });
     // A hidden or minimized WebView may suspend animation frames.

@@ -30,13 +30,19 @@ test("MCP cursor follows an eased arc without intercepting page input", async ({
     const arrow = cursor.querySelector("svg");
     const lean = arrow.getAnimations()[0].effect.getKeyframes().map((frame: Keyframe) => parseFloat(String(frame.rotate)));
     const frames = cursor.getAnimations()[0].effect.getKeyframes();
-    const [a, m, b] = [0, 12, 24].map(i => new DOMMatrix(frames[i].transform));
+    const path = frames.map((frame: Keyframe) => new DOMMatrix(String(frame.transform)));
+    const a = path[0], b = path[path.length - 1];
+    // An S curve can cross the straight line at its midpoint.
+    const bend = Math.max(...path.map((point: DOMMatrix, i: number) => {
+      const t = i / (path.length - 1);
+      return Math.hypot(point.m41 - a.m41 - t * (b.m41 - a.m41), point.m42 - a.m42 - t * (b.m42 - a.m42));
+    }));
     await motion;
     const rect = input.getBoundingClientRect();
     return {
       lean,
       resting: getComputedStyle(arrow).rotate,
-      bend: Math.hypot(m.m41 - (a.m41 + b.m41)/2, m.m42 - (a.m42 + b.m42)/2),
+      bend,
       target: [rect.x + rect.width / 2, rect.y + rect.height / 2],
       end: [b.m41, b.m42],
       hit: document.elementFromPoint(b.m41, b.m42) === input,
@@ -47,7 +53,8 @@ test("MCP cursor follows an eased arc without intercepting page input", async ({
   expect(result.lean[1]).toBeGreaterThan(0);
   expect(result.lean[2]).toBeLessThan(0);
   expect(result.resting).toBe("none");
-  expect(result.bend).toBeGreaterThan(10);
+  expect(result.bend).toBeGreaterThan(5);
+  expect(result.bend).toBeLessThanOrEqual(60.01);
   expect(result.end).toEqual(result.target);
   const labels = () => page.evaluate(() => {
     const section = (window as any).root.querySelector("section");
