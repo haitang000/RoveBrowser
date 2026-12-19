@@ -351,7 +351,6 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
     const rows = rowsIn(target, drag.key);
     const anchor = rows[drag.index] || rows.at(-1);
     const after = drag.index >= rows.length;
-    committing.value = drag;
     state.value = { ...drag, dragging: false };
     stopTracking();
     // The local order stays in place until the native host acknowledges it.
@@ -373,6 +372,16 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
   }
 
   function settleList(drag: TabDrag, target: HTMLElement) {
+    // Suppress moves from the last pointer update and finish any already in flight.
+    committing.value = drag;
+    for (const list of new Set([drag.source, target])) {
+      if (!list) continue;
+      for (const row of list.querySelectorAll(":scope > .tab-move")) {
+        for (const animation of row.getAnimations()) {
+          if (animation instanceof CSSTransition && animation.transitionProperty === "transform") animation.finish();
+        }
+      }
+    }
     const preview = item!;
     const grip = pressed!;
     if (!b.animationOn("tabDrop") || b.settings.reduceMotion || reducedMotion.matches) {

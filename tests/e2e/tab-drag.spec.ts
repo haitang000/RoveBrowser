@@ -132,6 +132,23 @@ test("real mouse drags keep a solid row under the pointer and insert after the l
   await expect(page.locator(".tab-drag-item, .tab-drag-source, .tab-drag-gap")).toHaveCount(0);
 });
 
+test("a quick release finishes neighbouring moves before the preview settles", async ({ page }) => {
+  await setup(page);
+  await page.addStyleTag({ content: ".tab-move { transition-duration: 5s !important; }" });
+  const destination = (await row(page, "alpha").boundingBox())!;
+  const moving = () => rows(page).evaluateAll(elements => elements.some(el =>
+    el.getAnimations().some(animation => animation instanceof CSSTransition &&
+      animation.transitionProperty === "transform" && animation.playState === "running")));
+  await start(page, "gamma");
+  await page.mouse.move(destination.x + 120, destination.y + 8);
+  await expect.poll(moving).toBe(true);
+  await page.mouse.up();
+  expect(await moving()).toBe(false);
+  await expect(page.locator("body > .tab-drag-item")).toHaveCount(0);
+  expect(await moving()).toBe(false);
+  expect(await order(page)).toEqual(["start", "gamma", "alpha", "beta"]);
+});
+
 test("release slides the preview into the reordered slot before revealing the row", async ({ page }) => {
   await page.clock.install();
   await setup(page);
