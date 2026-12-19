@@ -495,6 +495,45 @@ test("pulling past the last Space previews creation, allows reversal and opens a
   await expect(currentName(page)).toHaveText("Studio");
 });
 
+test("the creation ring retracts in place and both stages use the Space accent", async ({ page }) => {
+  await chooseBrowserMenuItem(page, "工作区 Studio");
+  await settled(page);
+  const contact = (down: boolean) => page.evaluate(down => window.__ERA_RECEIVE__?.({ type: "touchpadContact", down }), down);
+  await contact(true);
+  await wheel(page, 120);
+  const badge = page.locator(".space-create-pull");
+  const accent = await badge.evaluate(el => {
+    const sample = document.createElement("span");
+    sample.style.color = "var(--accent)";
+    el.append(sample);
+    const color = getComputedStyle(sample).color;
+    sample.remove();
+    return color;
+  });
+  await expect(badge.locator("[stroke-dashoffset]")).toHaveCSS("stroke", accent);
+  const frames = await badge.evaluate(async el => {
+    const arc = el.querySelector("[stroke-dashoffset]")!;
+    const offset = () => parseFloat(getComputedStyle(arc).strokeDashoffset);
+    const start = offset(), left = el.getBoundingClientRect().left;
+    window.__ERA_RECEIVE__?.({ type: "touchpadContact", down: false });
+    await new Promise(requestAnimationFrame);
+    const animation = arc.getAnimations()[0]!;
+    animation.pause();
+    animation.currentTime = Number(animation.effect!.getTiming().duration) / 2;
+    const middle = offset(), movement = el.getBoundingClientRect().left - left;
+    animation.finish();
+    return { start, middle, end: offset(), movement };
+  });
+  expect(frames.middle).toBeGreaterThan(frames.start);
+  expect(frames.middle).toBeLessThan(1);
+  expect(frames.end).toBe(1);
+  expect(frames.movement).toBe(0);
+  await expect(badge).toHaveCount(0);
+  await contact(true);
+  await wheel(page, 300);
+  await expect(badge.locator("circle")).toHaveCSS("fill", accent);
+});
+
 test("touchpad contact keeps the same pull through deceleration, pauses and threshold jitter", async ({ page }) => {
   await chooseBrowserMenuItem(page, "工作区 Studio");
   await settled(page);

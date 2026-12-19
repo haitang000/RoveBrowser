@@ -322,7 +322,7 @@ defineExpose({ wheel, cancel });
           </g>
           <g v-else>
             <circle cx="20" cy="20" r="19" fill="currentColor" stroke="none" />
-            <path stroke="white" stroke-width="1.7" d="M19 14h-3a3 3 0 0 0-3 3v7a3 3 0 0 0 3 3h7a3 3 0 0 0 3-3v-2M18 22l1-3 6-6a1.5 1.5 0 0 1 2 2l-6 6z" />
+              <path stroke="var(--surface)" stroke-width="1.7" d="M19 14h-3a3 3 0 0 0-3 3v7a3 3 0 0 0 3 3h7a3 3 0 0 0 3-3v-2M18 22l1-3 6-6a1.5 1.5 0 0 1 2 2l-6 6z" />
           </g>
         </svg>
         {{ b.t('新建 Space') }}
@@ -342,8 +342,15 @@ defineExpose({ wheel, cancel });
   transition: mask-position 180ms cubic-bezier(.23, 1, .32, 1);
 }
 .space-tracking:not(.space-reduced) .space-feather { transition-duration: 90ms; }
-.pull-enter-active, .pull-leave-active { transition: opacity 120ms ease-out, transform 150ms ease-out; }
-.pull-enter-from, .pull-leave-to { opacity: 0 !important; transform: translateX(10px); }
+.pull-enter-active, .pull-leave-active { transition: opacity 120ms ease-out; }
+.pull-enter-from, .pull-leave-to { opacity: 0 !important; }
+.pull-leave-active:not(.ready) { transition: opacity 100ms ease-in 100ms; }
+.pull-leave-active circle[stroke-dashoffset] {
+  animation: create-retract 180ms cubic-bezier(.25, .8, .35, 1) forwards;
+}
+@keyframes create-retract {
+  to { stroke-dashoffset: 1; }
+}
 .space-create-pull {
   position: absolute;
   inset: 0 0 0 auto;
@@ -356,8 +363,7 @@ defineExpose({ wheel, cancel });
   font-size: 12px;
   color: color-mix(in srgb, var(--ink) 78%, transparent);
 }
-.space-create-pull svg { width: 40px; color: #129fff; }
-.space-create-pull.ready svg { color: #49a6f6; }
+.space-create-pull svg { width: 40px; color: var(--accent); }
 .space-viewport:not(.space-reduced) .ready svg { animation: create-pop 150ms ease-out; }
 @keyframes create-pop {
   from { transform: scale(.78); }
