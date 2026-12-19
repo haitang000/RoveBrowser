@@ -28,11 +28,12 @@ const codexAccess = computed(() => codexSiteAccess(b.settings.codexAccess, b.act
 const position = computed(() => {
   const anchor = b.browserMenuAnchor;
   const width = Math.min(256, viewport.value.width - 24);
+  const left = b.settings.sidebarRight ? viewport.value.width - width - 12 : 12;
   const bottom = Math.max(24, viewport.value.height - (anchor?.y ?? viewport.value.height - 42) + 10);
   return {
-    bottom: `${bottom}px`, width: `${width}px`,
+    left: `${left}px`, bottom: `${bottom}px`, width: `${width}px`,
     "--menu-max-height": `${Math.max(0, viewport.value.height - bottom - 16)}px`,
-    "--bubble-tip": `${Math.max(16, (anchor ? anchor.x + anchor.width / 2 : 26) - 12)}px`,
+    "--bubble-tip": `${Math.max(16, (anchor ? anchor.x + anchor.width / 2 : 26) - left)}px`,
   };
 });
 function resize() { viewport.value = { width: innerWidth, height: innerHeight }; }
@@ -216,7 +217,6 @@ onBeforeUnmount(() => {
 html[data-popup="true"] .browser-menu-layer:not(.bubble-leave-active) { pointer-events: auto; }
 .browser-menu {
   position: absolute;
-  left: 12px;
   padding: 0;
   pointer-events: auto;
   user-select: none;

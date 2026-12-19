@@ -47,8 +47,10 @@ export function previewPages(state: BrowserState, id: string): PreviewPage[] {
 }
 
 export function previewFrame(row: Rect, sidebar: Rect, page: Rect, viewport: { width: number; height: number }): Rect | undefined {
-  const x = Math.round(sidebar.x + sidebar.width + 8);
-  const width = Math.min(TAB_PREVIEW.width, viewport.width - x - 16);
+  const right = sidebar.x > page.x;
+  const edge = Math.round(right ? sidebar.x - 8 : sidebar.x + sidebar.width + 8);
+  const width = Math.min(TAB_PREVIEW.width, (right ? edge : viewport.width - edge) - 16);
+  const x = right ? edge - width : edge;
   const availableHeight = viewport.height - 64;
   if (width < 160 || availableHeight < 100) return;
   const aspect = page.height > 0 ? Math.min(page.height / Math.max(page.width, 1), 0.9) : 0.62;

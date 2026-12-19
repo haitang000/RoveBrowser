@@ -9,6 +9,43 @@ test.beforeEach(async ({ page }) => {
   await chooseBrowserMenuItem(page, "设置");
 });
 
+test("sidebar switches edges once without remounting and restores on reload", async ({ page }) => {
+  await page.getByRole("button", { name: "外观", exact: true }).click();
+  const toggle = page.getByRole("switch", { name: "侧边栏右置", exact: true });
+  await expect(toggle).not.toBeChecked();
+  for (const right of [true, false]) {
+    const frames = await toggle.evaluate(async (button, right) => {
+      const sidebar = document.querySelector(".sidebar")!;
+      const track = sidebar.parentElement!;
+      const xs: number[] = [];
+      (button as HTMLElement).click();
+      for (let i = 0; i < 100; i++) {
+        await new Promise(requestAnimationFrame);
+        if (sidebar !== document.querySelector(".sidebar")) throw Error("sidebar remounted");
+        const rect = sidebar.getBoundingClientRect();
+        xs.push(rect.x);
+        if ((right ? rect.right === innerWidth : rect.x === 0) && track.clientWidth === 240) break;
+      }
+      return xs;
+    }, right);
+    expect(frames.some(x => x < 0)).toBe(true);
+    expect(frames.some(x => x > 1040)).toBe(true);
+    expect(frames.every(x => x <= 0 || x >= 1040)).toBe(true);
+    expect(frames.filter((x, i) => i && (x > 0) !== (frames[i - 1] > 0))).toHaveLength(1);
+    expect(frames.at(-1)).toBe(right ? 1040 : 0);
+  }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await toggle.click();
+  const handle = page.locator(".sidebar-resize-handle");
+  await expect(handle).toHaveCSS("left", "0px");
+  await handle.press("ArrowLeft");
+  await expect(handle).toHaveAttribute("aria-valuenow", "248");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.reload();
+  await expect(page.locator(".browser-shell")).toHaveClass(/sidebar-right/);
+  expect(await page.locator(".sidebar-track").evaluate(el => [el.getBoundingClientRect().x, el.getAnimations().length])).toEqual([1040, 0]);
+});
+
 test("search engine dropdown opens in the page and updates its label and icon", async ({ page }) => {
   const engine = page.getByRole("combobox", { name: "搜索引擎", exact: true });
   const openEngine = engine.and(page.locator("select:open"));

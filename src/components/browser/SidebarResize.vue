@@ -87,7 +87,7 @@ function resize(event: PointerEvent) {
   track.style.transition = "none";
   const move = (next: PointerEvent) => {
     if (next.pointerId !== event.pointerId) return;
-    const value = visibleSidebarWidth(startWidth + next.clientX - startX, viewport.value);
+    const value = visibleSidebarWidth(startWidth + (b.settings.sidebarRight ? -1 : 1) * (next.clientX - startX), viewport.value);
     if (value === width.value) return;
     moved = true;
     preferred.value = value;
@@ -123,7 +123,7 @@ function key(event: KeyboardEvent) {
     finishResize(false);
     return;
   }
-  const step = event.shiftKey ? 32 : 8;
+  const step = (event.shiftKey ? 32 : 8) * (b.settings.sidebarRight ? -1 : 1);
   let next: number;
   switch (event.key) {
     case "ArrowLeft": next = width.value - step; break;

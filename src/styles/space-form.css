@@ -97,6 +97,12 @@
   width: min(300px, calc(100vw - var(--sidebar-width) - 20px));
   max-height: calc(100vh - var(--space-theme-top) - 16px);
 }
+@media (width > 620px) {
+  .space-form-theme-layer.sidebar-right {
+    left: auto;
+    right: calc(var(--sidebar-width) + 8px);
+  }
+}
 .space-form-theme {
   max-height: inherit;
   transform-origin: top left;

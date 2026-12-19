@@ -41,8 +41,15 @@ impl Config {
         self.left.iter().map(|pane| (pane, self.primary))
             .chain(self.right.as_ref().zip(self.secondary))
     }
+    fn on_right(&self) -> bool {
+        self.handle.x > self.primary.x
+    }
+    fn distance_from_edge(&self, x: f64) -> f64 {
+        if self.on_right() { self.viewport.width - x } else { x }
+    }
     pub fn width(&self) -> f64 {
-        self.handle.x + self.handle.width
+        if self.on_right() { self.distance_from_edge(self.handle.x) }
+        else { self.handle.x + self.handle.width }
     }
     fn resized(&self, width: f64) -> Self {
         let width = width
@@ -50,8 +57,12 @@ impl Config {
             .clamp(192., (self.viewport.width - 248.).clamp(192., 480.));
         let dx = width - self.width();
         let mut next = self.clone();
-        next.handle.x += dx;
-        next.primary.x += dx;
+        if self.on_right() {
+            next.handle.x -= dx;
+        } else {
+            next.handle.x += dx;
+            next.primary.x += dx;
+        }
         if let Some(right) = self.secondary {
             let total = self.primary.width + right.width;
             let available = (total - dx).max(0.);
@@ -260,7 +271,7 @@ fn move_to(s: &State, x: f64) {
     }
     let config = s.config.borrow().clone();
     if let Some(c) = config {
-        let mut next = c.resized(x - s.grab_offset.get());
+        let mut next = c.resized(c.distance_from_edge(x) - s.grab_offset.get());
         if next.width() != c.width() {
             next.preferred = Some(next.width());
             *s.config.borrow_mut() = Some(next.clone());
@@ -341,7 +352,7 @@ unsafe extern "system" fn procedure(
             if let Some(c) = config {
                 *s.original.borrow_mut() = Some(c.clone());
                 let point = cursor(s, lparam);
-                s.grab_offset.set(point.x as f64 / c.scale - c.width());
+                s.grab_offset.set(c.distance_from_edge(point.x as f64 / c.scale) - c.width());
                 s.dragging.set(true);
                 s.previous_focus.set(GetFocus());
                 let _ = SetFocus(Some(hwnd));
@@ -622,6 +633,21 @@ mod tests {
         assert_eq!(update.config.preferred, None);
         handle.configure(None).unwrap();
         assert!(!unsafe { IsWindowVisible(handle.state.hwnd.get()) }.as_bool());
+    }
+
+    #[test]
+    fn right_sidebar_preserves_left_inset_and_split_gap() {
+        let mut c = config(1.);
+        c.primary.x = 9.;
+        c.secondary.as_mut().unwrap().x = 528.;
+        c.handle.x = 1040.;
+        assert_eq!(c.width(), 240.);
+        let next = c.resized(336.);
+        assert_eq!(next.handle.x, 944.);
+        assert_eq!(next.primary.x, 9.);
+        let right = next.secondary.unwrap();
+        assert_eq!(right.x - next.primary.x - next.primary.width, 8.);
+        assert_eq!(right.x + right.width, 943.);
     }
 
     #[test]

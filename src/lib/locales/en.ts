@@ -272,6 +272,8 @@ export const english: Readonly<Record<string, string>> = {
   "外观": "Appearance",
   "选择浏览器界面的浅色或深色外观。": "Choose a light or dark appearance for the browser.",
   "侧边栏设置": "Sidebar settings",
+  "侧边栏右置": "Sidebar on the right",
+  "将侧边栏移到窗口右侧。": "Move the sidebar to the right side of the window.",
   "侧边栏紧凑程度": "Sidebar density",
   "调整侧边栏元素之间的间距和标签按钮的内边距。": "Adjust the spacing between sidebar items and the padding inside tab buttons.",
   "紧凑": "Compact",

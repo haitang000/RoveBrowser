@@ -20,11 +20,12 @@ const filtered = computed(() => b.downloads.filter((item) => item.filename.toLoc
 const position = computed(() => {
   const width = Math.min(380, viewport.value.width - 24);
   const anchor = b.browserMenuAnchor;
+  const left = b.settings.sidebarRight ? viewport.value.width - width - 12 : 12;
   const bottom = Math.max(24, viewport.value.height - (anchor?.y ?? viewport.value.height - 42) + 10);
   return {
-    left: "12px", width: `${width}px`, bottom: `${bottom}px`,
+    left: `${left}px`, width: `${width}px`, bottom: `${bottom}px`,
     maxHeight: `${Math.max(100, Math.min(520, viewport.value.height - bottom - 40))}px`,
-    "--bubble-tip": `${Math.max(16, Math.min(width - 24, (anchor ? anchor.x + anchor.width / 2 : 28) - 12))}px`,
+    "--bubble-tip": `${Math.max(16, Math.min(width - 24, (anchor ? anchor.x + anchor.width / 2 : 28) - left))}px`,
   };
 });
 function resize() { viewport.value = { width: innerWidth, height: innerHeight }; }

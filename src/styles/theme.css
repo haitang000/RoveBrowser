@@ -386,11 +386,32 @@ kbd {
 :root[data-animations-off~="sidebarSlide"] { --sidebar-slide: 0ms; }
 .sidebar-track {
   position: relative;
+  display: flex;
+  justify-content: flex-end;
   width: var(--sidebar-width);
   flex-shrink: 0;
   overflow: hidden;
   transition: width var(--sidebar-slide) var(--ease-out);
 }
+.sidebar-right .browser-body {
+  flex-direction: row-reverse;
+}
+.sidebar-right .sidebar-track {
+  justify-content: flex-start;
+}
+.sidebar-right .sidebar-resize-handle {
+  left: 0;
+  right: auto;
+}
+.sidebar-right .sidebar-resize-handle::after {
+  left: 1px;
+  right: auto;
+}
+.sidebar-right:not(.collapsed) .split-window-chrome {
+  left: auto;
+  right: 8px;
+}
+.sidebar-switching .sidebar-track,
 .collapsed .sidebar-track {
   width: 0;
 }
@@ -459,7 +480,6 @@ kbd {
   --sidebar-list-inset: 16px;
 }
 .collapsed .sidebar {
-  transform: translateX(-16px);
   opacity: 0;
 }
 .sidebar-header {
@@ -942,10 +962,14 @@ kbd {
   overflow: hidden;
   border: 1px solid var(--separator);
   box-shadow: 0 1px 2px var(--shadow);
-  transition: margin-left var(--sidebar-slide) var(--ease-out);
+  transition: margin-inline var(--sidebar-slide) var(--ease-out);
 }
+.sidebar-right .page-area {
+  margin-inline: var(--card-inset) 0;
+}
+.sidebar-switching .page-area,
 .sidebar-hidden .page-area {
-  margin-left: var(--card-inset);
+  margin-inline: var(--card-inset);
 }
 .page-pane {
   flex: 1;

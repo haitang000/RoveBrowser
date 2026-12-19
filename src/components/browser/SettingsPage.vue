@@ -307,6 +307,14 @@ const groups = computed<Group[]>(() => [
     title: b.t("侧边栏设置"),
     rows: [
       {
+        id: "sidebar-right",
+        title: b.t("侧边栏右置"),
+        detail: b.t("将侧边栏移到窗口右侧。"),
+        kind: "toggle",
+        setting: "sidebarRight",
+        keywords: "sidebar position left right 侧栏 位置 左侧 右侧",
+      },
+      {
         id: "sidebar-density",
         title: b.t("侧边栏紧凑程度"),
         detail: b.t("调整侧边栏元素之间的间距和标签按钮的内边距。"),

@@ -267,11 +267,13 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
 
     const active = b.active;
     const canSplit = !drag.folder && active && active.id !== drag.id && active.bookmarkId !== drag.key && !b.spaceFormOpen && !b.peek;
-    const edge = sidebar.value?.getBoundingClientRect().right ?? Infinity;
+    const bounds = sidebar.value?.getBoundingClientRect();
+    const direction = b.settings.sidebarRight ? -1 : 1;
+    const edge = b.settings.sidebarRight ? bounds?.left : bounds?.right;
     // Enter the page decisively from the sidebar. Once shown, keep the guide
     // until the pointer leaves the page so small adjustments near its edge are stable.
     const area = canSplit && pageArea?.contains(hit) && (
-      b.tabSplitGuide || (x >= edge + splitInset && x - (pressed?.x ?? x) >= splitTravel)
+      b.tabSplitGuide || (edge !== undefined && (x - edge) * direction >= splitInset && (x - (pressed?.x ?? x)) * direction >= splitTravel)
     ) ? pageArea.getBoundingClientRect() : undefined;
     b.tabSplitGuide = area ? (x < area.left + area.width / 2 ? "left" : "right") : undefined;
   }

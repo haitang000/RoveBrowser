@@ -82,6 +82,7 @@ pub fn resized(
     current: Viewport,
     preferred_sidebar: Option<f64>,
     collapsed: bool,
+    sidebar_right: bool,
     split_ratio: f64,
 ) -> (Rect, Option<Rect>) {
     let dx = if collapsed {
@@ -92,7 +93,8 @@ pub fn resized(
     let dw = current.width - previous.width - dx;
     let dh = current.height - previous.height;
     let mut left = Rect {
-        x: primary.x + dx,
+        // A right sidebar changes the available width but leaves the left inset fixed.
+        x: if sidebar_right { primary.x } else { primary.x + dx },
         height: (primary.height + dh).max(0.),
         ..primary
     };
@@ -134,14 +136,16 @@ mod tests {
             width: 700.,
             height: 600.,
         };
-        let (next, second) = resized(page, None, old, small, None, false, 0.5);
+        let (next, second) = resized(page, None, old, small, None, false, false, 0.5);
         assert!(second.is_none());
         assert_eq!(
             (next.x, next.y, next.width, next.height),
             (217., 39., 474., 552.)
         );
         assert_eq!(next.corners, page.corners);
-        let (restored, _) = resized(next, None, small, old, None, false, 0.5);
+        let (right, _) = resized(Rect { x: 9., ..page }, None, old, small, None, false, true, 0.5);
+        assert_eq!((right.x, right.width), (9., next.width));
+        let (restored, _) = resized(next, None, small, old, None, false, false, 0.5);
         assert_eq!(
             (restored.x, restored.width, restored.height),
             (page.x, page.width, page.height)
@@ -171,14 +175,14 @@ mod tests {
             ..left
         };
         let preference = left.width / (left.width + right.width);
-        let (a, b) = resized(left, Some(right), old, small, Some(480.), false, preference);
+        let (a, b) = resized(left, Some(right), old, small, Some(480.), false, false, preference);
         let b = b.unwrap();
         assert_eq!(a.x, 233.);
         assert!((b.x - a.x - a.width - 8.).abs() < 0.001);
         assert!((b.x + b.width - 471.).abs() < 0.001);
         assert!((a.width - b.width).abs() <= 1.);
         assert_eq!((a.y, a.height, b.height), (69., 322., 322.));
-        let (a, b) = resized(a, Some(b), small, old, Some(480.), false, preference);
+        let (a, b) = resized(a, Some(b), small, old, Some(480.), false, false, preference);
         assert_eq!(a.x, left.x);
         assert!((b.unwrap().width - right.width).abs() < 0.001);
     }
@@ -204,6 +208,7 @@ mod tests {
             },
             None,
             true,
+            false,
             0.5,
         );
         assert_eq!((next.x, next.width, next.height), (9., 462., 352.));

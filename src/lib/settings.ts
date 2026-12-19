@@ -183,6 +183,7 @@ export interface Settings {
   searchEngine: string;
   customSearchTemplate: string;
   searchSuggestions: boolean;
+  sidebarRight: boolean;
   sidebarDensity: SidebarDensity;
   largeSpaceNames: boolean;
   oneSpacePerSwipe: boolean;
@@ -223,6 +224,7 @@ export const defaultSettings = (): Settings => ({
   searchEngine: "google",
   customSearchTemplate: "",
   searchSuggestions: true,
+  sidebarRight: false,
   sidebarDensity: "standard",
   largeSpaceNames: true,
   oneSpacePerSwipe: false,
@@ -297,6 +299,7 @@ export function settingsFor(value?: Partial<Settings>): Settings {
   }
   settings.language = interfaceLanguage(settings.language);
   if (!WEBSITE_LANGUAGES.some(([id]) => id === settings.websiteLanguage)) settings.websiteLanguage = "";
+  settings.sidebarRight = settings.sidebarRight === true;
   settings.sidebarDensity = sidebarDensityFor(settings.sidebarDensity);
   settings.oneSpacePerSwipe = settings.oneSpacePerSwipe === true;
   settings.animationOverrides = animationOverridesFor(value?.animationOverrides);

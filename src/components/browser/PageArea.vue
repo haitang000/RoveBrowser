@@ -23,6 +23,8 @@ import { pageDirection, type PageDirection } from "../../lib/page-motion";
 import { clampSplitRatio, splitRatio } from "../../lib/split-layout";
 const SettingsPage = defineAsyncComponent(() => import("./SettingsPage.vue"));
 const HistoryPage = defineAsyncComponent(() => import("./HistoryPage.vue"));
+const props = defineProps<{ sidebarRight: boolean; switchingSide: boolean }>();
+const emit = defineEmits<{ sidebarClosed: [] }>();
 const b = useBrowser(),
   primary = ref<HTMLElement>(),
   secondary = ref<HTMLElement>(),
@@ -178,7 +180,7 @@ function layout() {
   // geometry now; another rAF leaves native pages one frame behind the sidebar.
   reported = {
     sidebar: (() => {
-      const r = !b.state.sidebarCollapsed && document.querySelector('.sidebar-resize-handle')?.getBoundingClientRect();
+      const r = !sidebarMotion.value && !b.state.sidebarCollapsed && document.querySelector('.sidebar-resize-handle')?.getBoundingClientRect();
       return r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
     })(),
     primary: slotRect(primary.value),
@@ -194,7 +196,7 @@ function layout() {
 }
 function resizeSidebar(delta: number) {
   if (!reported) return layout();
-  const primary = { ...reported.primary, x: reported.primary.x + delta };
+  const primary = { ...reported.primary, x: reported.primary.x + (props.sidebarRight ? 0 : delta) };
   let secondary = reported.secondary;
   if (secondary) {
     const total = primary.width + secondary.width;
@@ -204,22 +206,31 @@ function resizeSidebar(delta: number) {
     if (width > 0) displayRatio(primary.width / width);
     secondary = { ...secondary, x: primary.x + primary.width + gap, width: width - primary.width };
   } else primary.width = Math.max(0, primary.width - delta);
-  reported = { primary, secondary, sidebar: reported.sidebar ? { ...reported.sidebar, x: reported.sidebar.x + delta } : null };
+  reported = { primary, secondary, sidebar: reported.sidebar ? { ...reported.sidebar, x: reported.sidebar.x + (props.sidebarRight ? -delta : delta) } : null };
   b.send({ type: 'layout', ...reported, liveResize: true, viewport: { width: innerWidth, height: innerHeight } });
 }
 defineExpose({ layout, resizeSidebar });
 let sidebarGeneration = 0;
-watch(() => b.state.sidebarCollapsed, () => {
+watch([() => b.state.sidebarCollapsed, () => props.switchingSide, () => props.sidebarRight], () => {
   const ticket = ++sidebarGeneration;
   const track = container.value?.parentElement?.querySelector(".sidebar-track");
   // Reading the running CSS transition also flushes its new target. Retargeting
   // a transition keeps its current width when the shortcut reverses mid-flight.
   const motion = track?.getAnimations().find(animation =>
     animation instanceof CSSTransition && animation.transitionProperty === "width");
+  if (!motion && props.switchingSide) {
+    emit("sidebarClosed");
+    return;
+  }
   sidebarMotion.value = Boolean(motion);
   layout();
   if (motion) void motion.finished.catch(() => {}).then(() => {
     if (ticket !== sidebarGeneration) return;
+    // Continue the same native motion through the edge change.
+    if (props.switchingSide) {
+      emit("sidebarClosed");
+      return;
+    }
     sidebarMotion.value = false;
     layout();
   });

@@ -1295,7 +1295,7 @@ impl App {
                 if let Some(previous) = self.layout_viewport {
                     (self.primary, self.secondary) = crate::layout::resized(
                         self.primary, self.secondary, previous, current,
-                        self.state.sidebar_width, self.state.sidebar_collapsed,
+                        self.state.sidebar_width, self.state.sidebar_collapsed, self.state.settings.sidebar_right,
                         self.state.active_split_ratio(),
                     );
                 }
@@ -5654,13 +5654,16 @@ impl App {
                 self.receive_sidebar_resize();
                 if self.split_handle.as_ref().is_some_and(|handle| handle.dragging())
                     || self.sidebar_handle.as_ref().is_some_and(|handle| handle.dragging()) { return; }
-                if self.sidebar_expected_width.zip(sidebar).is_some_and(|(width, rect)| (rect.x + rect.width - width).abs() > 1.) { return; }
                 let Some(window) = &self.window else { return; };
                 let size = window.inner_size().to_logical::<f64>(window.scale_factor());
                 let current = crate::layout::Viewport { width: size.width, height: size.height };
                 // A renderer can finish an older resize after the native window
                 // has moved on. It must not shrink the pages back to that frame.
                 if viewport.is_some_and(|viewport| !viewport.matches(current)) { return; }
+                if self.sidebar_expected_width.zip(sidebar).is_some_and(|(width, rect)| {
+                    let actual = if rect.x > primary.x { current.width - rect.x } else { rect.x + rect.width };
+                    (actual - width).abs() > 1.
+                }) { return; }
                 let finish_sidebar = self.sidebar_motion && !sidebar_motion;
                 if primary.valid() && secondary.is_none_or(|r| r.valid()) {
                     self.primary = primary;

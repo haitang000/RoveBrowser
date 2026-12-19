@@ -108,7 +108,7 @@ function report() {
     type: "windowChrome",
     maximize: { x: r.x, y: r.y, width: r.width, height: r.height },
     viewportWidth: innerWidth,
-    anchorLeft: props.split && !b.state.sidebarCollapsed,
+    anchorLeft: props.split && !b.state.sidebarCollapsed && !b.settings.sidebarRight,
     dragRegions,
     ...palette,
   });
@@ -127,7 +127,7 @@ function observeChrome() {
   if (props.split && track) observer.observe(track);
   report();
 }
-watch([() => props.split, () => b.onboardingOpen, () => b.pinnedExtensions.length], observeChrome, { flush: "post" });
+watch([() => props.split, () => b.onboardingOpen, () => b.settings.sidebarRight, () => b.pinnedExtensions.length], observeChrome, { flush: "post" });
 watch(
   [() => b.state.theme, () => b.space.color, () => b.space.translucency],
   async () => {

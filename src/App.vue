@@ -28,6 +28,16 @@ import { shareSnapshot } from "./lib/state-snapshot";
 import { useChromeTransition } from "./lib/chrome-transition";
 const OnboardingPage = defineAsyncComponent(() => import("./components/browser/OnboardingPage.vue"));
 const b = useBrowser();
+// Keep the mounted sidebar on its current edge until the track has closed.
+const sidebarRight = ref(b.settings.sidebarRight);
+const switchingSide = computed(() => sidebarRight.value !== b.settings.sidebarRight);
+function commitSidebarSide() {
+  sidebarRight.value = b.settings.sidebarRight;
+}
+watch(() => b.settings.sidebarRight, () => {
+  if (!pageArea.value || b.state.sidebarCollapsed || reduceMotion.value || !b.animationOn("sidebarSlide"))
+    commitSidebarSide();
+});
 const split = computed(() => !b.onboardingOpen && Boolean(b.splitPartner));
 const shell = ref<HTMLElement>();
 const pageArea = ref<InstanceType<typeof PageArea>>();
@@ -248,6 +258,8 @@ onBeforeUnmount(() => {
     class="browser-shell"
     :class="{
       collapsed: b.state.sidebarCollapsed,
+      'sidebar-right': sidebarRight,
+      'sidebar-switching': switchingSide,
       'sidebar-hidden': b.state.sidebarCollapsed && b.state.sidebarHidden,
       'sidebar-resizing': b.sidebarResizing,
       glass: glassActive,
@@ -267,7 +279,7 @@ onBeforeUnmount(() => {
     <div class="browser-body">
       <div
         class="sidebar-track"
-        :inert="b.state.sidebarCollapsed"
+        :inert="b.state.sidebarCollapsed || switchingSide"
         :aria-hidden="b.state.sidebarCollapsed"
       >
         <Sidebar />
@@ -281,7 +293,7 @@ onBeforeUnmount(() => {
         @click="b.send({ type: 'sidebar' })"
       >
         <Icon name="sidebar" /></button
-      ><PageArea ref="pageArea"><CommandBar v-if="!b.nativePopup" /><FindBar v-if="!b.nativePopup" /><StatusToast v-if="!b.nativePopup" /><ActionToast v-if="!b.nativePopup" /></PageArea>
+      ><PageArea ref="pageArea" :sidebar-right="sidebarRight" :switching-side="switchingSide" @sidebar-closed="commitSidebarSide"><CommandBar v-if="!b.nativePopup" /><FindBar v-if="!b.nativePopup" /><StatusToast v-if="!b.nativePopup" /><ActionToast v-if="!b.nativePopup" /></PageArea>
     </div>
     <Desk v-if="!b.nativePopup" /><SettingsPanel v-if="!b.nativePopup" /><BrowserMenu v-if="!b.nativePopup" /><TabPreview v-if="!b.linux" />
     <TabSwitcher v-if="!b.nativePopup" />
