@@ -180,11 +180,11 @@ function act(type: string, extra = {}) {
           </template>
           <template v-else>
           <div class="menu-label menu-tab-title">{{ title }}</div>
-          <button role="menuitem" @click="act('pin')">
+          <button v-if="!b.inPrivate" role="menuitem" @click="act('pin')">
             <Icon name="pin" />{{
               menu.tab.pinned ? b.t('取消固定') : b.t('固定标签页')
             }}</button
-          ><button
+          ><button v-if="!b.inPrivate"
             role="menuitem"
             :disabled="!/^https?:\/\//i.test(menu.tab.url) || b.state.favorites.length >= MAX_FAVORITES"
             @click="act('favoriteTab')"

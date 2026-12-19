@@ -47,7 +47,7 @@ onBeforeUnmount(() => {
 
 <template>
   <footer class="workspace-switcher">
-    <div v-if="b.settings.workspaceNumberHints && b.workspaceHints && !b.overlay && !b.tabSwitcher && !b.quitOpen"
+    <div v-if="!b.inPrivate && b.settings.workspaceNumberHints && b.workspaceHints && !b.overlay && !b.tabSwitcher && !b.quitOpen"
       class="workspace-hints" aria-hidden="true">
       <span v-for="(space, index) in b.state.spaces.slice(0, 9)" :key="space.id"
         class="workspace-hint" :class="{ 'is-current': space.id === b.state.activeSpace }" :data-space-id="space.id">
@@ -78,7 +78,7 @@ onBeforeUnmount(() => {
       :aria-label="b.t('全部标签页')"
       @click="b.deskOpen = true"
     ><Icon name="grid" :size="14" /></button>
-    <BrowserMenu drop-targets-only :drop-menu-open="dragMenuOpen" />
+    <BrowserMenu v-if="!b.inPrivate" drop-targets-only :drop-menu-open="dragMenuOpen" />
   </footer>
 </template>
 

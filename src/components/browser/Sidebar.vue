@@ -144,13 +144,14 @@ function showMenu(e: MouseEvent, tab: Tab) {
       <div ref="pageTrack" class="sidebar-page-track" :style="{ transform: b.spaceFormOpen ? `translateX(calc(-100% + ${editorPull}px))` : undefined }">
         <div class="sidebar-tabs-page" :inert="b.spaceFormOpen" :aria-hidden="b.spaceFormOpen">
           <div class="sidebar-header">
-            <h1 ref="spaceName" class="space-name editable" :class="{compact: !b.settings.largeSpaceNames}" :title="b.t('{name} · 编辑空间', { name: b.space.name })" role="button" tabindex="0" @click="b.toggleSpaceEditor(b.space.id)" @keydown.enter.prevent="b.toggleSpaceEditor(b.space.id)">
+            <h1 v-if="b.inPrivate" class="space-name"><Icon name="shield" :size="18" /><span>InPrivate</span></h1>
+            <h1 v-else ref="spaceName" class="space-name editable" :class="{compact: !b.settings.largeSpaceNames}" :title="b.t('{name} · 编辑空间', { name: b.space.name })" role="button" tabindex="0" @click="b.toggleSpaceEditor(b.space.id)" @keydown.enter.prevent="b.toggleSpaceEditor(b.space.id)">
               <SpaceGlyph v-if="b.space.icon" :icon="b.space.icon" :size="b.settings.largeSpaceNames ? 22 : 13" />
               <span>{{ b.space.name }}</span>
             </h1>
           </div>
-          <Favorites />
-          <SpaceDeck ref="spaceDeck" :blocked="b.overlay || Boolean(b.peek) || Boolean(b.contextMenu)" @menu="showMenu" />
+          <Favorites v-if="!b.inPrivate" />
+          <SpaceDeck ref="spaceDeck" :blocked="b.inPrivate || b.overlay || Boolean(b.peek) || Boolean(b.contextMenu)" @menu="showMenu" />
           <NowPlaying />
           <UpdateNotice />
         </div>

@@ -117,7 +117,7 @@ function act(type: "back" | "forward" | "reload", event?: MouseEvent) {
       <Icon v-if="!pane" name="settings" :size="13" />
     </button>
     <div class="toolbar-actions" data-window-control>
-      <button v-if="b.nativePopup && !b.onboardingOpen" ref="extensionTrigger" type="button" class="icon-button extension-menu-trigger"
+      <button v-if="b.nativePopup && !b.inPrivate && !b.onboardingOpen" ref="extensionTrigger" type="button" class="icon-button extension-menu-trigger"
         :class="{ chosen: extensionsOpen }" :aria-label="b.t('扩展')" :title="b.t('扩展')"
         aria-haspopup="dialog" :aria-expanded="extensionsOpen"
         @click="b.toggleExtensionMenu($event.currentTarget as HTMLElement, id)">

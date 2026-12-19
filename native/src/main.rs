@@ -66,6 +66,8 @@ mod import;
 mod import_store;
 #[cfg(windows)]
 mod instance;
+#[cfg(windows)]
+mod inprivate;
 mod layout;
 #[cfg(windows)]
 mod passwords;
@@ -114,7 +116,7 @@ mod linux;
 
 #[cfg(windows)]
 fn main() {
-    if codex_mcp::run_helper() {
+    if inprivate::run_helper() || codex_mcp::run_helper() {
         return;
     }
     if update_install::run_helper() {

@@ -140,7 +140,7 @@ function clickClear() {
 
 <template>
   <section ref="list" class="space-list" :class="{ scrolling }" :data-space-id="spaceId" :aria-label="space?.name" @scroll="onScroll">
-    <PinnedTabs :space-id="spaceId" :rows="rows.pins" :agent-tab="agentTab" :doomed-ids="doomedIds" @menu="(e, t) => emit('menu', e, t)" />
+    <PinnedTabs v-if="!b.inPrivate" :space-id="spaceId" :rows="rows.pins" :agent-tab="agentTab" :doomed-ids="doomedIds" @menu="(e, t) => emit('menu', e, t)" />
     <div class="section-label">
       <span>Tabs</span>
       <span class="section-label-end">

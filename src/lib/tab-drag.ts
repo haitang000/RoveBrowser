@@ -263,7 +263,7 @@ export function provideTabDrag(sidebar: Ref<HTMLElement | undefined>) {
       scheduleFrame();
     }
 
-    if (!drag.folder && hit?.closest(".browser-menu-trigger") && sidebar.value?.contains(hit)) menuOpen.value = true;
+    if (!b.inPrivate && !drag.folder && hit?.closest(".browser-menu-trigger") && sidebar.value?.contains(hit)) menuOpen.value = true;
 
     const active = b.active;
     const canSplit = !drag.folder && active && active.id !== drag.id && active.bookmarkId !== drag.key && !b.spaceFormOpen && !b.peek;

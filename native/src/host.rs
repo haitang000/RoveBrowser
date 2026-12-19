@@ -159,7 +159,8 @@ fn browsing_webview(
         font_fingerprint_protection,
     )
     .with_scroll_bar_style(ScrollBarStyle::FluentOverlay)
-    .with_browser_extensions_enabled(true);
+    .with_incognito(crate::inprivate::enabled())
+    .with_browser_extensions_enabled(!crate::inprivate::enabled());
     if let Some(environment) = environment {
         builder.with_environment(environment)
     } else {
@@ -707,14 +708,19 @@ struct PreviewRender {
 pub fn run(update_message: Option<String>) -> Result<(), Box<dyn std::error::Error>> {
     let _browser_image = crate::update_install::hold_browser_image(&std::env::current_exe()?)?;
     // Keep the existing profile location so the rename preserves sessions and logins.
-    let data = crate::codex_mcp::profile_dir().ok_or("无法定位用户数据目录")?;
+    let private = crate::inprivate::enabled();
+    let temporary = private.then(crate::inprivate::Profile::create).transpose()?;
+    let data = match &temporary {
+        Some(profile) => profile.path.clone(),
+        None => crate::codex_mcp::profile_dir().ok_or("无法定位用户数据目录")?,
+    };
     let external_urls = crate::instance::startup_urls()?;
     let Some(mut instance) = crate::instance::Instance::claim(&data, &external_urls)? else { return Ok(()); };
     crate::codex_mcp::Listener::clear_stale_endpoint(&data);
     let mut storage = Storage::open(&data)?;
     // A malformed session is retained, and startup stops instead of overwriting it.
-    let mut state = storage.load()?;
-    let devtools_mcp_from_env = std::env::var("ROVE_DEVTOOLS_MCP").as_deref() == Ok("1");
+    let mut state = if private { crate::inprivate::state() } else { storage.load()? };
+    let devtools_mcp_from_env = !private && std::env::var("ROVE_DEVTOOLS_MCP").as_deref() == Ok("1");
     let browsing_data = data.join("WebView2");
     let agent_data = data.join("AgentWebView2");
     let ui_data = data.join("UI");
@@ -740,9 +746,11 @@ pub fn run(update_message: Option<String>) -> Result<(), Box<dyn std::error::Err
     }
     let event_loop = EventLoop::<Event>::with_user_event().build()?;
     let proxy = event_loop.create_proxy();
-    let agent_proxy = proxy.clone();
-    if let Err(error) = crate::agent_bridge::start(move |request| agent_proxy.send_event(Event::Agent(request)).is_ok()) {
-        eprintln!("Rove agent bridge disabled: {error}");
+    if !private {
+        let agent_proxy = proxy.clone();
+        if let Err(error) = crate::agent_bridge::start(move |request| agent_proxy.send_event(Event::Agent(request)).is_ok()) {
+            eprintln!("Rove agent bridge disabled: {error}");
+        }
     }
     let save_proxy = proxy.clone();
     let session_writer = crate::session_writer::SessionWriter::new(&data, move |error| {
@@ -1124,11 +1132,13 @@ impl App {
         }
     }
     fn save(&mut self) {
+        if crate::inprivate::enabled() { return; }
         // Bound the delay from the first edit; continuous activity cannot defer
         // a save indefinitely. Only clone/serialize once per batch.
         self.next_session_save.get_or_insert_with(|| Instant::now() + Duration::from_millis(150));
     }
     fn flush_session(&mut self) -> bool {
+        if crate::inprivate::enabled() { return true; }
         self.next_session_save = None;
         self.session_writer.save(self.state.clone());
         if let Err(error) = self.session_writer.flush() {
@@ -1806,7 +1816,7 @@ impl App {
             })
             .with_html(crate::reader::html(&article, &self.state.reader_preferences, &self.state.settings.language))
             .build_as_child(self.window.as_ref().ok_or("窗口尚未就绪")?)?;
-        self.remember_web_environment(&view);
+        self.remember_web_environment(&view)?;
         // Reveal at DOM readiness, without waiting for slow article images.
         let proxy = self.proxy.clone();
         let handler = DOMContentLoadedEventHandler::create(Box::new(move |_, _| {
@@ -2393,7 +2403,7 @@ impl App {
             .with_visible(false)
             .with_focused(false)
             .build_as_child(self.window.as_ref().ok_or("窗口尚未就绪")?)?;
-        self.remember_web_environment(&view);
+        self.remember_web_environment(&view)?;
         let proxy = self.proxy.clone();
         web_settings::clear(&view, kind, move |ok| {
             let _ = proxy.send_event(Event::DataCleared(kind, ok));
@@ -2596,11 +2606,13 @@ impl App {
             _ => {}
         }
     }
-    fn remember_web_environment(&mut self, view: &WebView) {
+    fn remember_web_environment(&mut self, view: &WebView) -> windows::core::Result<()> {
+        crate::inprivate::verify(view)?;
         self.web_environment.get_or_insert_with(|| view.environment());
         if web_settings::set_tracking_protection(view, self.state.settings.tracking_protection).is_err() {
             self.error("无法应用跟踪防护等级，请重试。");
         }
+        Ok(())
     }
 
     fn update_tracking_protection(&self) -> windows::core::Result<()> {
@@ -2658,7 +2670,7 @@ impl App {
             })
             // The page adapters use standard window requests. Websites have no application IPC.
             .build_as_child(self.window.as_ref().unwrap())?;
-        self.remember_web_environment(&view);
+        self.remember_web_environment(&view)?;
         self.track_webview_focus(&view)?;
         self.register_page_menu(&view);
         // Wry's zoom option also enables pinch, which is handled separately by WebView2.
@@ -2885,7 +2897,7 @@ impl App {
                 .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
                 .with_download_started_handler(|_, _| false)
                 .build_as_child(self.window.as_ref().unwrap())?;
-            self.remember_web_environment(&view);
+            self.remember_web_environment(&view)?;
             crate::web_settings::apply(&view, &self.state.settings)?;
             permissions::deny_preview_requests(&view)?;
             let error_page = crate::error_page::install(&view, self.state.theme == "dark", &self.state.settings.language)?;
@@ -4308,6 +4320,7 @@ impl App {
             return;
         }
         match key.as_str() {
+            "inPrivate" => self.command(Command::Window { action: key }, None),
             "address" | "new" | "desk" | "settings" | "historyOpen" | "downloads" | "downloadsEscape" => {
                 if let Some(ui) = &self.ui {
                     let _ = ui.focus();
@@ -4425,7 +4438,7 @@ impl App {
                 let _ = proxy.send_event(Event::ExtensionView(ticket, event));
             },
         )?;
-        self.remember_web_environment(&view);
+        self.remember_web_environment(&view)?;
         self.extension_view = Some(ExtensionView {
             ticket, view, clip: WindowClip::default(), fit_content: page.fit_content, ready: false,
             visible: false, size: None, next_measure: None,
@@ -4561,11 +4574,12 @@ impl App {
             .with_visible(false)
             .with_focused(false)
             .build_as_child(window)?;
-        self.remember_web_environment(&view);
+        self.remember_web_environment(&view)?;
         run(extensions::Profile::new(&view)?, &self.extensions_root)
     }
 
     fn extension_command(&mut self, command: Command) {
+        if crate::inprivate::enabled() { return; }
         if self.extension_progress.is_some() && self.extension_preparation.is_none() { return; }
         if matches!(command, Command::DismissExtensionPopup) {
             if self.extension_popup.take().is_some() {
@@ -4957,6 +4971,7 @@ impl App {
     }
 
     fn ensure_codex_listener(&mut self) -> bool {
+        if crate::inprivate::enabled() { return false; }
         if self.codex_listener.is_none() {
             let proxy = self.proxy.clone();
             match crate::codex_mcp::Listener::start(&self.codex_profile, move |request| {
@@ -5081,6 +5096,7 @@ impl App {
     }
 
     fn command(&mut self, mut c: Command, event_loop: Option<&ActiveEventLoop>) {
+        if crate::inprivate::enabled() && crate::inprivate::blocked(&c) { return; }
         if let Command::ResizeAppearance { appearance } = &c {
             if appearance.angle.is_finite() {
                 self.resize_appearance = *appearance;
@@ -5879,6 +5895,9 @@ impl App {
             Command::Window { action } => {
                 if let Some(w) = &self.window {
                     match action.as_str() {
+                        "inPrivate" => {
+                            if let Err(error) = crate::inprivate::launch() { self.error(error.to_string()); }
+                        }
                         "close" => {
                             if !self.confirm_quit() { return; }
                             self.save();
@@ -6308,7 +6327,7 @@ impl ApplicationHandler<Event> for App {
         let result = (|| -> Result<(), Box<dyn std::error::Error>> {
             let window = event_loop.create_window(
                 Window::default_attributes()
-                    .with_title("Rove")
+                    .with_title(if crate::inprivate::enabled() { "Rove — InPrivate" } else { "Rove" })
                     .with_window_icon(Some(app_icon()?))
                     .with_decorations(false)
                     .with_transparent(true)
@@ -6331,7 +6350,8 @@ impl ApplicationHandler<Event> for App {
             let initialization = format!(
                 // Document-created scripts may run before documentElement exists.
                 // App.onMounted sets the DOM attribute before the hidden window is shown.
-                "window.__ERA_NATIVE__=true;window.__ERA_DRAG_CHANNEL__='{}';window.__ERA_INITIAL_STATE__={};window.__ERA_WEB_RTC_PREFERENCE_FAILED__={};window.__ERA_SECURE_DNS_PREFERENCE_FAILED__={};window.__ERA_DEVTOOLS_MCP_FROM_ENV__={};window.__ERA_UPDATE_RESTART__={};",
+                "window.__ERA_NATIVE__=true;window.__ERA_INPRIVATE__={};window.__ERA_DRAG_CHANNEL__='{}';window.__ERA_INITIAL_STATE__={};window.__ERA_WEB_RTC_PREFERENCE_FAILED__={};window.__ERA_SECURE_DNS_PREFERENCE_FAILED__={};window.__ERA_DEVTOOLS_MCP_FROM_ENV__={};window.__ERA_UPDATE_RESTART__={};",
+                crate::inprivate::enabled(),
                 uuid::Uuid::new_v4(),
                 serde_json::to_string(&self.state)?,
                 self.web_preference_failures.web_rtc,
@@ -6341,6 +6361,7 @@ impl ApplicationHandler<Event> for App {
             );
             let mut ui_context = WebContext::new(Some(self.ui_data.clone()));
             let ui=WebViewBuilder::new_with_web_context(&mut ui_context)
+                .with_incognito(crate::inprivate::enabled())
                 .with_custom_protocol("era".into(),|_,req|{
                     let path=req.uri().path().trim_start_matches('/');
                     let file=ASSETS.get_file(if path.is_empty(){"index.html"}else{path});
@@ -6370,7 +6391,11 @@ impl ApplicationHandler<Event> for App {
                         } else { let _=proxy.send_event(Event::Command(c)); }
                     }
                 }).build_as_child(&window)?;
+            crate::inprivate::verify(&ui)?;
             self.track_webview_focus(&ui)?;
+            if let Err(error) = crate::inprivate::register_task() {
+                eprintln!("Rove taskbar: {error}");
+            }
             if let Some(data) = self.context.data_directory().filter(|_| !self.state.settings.website_language.is_empty()) {
                 match web_settings::browsing_environment(
                     data, browser_args(false, self.devtools_mcp_enabled),
@@ -6387,6 +6412,7 @@ impl ApplicationHandler<Event> for App {
             let ui_environment = ui.environment();
             let proxy = self.proxy.clone();
             let popup=WebViewBuilder::new_with_web_context(&mut ui_context)
+                .with_incognito(crate::inprivate::enabled())
                 .with_custom_protocol("era".into(),|_,req|{
                     let path=req.uri().path().trim_start_matches('/');
                     let file=ASSETS.get_file(if path.is_empty(){"index.html"}else{path});
@@ -6408,6 +6434,7 @@ impl ApplicationHandler<Event> for App {
                     if req.uri().scheme_str()!=Some("https")||req.uri().host()!=Some("era.ui")||req.uri().path()!="/index.html"||req.body().len()>16384{return}
                     if let Ok(c)=serde_json::from_str::<Command>(req.body()){let _=proxy.send_event(Event::Command(c));}
                 }).build_as_child(&window)?;
+            crate::inprivate::verify(&popup)?;
             self.track_webview_focus(&popup)?;
             popup.set_bounds(wry::Rect { position: LogicalPosition::new(0, 0).into(), size: window.inner_size().into() })?;
             WindowClip::popup(popup.hwnd(), &[], None, &[], window.scale_factor())?;
@@ -8157,6 +8184,7 @@ fn register_accelerators(
                         settings.action(&crate::settings::Shortcut {key, ctrl, alt, shift})
                             .filter(|action| action != "readAloud" || settings.read_aloud_enabled)
                             .or_else(|| match (ctrl, alt, shift, key) {
+                                (true, false, true, 78) => Some("inPrivate".into()),
                                 (true, false, false, 72) => Some("historyOpen".into()),
                                 (true, false, false, 80) => Some("printPage".into()),
                                 (true, false, false, 83) => Some("savePageAs".into()),

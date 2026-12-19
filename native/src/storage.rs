@@ -81,8 +81,18 @@ pub struct WindowSize {
 
 impl Storage {
     pub fn open(path: &Path) -> Result<Self, Box<dyn std::error::Error>> {
+        #[cfg(windows)]
+        if crate::inprivate::enabled() {
+            return Ok(Self::memory()?);
+        }
         std::fs::create_dir_all(path)?;
-        let mut conn = Connection::open(path.join("era.sqlite"))?;
+        Ok(Self::initialize(Connection::open(path.join("era.sqlite"))?)?)
+    }
+    #[cfg(windows)]
+    pub(crate) fn memory() -> rusqlite::Result<Self> {
+        Self::initialize(Connection::open_in_memory()?)
+    }
+    fn initialize(mut conn: Connection) -> rusqlite::Result<Self> {
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; CREATE TABLE IF NOT EXISTS session(id INTEGER PRIMARY KEY CHECK(id=1),json TEXT NOT NULL); CREATE TABLE IF NOT EXISTS history(url TEXT PRIMARY KEY,title TEXT NOT NULL,visited INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS downloads(id TEXT PRIMARY KEY,started INTEGER NOT NULL,json TEXT NOT NULL); CREATE TABLE IF NOT EXISTS imported_logins(id TEXT PRIMARY KEY, origin TEXT NOT NULL, secret BLOB NOT NULL); CREATE INDEX IF NOT EXISTS imported_logins_origin ON imported_logins(origin);")?;
         conn.execute("CREATE TABLE IF NOT EXISTS site_permissions(scope TEXT PRIMARY KEY, allowed INTEGER NOT NULL CHECK(allowed IN (0,1)))", [])?;
         #[cfg(windows)]
@@ -112,6 +122,8 @@ impl Storage {
         Ok(())
     }
     pub fn open_read_only(path: &Path) -> rusqlite::Result<Self> {
+        #[cfg(windows)]
+        if crate::inprivate::enabled() { return Self::memory(); }
         let conn = Connection::open_with_flags(path.join("era.sqlite"), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         Ok(Self { conn })
     }

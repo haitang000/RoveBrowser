@@ -81,12 +81,18 @@ export function browserKey(b: ReturnType<typeof useBrowser>, e: KeyboardEvent) {
     }
   }
   if (e.ctrlKey && !e.altKey && /^[1-9]$/.test(e.key)) {
+    if (b.inPrivate) return;
     const space = b.state.spaces[Number(e.key) - 1];
     if (space) { e.preventDefault(); b.send({ type: "space", id: space.id }); }
     return;
   }
   const value = shortcutFromEvent(e);
   const action = value && SHORTCUTS.find((item) => sameShortcut(value, shortcutFor(item.id, b.settings)))?.id;
+  if (!action && b.nativePopup && value?.ctrl && !value.alt && value.shift && value.key === 78) {
+    e.preventDefault();
+    if (!e.repeat) b.send({ type: "window", action: "inPrivate" });
+    return;
+  }
   if (!action && value?.ctrl && !value.alt && !value.shift && value.key === 72) {
     e.preventDefault();
     if (!e.repeat) b.openHistory();

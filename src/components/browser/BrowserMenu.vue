@@ -27,7 +27,7 @@ const shareableTab = computed(() => b.active && /^https?:\/\//i.test(b.active.ur
 const codexAccess = computed(() => codexSiteAccess(b.settings.codexAccess, b.active?.url ?? ""));
 const position = computed(() => {
   const anchor = b.browserMenuAnchor;
-  const width = Math.min(256, viewport.value.width - 24);
+  const width = Math.min(b.nativePopup && !props.dropTargetsOnly ? 280 : 256, viewport.value.width - 24);
   const left = b.settings.sidebarRight ? viewport.value.width - width - 12 : 12;
   const bottom = Math.max(24, viewport.value.height - (anchor?.y ?? viewport.value.height - 42) + 10);
   return {
@@ -122,7 +122,10 @@ onBeforeUnmount(() => {
               <button role="menuitem" tabindex="-1" @click="b.openCommand()">
                 <Icon name="plus" :size="16" /><span>{{ b.t('新建标签页') }}</span><kbd v-if="b.shortcutLabel('new')" aria-hidden="true">{{ b.shortcutLabel('new') }}</kbd>
               </button>
-              <button role="menuitem" tabindex="-1" :disabled="b.state.spaces.length >= 16"
+              <button v-if="b.nativePopup" role="menuitem" tabindex="-1" @click="close(true); b.send({ type: 'window', action: 'inPrivate' })">
+                <Icon name="shield" :size="16" /><span>{{ b.settings.language === 'en' ? 'New InPrivate window' : '新建 InPrivate 窗口' }}</span><kbd v-if="b.browserShortcutLabel(78, true)">{{ b.browserShortcutLabel(78, true) }}</kbd>
+              </button>
+              <button v-if="!b.inPrivate" role="menuitem" tabindex="-1" :disabled="b.state.spaces.length >= 16"
                 :title="b.state.spaces.length >= 16 ? b.t('最多创建 16 个工作区') : undefined" @click="b.openSpaceCreation()">
                 <Icon name="spaces" :size="16" /><span>{{ b.t('新建 Space') }}</span>
               </button>
@@ -164,15 +167,15 @@ onBeforeUnmount(() => {
             </div>
             <hr role="separator" />
             <div role="group" :aria-label="b.t('工具')">
-              <button v-if="b.nativePopup && codexAccess !== 'blocked' && (shareableTab || b.codexSharedTab)" role="menuitem" tabindex="-1"
+              <button v-if="!b.inPrivate && b.nativePopup && codexAccess !== 'blocked' && (shareableTab || b.codexSharedTab)" role="menuitem" tabindex="-1"
                 :title="codexAccess === 'manual' && !b.codexSharedTab ? b.t('所有已连接的 MCP 客户端都可读取此网页并点击或填写页面元素') : undefined" @click="shareWithMcp">
                 <Icon :name="codexAccess === 'automatic' ? 'agent' : b.codexSharedTab ? 'stop' : 'extension'" :size="16" />
                 <span>{{ b.t(codexAccess === 'automatic' ? '管理 MCP 网站访问' : b.codexSharedTab ? '停止与 MCP 共享' : '允许 MCP 使用此标签页') }}</span>
               </button>
-              <button v-if="b.nativePopup && chromeStoreDetailId(b.active?.url)" role="menuitem" tabindex="-1" @click="installStoreExtension">
+              <button v-if="!b.inPrivate && b.nativePopup && chromeStoreDetailId(b.active?.url)" role="menuitem" tabindex="-1" @click="installStoreExtension">
                 <Icon name="extension" :size="16" /><span>{{ b.t('安装此商店扩展…') }}</span>
               </button>
-              <button role="menuitem" tabindex="-1" :aria-keyshortcuts="b.browserShortcutLabel(72) ? 'Control+H' : undefined" @click="b.openHistory()">
+              <button v-if="!b.inPrivate" role="menuitem" tabindex="-1" :aria-keyshortcuts="b.browserShortcutLabel(72) ? 'Control+H' : undefined" @click="b.openHistory()">
                 <Icon name="history" :size="16" /><span>{{ b.t('历史记录') }}</span><kbd v-if="b.browserShortcutLabel(72)" aria-hidden="true">Ctrl+H</kbd>
               </button>
               <button role="menuitem" tabindex="-1" :aria-label="b.t('下载')" aria-haspopup="dialog" aria-keyshortcuts="Control+J"
@@ -180,13 +183,13 @@ onBeforeUnmount(() => {
                 <Icon name="download" :size="16" /><span>{{ b.t('下载') }}</span>
                 <small v-if="b.activeDownloads">{{ b.t('{count} 个进行中', { count: b.activeDownloads }) }}</small><kbd>Ctrl+J</kbd>
               </button>
-              <button role="menuitem" tabindex="-1" @click="b.openSettings()">
+              <button v-if="!b.inPrivate" role="menuitem" tabindex="-1" @click="b.openSettings()">
                 <Icon name="settings" :size="16" /><span>{{ b.t('设置') }}</span><kbd v-if="b.shortcutLabel('settings')" aria-hidden="true">{{ b.shortcutLabel('settings') }}</kbd>
               </button>
             </div>
-            <hr role="separator" />
+            <hr v-if="!b.inPrivate" role="separator" />
           </template>
-          <div role="group" :aria-labelledby="dropTargetsOnly ? 'browser-menu-move-label' : 'browser-menu-spaces-label'">
+          <div v-if="!b.inPrivate" role="group" :aria-labelledby="dropTargetsOnly ? 'browser-menu-move-label' : 'browser-menu-spaces-label'">
             <div :id="dropTargetsOnly ? 'browser-menu-move-label' : 'browser-menu-spaces-label'" class="browser-menu-label">{{ dropTargetsOnly ? b.t('移动到工作区') : b.t('工作区') }}</div>
             <button v-for="(space, index) in b.state.spaces" :key="space.id" class="space-menu-item" role="menuitem" tabindex="-1"
               :aria-label="b.t('工作区 {name}', { name: space.name })" :aria-current="space.id === b.state.activeSpace ? 'true' : undefined"

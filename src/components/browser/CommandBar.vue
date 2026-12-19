@@ -51,7 +51,9 @@ const foundCompletion = computed(() => completionFromSites(typed.value, b.comman
 const results = computed(() => {
   if (scope.value) return scopedResults(scope.value, typed.value, b.suggestions, b.commandHistory);
   const editing = b.commandMode === "edit" && typed.value === currentUrl.value;
-  const ranked = rankCommands(typed.value, { state: b.state, recent: b.recent, history: b.commandHistory, suggestions: b.suggestions, editingCurrent: editing });
+  const results = rankCommands(typed.value, { state: b.state, recent: b.recent, history: b.commandHistory, suggestions: b.suggestions, editingCurrent: editing });
+  const ranked = b.inPrivate ? results.filter(({ kind }) => kind.type !== "action" ||
+    !["pin", "unpin", "favorite", "new-space", "settings", "history-open"].includes(kind.id)) : results;
   const match = completion.value;
   if (!match || !typed.value.trim()) return ranked;
   const top: CommandRow = { kind: { type: "open", url: match.url }, title: displayUrl(match.url), detail: "", icon: "globe", action: "Open", key: `completion:${match.url}` };

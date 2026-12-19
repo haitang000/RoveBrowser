@@ -13,6 +13,7 @@ import { pageClip } from "../../lib/page-clip";
 import type { Rect, Tab } from "../../lib/types";
 import Icon from "../common/Icon.vue";
 import Peek from "./Peek.vue";
+import InPrivatePage from "./InPrivatePage.vue";
 import NewTabPage from "./NewTabPage.vue";
 import PageToolbar from "./PageToolbar.vue";
 import PinnedExtensions from "./PinnedExtensions.vue";
@@ -329,7 +330,7 @@ function resize(e: PointerEvent) {
     <div ref="leftPane" class="page-pane" :role="other ? 'region' : undefined" :aria-label="other ? b.t('左侧窗格') : undefined">
       <PageToolbar v-if="other && b.active" :pane="b.active" data-chrome-motion="left-pane">
         <PinnedExtensions v-if="b.state.sidebarCollapsed" />
-        <button
+        <button v-if="!b.inPrivate"
           class="icon-button"
           :title="b.t('固定分屏组合')"
           :aria-label="b.t('固定分屏组合')"
@@ -340,9 +341,9 @@ function resize(e: PointerEvent) {
       </PageToolbar>
       <div ref="primary" class="webview-slot" :data-page-dir="primaryDir">
         <Transition name="page" :css="!swapping && primaryDir !== undefined">
-        <SettingsPage v-if="b.active && isSettingsUrl(b.active.url)" :key="`settings:${b.active.id}`" :tab-id="b.active.id" :url="b.active.url" />
-        <HistoryPage v-else-if="b.active && isHistoryUrl(b.active.url)" :key="`history:${b.active.id}`" :tab-id="b.active.id" />
-        <NewTabPage
+        <SettingsPage v-if="!b.inPrivate && b.active && isSettingsUrl(b.active.url)" :key="`settings:${b.active.id}`" :tab-id="b.active.id" :url="b.active.url" />
+        <HistoryPage v-else-if="!b.inPrivate && b.active && isHistoryUrl(b.active.url)" :key="`history:${b.active.id}`" :tab-id="b.active.id" />
+        <component :is="b.inPrivate ? InPrivatePage : NewTabPage"
           v-else-if="b.active?.url === 'era://newtab' || !b.active"
           :key="`newtab:${b.active?.id || 'empty'}`"
           :tab-id="b.active?.id"
@@ -379,9 +380,9 @@ function resize(e: PointerEvent) {
         <PageToolbar :pane="other" data-chrome-motion="right-pane" />
         <div ref="secondary" class="webview-slot" :data-page-dir="secondaryDir">
           <Transition name="page" :css="!swapping && secondaryDir !== undefined">
-          <SettingsPage v-if="isSettingsUrl(other.url)" :key="`settings:${other.id}`" :tab-id="other.id" :url="other.url" />
-          <HistoryPage v-else-if="isHistoryUrl(other.url)" :key="`history:${other.id}`" :tab-id="other.id" />
-          <NewTabPage v-else-if="other.url === 'era://newtab'" :key="`newtab:${other.id}`" :tab-id="other.id" />
+          <SettingsPage v-if="!b.inPrivate && isSettingsUrl(other.url)" :key="`settings:${other.id}`" :tab-id="other.id" :url="other.url" />
+          <HistoryPage v-else-if="!b.inPrivate && isHistoryUrl(other.url)" :key="`history:${other.id}`" :tab-id="other.id" />
+          <component :is="b.inPrivate ? InPrivatePage : NewTabPage" v-else-if="other.url === 'era://newtab'" :key="`newtab:${other.id}`" :tab-id="other.id" />
           <div
             v-else-if="!b.native"
             :key="`preview:${other.id}:${other.url}`"

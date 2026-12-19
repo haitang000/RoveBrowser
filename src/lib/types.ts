@@ -162,6 +162,7 @@ declare global {
       removeEventListener(type: "message", listener: (event: MessageEvent<unknown>) => void): void;
     } };
     __ERA_NATIVE__?: boolean;
+    __ERA_INPRIVATE__?: boolean;
     __ERA_PLATFORM__?: "linux";
     __ERA_POPUP__?: boolean;
     __ERA_DRAG_CHANNEL__?: string;

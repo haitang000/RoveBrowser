@@ -43,14 +43,16 @@ const shell = ref<HTMLElement>();
 const pageArea = ref<InstanceType<typeof PageArea>>();
 const reducedTransparency = matchMedia("(prefers-reduced-transparency: reduce)");
 const transparencyReduced = ref(reducedTransparency.matches);
-const glassAllowed = computed(() => !b.linux && !transparencyReduced.value);
+const glassAllowed = computed(() => !b.inPrivate && !b.linux && !transparencyReduced.value);
 const shownSpace = computed(() => {
   if (b.spaceCreation) return b.spaceCreation;
   const preview = b.spacePreview;
   return preview && preview.id === b.space?.id ? { ...b.space, ...preview.look } : b.space;
 });
 const glassActive = computed(() => !b.onboardingOpen && isSeeThrough(shownSpace.value?.translucency) && glassAllowed.value);
-const painted = computed<ReturnType<typeof frameOf>>((previous) => shareSnapshot(previous, frameOf(shownSpace.value, b.state.theme, glassActive.value)));
+const painted = computed<ReturnType<typeof frameOf>>((previous) => shareSnapshot(previous, b.inPrivate ? {
+  custom: true, start: "#000000", background: "#000000", cssAngle: 0, grain: 0, hue: 0, neutralGlass: false, theme: "dark",
+} : frameOf(shownSpace.value, b.state.theme, glassActive.value)));
 watch(() => b.onboardingOpen, (open) => { document.documentElement.dataset.onboarding = String(open); }, { immediate: true, flush: "sync" });
 function newGrainTexture() {
   const seed = 1 + Math.floor(Math.random() * 2_147_483_646);
@@ -119,7 +121,7 @@ function syncReducedMotion(event: MediaQueryListEvent) { systemMotionReduced.val
 reducedMotion.addEventListener("change", syncReducedMotion);
 onBeforeUnmount(() => reducedMotion.removeEventListener("change", syncReducedMotion));
 watch(
-  () => JSON.stringify(resizeAppearance(shownSpace.value, b.state.theme, reduceMotion.value)),
+  () => JSON.stringify(b.inPrivate ? { start: [0, 0, 0], end: [0, 0, 0], angle: 0, dark: true, reduceMotion: true } : resizeAppearance(shownSpace.value, b.state.theme, reduceMotion.value)),
   value => { if (b.native) b.send({ type: "resizeAppearance", ...JSON.parse(value) }); },
   { immediate: true },
 );

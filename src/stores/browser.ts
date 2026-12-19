@@ -45,6 +45,7 @@ function sameMotion(a: MotionSettings, b: MotionSettings) {
 }
 
 export const useBrowser = defineStore("browser", () => {
+  const inPrivate = window.__ERA_INPRIVATE__ === true;
   const native = Boolean(window.__ERA_NATIVE__ && window.ipc);
   const linux = native && window.__ERA_PLATFORM__ === "linux";
   const nativePopup = native && !linux;
@@ -271,8 +272,8 @@ export const useBrowser = defineStore("browser", () => {
       : active.value;
     return nativePopup && !!tab && /^https?:\/\//i.test(tab.url);
   }
-  function browserShortcutLabel(key: number) {
-    const value = { key, ctrl: true, alt: false, shift: false };
+  function browserShortcutLabel(key: number, shift = false) {
+    const value = { key, ctrl: true, alt: false, shift };
     return SHORTCUTS.some(({ id }) => sameShortcut(shortcutFor(id, settings.value), value)) ? "" : shortcutText(value);
   }
   function pageOutputShortcut(action: "printPage" | "savePageAs") {
@@ -523,6 +524,7 @@ export const useBrowser = defineStore("browser", () => {
     spacePreview.value = undefined;
   }
   function toggleSpaceEditor(id: string) {
+    if (inPrivate) return;
     closeSpaceCreation();
     if (spaceEditor.value === id) {
       closeSpaceEditor();
@@ -546,6 +548,7 @@ export const useBrowser = defineStore("browser", () => {
     spaceCreation.value = undefined;
   }
   function openSpaceCreation() {
+    if (inPrivate) return;
     if (state.value.spaces.length >= 16) {
       error.value = "最多创建 16 个工作区";
       return;
@@ -578,6 +581,7 @@ export const useBrowser = defineStore("browser", () => {
     if (command || desk || settings) closeSpaceCreation();
   });
   function openSettings(pane?: SettingsPane) {
+    if (inPrivate) return;
     commandOpen.value = false; settingsOpen.value = false; deskOpen.value = false;
     closeSpaceEditor();
     closeSpaceCreation();
@@ -1333,6 +1337,7 @@ export const useBrowser = defineStore("browser", () => {
     else checkOnStartup();
   }
   return {
+    inPrivate,
     canOutputPage, pageOutputShortcut, outputPage,
     canScreenshot, screenshot, screenshotPreview,
     canReadAloud, readAloudLabel, toggleReadAloud, stopReadAloud,

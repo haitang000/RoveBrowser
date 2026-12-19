@@ -45,6 +45,7 @@ pub fn restart() -> io::Result<()> {
 
 pub fn startup_urls() -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1).peekable();
+    if crate::inprivate::enabled() { args.next(); }
     if !args.peek().is_some_and(|arg| arg == RESTART_AFTER) {
         return Ok(urls(args)?);
     }

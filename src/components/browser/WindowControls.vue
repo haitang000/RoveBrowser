@@ -155,7 +155,7 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <header ref="header" class="window-chrome" :class="split ? 'split-window-chrome' : 'titlebar'">
-    <div v-if="!split" class="titlebar-identity" data-chrome-motion="app-name"><span class="app-name">Rove</span></div>
+    <div v-if="!split" class="titlebar-identity" data-chrome-motion="app-name"><span class="app-name"><Icon v-if="b.inPrivate" name="shield" :size="16" aria-label="InPrivate" /><template v-else>Rove</template></span></div>
     <PageToolbar v-if="!split && !b.onboardingOpen" data-chrome-motion="titlebar" />
     <div class="titlebar-actions">
       <PinnedExtensions v-if="!split || !b.state.sidebarCollapsed" />
