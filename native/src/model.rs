@@ -175,6 +175,9 @@ pub struct State {
     pub(crate) split_ratios: Vec<SplitRatio>,
     #[serde(default)]
     pub settings: crate::settings::Settings,
+    // Disk-only. Never expose future preferences in renderer snapshots or commands.
+    #[serde(skip)]
+    pub(crate) future_settings: crate::storage::FutureSettings,
     #[serde(default)]
     pub new_tab: crate::new_tab::NewTab,
     /// The page meets the window edges. Absent in an older session means on.
@@ -972,6 +975,7 @@ impl Default for State {
             sidebar_width: None,
             split_ratios: Vec::new(),
             settings: crate::settings::Settings::default(),
+            future_settings: Default::default(),
             new_tab: crate::new_tab::NewTab::default(),
             borderless: true,
             site_zoom: HashMap::new(),

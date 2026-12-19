@@ -2,12 +2,72 @@ use crate::downloads::DownloadItem;
 use crate::model::State;
 use rusqlite::{params, Connection, OpenFlags};
 use serde::Serialize;
+use serde_json::{Map, Value};
 use std::path::Path;
 #[derive(Debug, Serialize)]
 pub struct Entry {
     title: String,
     url: String,
 }
+// Only fixed-shape preference objects have a schema. Shortcuts and animation
+// overrides are maps whose keys are user data, not preference field names.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct FutureSettings(Vec<(&'static str, Map<String, Value>)>);
+
+fn decode_session(json: &str) -> serde_json::Result<State> {
+    // Keep the common path fast and the command deserializer strict.
+    let error = match serde_json::from_str(json) {
+        Ok(state) => return Ok(state),
+        Err(error) if error.is_data() => error,
+        Err(error) => return Err(error),
+    };
+    let mut session: Value = serde_json::from_str(json)?;
+    let defaults = serde_json::to_value(crate::settings::Settings::default())?;
+    let mut future = FutureSettings::default();
+    for path in ["", "/permissionDefaults", "/codexAccess"] {
+        let Some(fields) = session.get_mut("settings")
+            .and_then(|s| s.pointer_mut(path))
+            .and_then(Value::as_object_mut)
+        else { continue };
+        let Some(known) = defaults.pointer(path) else { continue };
+        let mut extra = Map::new();
+        fields.retain(|key, value| {
+            if known.get(key).is_some() {
+                return true;
+            }
+            extra.insert(key.clone(), value.take());
+            false
+        });
+        if !extra.is_empty() {
+            future.0.push((path, extra));
+        }
+    }
+    if future.0.is_empty() {
+        return Err(error);
+    }
+    // Malformed known fields must still fail rather than resetting the session.
+    let mut state: State = serde_json::from_value(session)?;
+    state.future_settings = future;
+    Ok(state)
+}
+
+pub(crate) fn encode_session(state: &State) -> serde_json::Result<String> {
+    if state.future_settings.0.is_empty() {
+        return serde_json::to_string(state);
+    }
+    let mut session = serde_json::to_value(state)?;
+    for (path, extra) in &state.future_settings.0 {
+        let fields = session["settings"]
+            .pointer_mut(path)
+            .and_then(Value::as_object_mut)
+            .ok_or_else(|| <serde_json::Error as serde::ser::Error>::custom(
+                format!("missing settings object at settings{path}"),
+            ))?;
+        fields.extend(extra.clone());
+    }
+    serde_json::to_string(&session)
+}
+
 pub struct Storage {
     pub(crate) conn: Connection,
 }
@@ -60,7 +120,7 @@ impl Storage {
         let mut rows = q.query([])?;
         if let Some(row) = rows.next()? {
             let json: String = row.get(0)?;
-            let mut s: State = serde_json::from_str(&json)?;
+            let mut s = decode_session(&json)?;
             s.repair();
             Ok(s)
         } else {
@@ -68,7 +128,7 @@ impl Storage {
         }
     }
     pub fn save(&self, s: &State) -> Result<(), Box<dyn std::error::Error>> {
-        self.conn.execute("INSERT INTO session(id,json) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET json=excluded.json",[serde_json::to_string(s)?])?;
+        self.conn.execute("INSERT INTO session(id,json) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET json=excluded.json",[encode_session(s)?])?;
         Ok(())
     }
     pub fn visit(&self, title: &str, url: &str, visited: i64) -> rusqlite::Result<usize> {
@@ -118,6 +178,50 @@ impl Storage {
 mod tests {
     use super::*;
     use crate::model::Command;
+
+    #[test]
+    fn future_preferences_survive_settings_edits_and_restart() {
+        let path = std::env::temp_dir().join(format!("rove-future-{}", uuid::Uuid::new_v4()));
+        let mut session = serde_json::to_value(State::default()).unwrap();
+        let settings = &mut session["settings"];
+        settings["futureSidebar"] = serde_json::json!({"edges": ["right", null]});
+        settings["permissionDefaults"]["futureSensor"] = Value::from("block");
+        settings["codexAccess"]["futurePolicy"] = Value::from(false);
+        settings["sidebarRight"] = Value::from(true);
+        settings.as_object_mut().unwrap().remove("oneSpacePerSwipe");
+        {
+            let db = Storage::open(&path).unwrap();
+            db.conn.execute("INSERT INTO session(id,json) VALUES(1,?1)", [session.to_string()]).unwrap();
+            let mut state = db.load().unwrap();
+            assert!(state.settings.sidebar_right);
+            assert!(!state.settings.one_space_per_swipe);
+            assert!(serde_json::to_value(&state).unwrap()["settings"].get("futureSidebar").is_none());
+            let mut settings = state.settings.clone();
+            settings.sidebar_right = false;
+            state.apply(&Command::UpdateSettings { settings }).unwrap();
+            db.save(&state).unwrap();
+        }
+        {
+            let db = Storage::open(&path).unwrap();
+            let state = db.load().unwrap();
+            assert!(!state.settings.sidebar_right);
+            let saved: Value = serde_json::from_str(&encode_session(&state).unwrap()).unwrap();
+            for key in ["futureSidebar", "permissionDefaults", "codexAccess"] {
+                assert_eq!(saved["settings"][key], session["settings"][key]);
+            }
+        }
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn compatibility_does_not_relax_commands_or_accept_corrupt_sessions() {
+        let mut session = serde_json::to_value(State::default()).unwrap();
+        session["settings"]["futureSidebar"] = Value::from(true);
+        assert!(serde_json::from_value::<crate::settings::Settings>(session["settings"].clone()).is_err());
+        session["settings"]["sidebarRight"] = Value::from("invalid");
+        assert!(decode_session(&session.to_string()).is_err());
+        assert!(decode_session("{").is_err());
+    }
 
     #[cfg(windows)]
     #[test]
