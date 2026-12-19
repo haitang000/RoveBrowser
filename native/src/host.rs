@@ -759,10 +759,15 @@ pub fn run(update_message: Option<String>) -> Result<(), Box<dyn std::error::Err
     let session_writer = crate::session_writer::SessionWriter::new(&data, move |error| {
         let _ = save_proxy.send_event(Event::StorageWriteError(error));
     })?;
-    let history_proxy = proxy.clone();
-    let history_search = crate::history_search::Search::new(data.clone(), move |request, result| {
-        let _ = history_proxy.send_event(Event::HistorySearch(request, result));
-    })?;
+    let history_search = if private {
+        // No history index or background reader for a temporary profile.
+        crate::history_search::Search::default()
+    } else {
+        let history_proxy = proxy.clone();
+        crate::history_search::Search::new(data.clone(), move |request, result| {
+            let _ = history_proxy.send_event(Event::HistorySearch(request, result));
+        })?
+    };
     let external_proxy = proxy.clone();
     instance.listen(move |urls| { let _ = external_proxy.send_event(Event::ExternalUrls(urls)); });
     // Zigzag `TabManager.sleepIdleTabs` runs on a timer; the same tick asks the

@@ -30,6 +30,7 @@ impl Request {
     }
 }
 
+#[derive(Default)]
 pub struct Search {
     sender: Option<Sender<Request>>,
     worker: Option<JoinHandle<()>>,

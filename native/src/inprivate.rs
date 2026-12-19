@@ -123,6 +123,9 @@ pub fn blocked(command: &Command) -> bool {
             | Glass { .. }
             | UpdateNewTab { .. }
             | OpenHistory
+            | History { .. }
+            | HistoryPage { .. }
+            | HistoryEdit { .. }
             | OpenSettings { .. }
             | UpdateSettings { .. }
             | OnboardingOpen
@@ -235,6 +238,8 @@ mod tests {
                 id: s.active_space.clone(),
             },
             Command::Theme,
+            Command::History { query: "private".into(), ticket: Some(1) },
+            Command::Suggest { query: "private".into(), ticket: 1 },
             Command::New {
                 url: "rove://settings".into(),
             },

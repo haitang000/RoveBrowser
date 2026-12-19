@@ -65,6 +65,7 @@ const results = computed(() => {
 function domain(site: SiteSearch) { return site.home.replace(/^https?:\/\//, "").split(".").slice(-2).join("."); }
 function refreshRemote() {
   clearTimeout(suggestTimer);
+  if (b.inPrivate) return;
   const query = scope.value && !typed.value.trim() ? domain(scope.value) : typed.value;
   b.searchCommandHistory(query);
   const suggest = suggestionQuery(typed.value);
@@ -252,7 +253,7 @@ onBeforeUnmount(() => {
     >
       <section ref="panel" class="command-panel" role="dialog" aria-modal="true" :aria-label="b.t('搜索或输入地址')">
         <div class="command-input">
-          <Icon v-if="!scope" name="search" :size="18" />
+          <Icon v-if="!scope" :name="b.inPrivate ? 'shield' : 'search'" :size="18" />
           <span v-if="scope" class="command-chip">{{ scope.name }}</span>
           <span class="command-field">
             <span class="command-ghost" aria-hidden="true">{{ typed }}<span>{{ suffix }}</span></span>
@@ -264,7 +265,7 @@ onBeforeUnmount(() => {
               aria-controls="command-results"
               :aria-activedescendant="results.length ? `command-${selected}` : undefined"
               :aria-expanded="results.length > 0"
-              :placeholder="scope ? `Search ${scope.name}` : 'Search or enter address'"
+              :placeholder="scope ? `Search ${scope.name}` : b.t('搜索或输入地址')"
               autocomplete="off"
               spellcheck="false"
               @input="onInput"

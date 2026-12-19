@@ -46,6 +46,7 @@ async function launch(port, privateMode) {
   const send = win.send = cmd => ui.evaluate(c => window.ipc.postMessage(JSON.stringify(c)), cmd);
   await ui.waitForSelector(".browser-shell", { timeout: 8000 });
   assert.equal(await ui.evaluate(() => window.__ERA_INPRIVATE__), privateMode);
+  assert.equal(await ui.locator(".titlebar-identity .app-name").innerText(), "Rove");
   const popup = ui.context().pages().find(p => p.url().endsWith("?popup"));
   assert.ok(popup);
   await ui.locator(".browser-menu-trigger").click({ timeout: 5000 });
@@ -58,6 +59,24 @@ async function launch(port, privateMode) {
     assert.equal(await ui.locator(".space-name").innerText(), "InPrivate");
     assert.equal(await ui.locator(".browser-shell").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(0, 0, 0)");
     assert.equal(await ui.locator(".space-name.editable, .favorites, .pinned-area, .workspace-hints").count(), 0);
+    assert.equal(await ui.locator(".address-field .private-indicator").count(), 1);
+    await popup.evaluate(() => {
+      const post = window.ipc.postMessage.bind(window.ipc);
+      window.inputRequests = [];
+      window.ipc.postMessage = message => {
+        const { type } = JSON.parse(message);
+        if (type === "history" || type === "suggest") window.inputRequests.push(type);
+        return post(message);
+      };
+    });
+    await ui.locator(".private-page button").click({ timeout: 5000 });
+    const field = popup.getByRole("combobox");
+    await field.fill("private query", { timeout: 5000 });
+    await popup.locator(".command-result").first().waitFor({ timeout: 5000 });
+    await delay(250); // Allow both suggestion and history debounce intervals to expire.
+    assert.deepEqual(await popup.evaluate(() => window.inputRequests), []);
+    await field.press("Escape");
+    await field.waitFor({ state: "hidden", timeout: 5000 });
     await send({ type: "theme" });
     await send({ type: "pin" });
   }

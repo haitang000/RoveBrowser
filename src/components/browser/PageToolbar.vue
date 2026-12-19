@@ -114,7 +114,8 @@ function act(type: "back" | "forward" | "reload", event?: MouseEvent) {
       :title="pane ? address : b.shortcutTitle(b.t('搜索或输入地址'), 'address')" @click="b.openCommand('edit', pane?.id)">
       <span :key="id" class="address-loading" :class="{ 'is-loading': tab?.loading }" aria-hidden="true" />
       <span class="address-label">{{ address }}</span>
-      <Icon v-if="!pane" name="settings" :size="13" />
+      <Icon v-if="b.inPrivate" class="private-indicator" name="shield" :size="14" :title="b.t('无痕浏览')" />
+      <Icon v-else-if="!pane" name="settings" :size="13" />
     </button>
     <div class="toolbar-actions" data-window-control>
       <button v-if="b.nativePopup && !b.inPrivate && !b.onboardingOpen" ref="extensionTrigger" type="button" class="icon-button extension-menu-trigger"
