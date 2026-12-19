@@ -121,6 +121,15 @@ impl Storage {
         )?;
         Ok(())
     }
+    // Run once on the search thread. Never delay the window or wait behind
+    // a profile writer for this optional migration. A later launch can retry.
+    pub fn prepare_history_index(path: &Path) -> rusqlite::Result<()> {
+        #[cfg(windows)]
+        if crate::inprivate::enabled() { return Ok(()); }
+        let mut conn = Connection::open_with_flags(path.join("era.sqlite"), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        conn.busy_timeout(std::time::Duration::ZERO)?;
+        ensure_history_index(&mut conn)
+    }
     pub fn open_read_only(path: &Path) -> rusqlite::Result<Self> {
         #[cfg(windows)]
         if crate::inprivate::enabled() { return Self::memory(); }
@@ -174,7 +183,29 @@ impl Storage {
         tx.commit()
     }
     pub fn search(&self, text: &str) -> rusqlite::Result<Vec<Entry>> {
-        let mut q=self.conn.prepare_cached("SELECT title,url FROM history WHERE instr(lower(title),lower(?1))>0 OR instr(lower(url),lower(?1))>0 ORDER BY visited DESC LIMIT 30")?;
+        // Common terms are faster on the recent index. Bound the posting list
+        // before sorting, and keep the original literal predicate in both paths.
+        if text.chars().nth(2).is_some() && !text.contains('\0') && self.conn.table_exists(None, "history_fts")? {
+            let phrase = format!("\"{}\"", text.replace('"', "\"\""));
+            let mut count = self.conn.prepare_cached(
+                "SELECT count(*) FROM (SELECT rowid FROM history_fts WHERE history_fts MATCH ?1 LIMIT 513)"
+            )?;
+            let candidates: i64 = count.query_row([&phrase], |r| r.get(0))?;
+            if candidates == 0 { return Ok(Vec::new()); }
+            if candidates <= 512 {
+                let mut q = self.conn.prepare_cached(
+                    "SELECT title,url FROM history
+                     WHERE rowid IN (SELECT rowid FROM history_fts WHERE history_fts MATCH ?2)
+                       AND (instr(lower(title),lower(?1))>0 OR instr(lower(url),lower(?1))>0)
+                     ORDER BY visited DESC, url DESC LIMIT 30"
+                )?;
+                let rows = q.query_map(params![text, phrase], |r| {
+                    Ok(Entry { title: r.get(0)?, url: r.get(1)? })
+                })?;
+                return rows.collect();
+            }
+        }
+        let mut q=self.conn.prepare_cached("SELECT title,url FROM history WHERE instr(lower(title),lower(?1))>0 OR instr(lower(url),lower(?1))>0 ORDER BY visited DESC, url DESC LIMIT 30")?;
         let entries = q
             .query_map([text], |r| {
                 Ok(Entry {
@@ -186,10 +217,66 @@ impl Storage {
         entries
     }
 }
+
+fn ensure_history_index(conn: &mut Connection) -> rusqlite::Result<()> {
+    if conn.table_exists(None, "history_fts")? { return Ok(()); }
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if !tx.table_exists(None, "history_fts")? {
+        // External content keeps titles and URLs in history. Triggers also cover
+        // import, clear, undo and writes from other profile connections.
+        tx.execute_batch(
+            "CREATE VIRTUAL TABLE history_fts USING fts5(title,url,content='history',tokenize='trigram');
+             CREATE TRIGGER history_fts_insert AFTER INSERT ON history BEGIN
+               INSERT INTO history_fts(rowid,title,url) VALUES(new.rowid,new.title,new.url);
+             END;
+             CREATE TRIGGER history_fts_delete AFTER DELETE ON history BEGIN
+               INSERT INTO history_fts(history_fts,rowid,title,url) VALUES('delete',old.rowid,old.title,old.url);
+             END;
+             CREATE TRIGGER history_fts_update AFTER UPDATE OF title,url ON history
+             WHEN old.title <> new.title OR old.url <> new.url BEGIN
+               INSERT INTO history_fts(history_fts,rowid,title,url) VALUES('delete',old.rowid,old.title,old.url);
+               INSERT INTO history_fts(rowid,title,url) VALUES(new.rowid,new.title,new.url);
+             END;
+             INSERT INTO history_fts(history_fts) VALUES('rebuild');"
+        )?;
+    }
+    tx.commit()
+}
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::model::Command;
+
+    #[test]
+    fn history_index_preserves_literal_search_and_tracks_changes() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE history(url TEXT PRIMARY KEY,title TEXT NOT NULL,visited INTEGER NOT NULL);
+            INSERT INTO history VALUES('https://example.test/', 'Rove 中文搜索 a\"b %_! ÉCOLE', 5)").unwrap();
+        let mut db = Storage::initialize(conn).unwrap();
+        assert_eq!(db.search("roVE").unwrap().len(), 1);
+        ensure_history_index(&mut db.conn).unwrap();
+        ensure_history_index(&mut db.conn).unwrap();
+        for query in ["roVE", "中文搜", "中文", "a\"b", "%_!", "example.test", "École"] {
+            assert_eq!(db.search(query).unwrap().len(), 1, "{query}");
+        }
+        assert!(db.search("école").unwrap().is_empty());
+        db.update_history_title("Changed", "https://example.test/").unwrap();
+        assert!(db.search("rove").unwrap().is_empty());
+        assert_eq!(db.search("changed").unwrap().len(), 1);
+        let mut undo = Vec::new();
+        crate::history::edit(&mut db.conn, crate::history::Edit::Clear { since: None }, &mut undo).unwrap();
+        assert!(db.search("changed").unwrap().is_empty());
+        crate::history::edit(&mut db.conn, crate::history::Edit::Undo, &mut undo).unwrap();
+        assert_eq!(db.search("changed").unwrap().len(), 1);
+        db.clear_history().unwrap();
+        assert!(db.search("changed").unwrap().is_empty());
+        db.conn.execute_batch("WITH RECURSIVE x(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM x WHERE i<600)
+            INSERT INTO history(url,title,visited) SELECT 'https://example.test/'||i,'Common '||i,i FROM x").unwrap();
+        let recent = db.search("common").unwrap();
+        assert_eq!(recent.len(), 30);
+        assert_eq!(recent[0].title, "Common 600");
+        assert_eq!(db.search("common 59").unwrap()[0].title, "Common 599");
+    }
 
     #[test]
     fn future_preferences_survive_settings_edits_and_restart() {

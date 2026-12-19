@@ -1,6 +1,7 @@
 import { toRaw } from "vue";
 
-type Row = { id: string };
+type Row = { id: string; url?: string };
+type OnNavigation = (id: string) => void;
 interface ListPatch { upsert: Row[]; order?: string[] }
 
 export interface StatePatch {
@@ -12,7 +13,7 @@ export interface StatePatch {
 
 // Transport and UI keep separate arrays. Most patches replace one row in
 // place, so neither needs a full ID index or a reconstructed order.
-function patchRows(before: Row[], { upsert, order }: ListPatch, reuse: boolean): Row[] {
+function patchRows(before: Row[], { upsert, order }: ListPatch, reuse: boolean, onNavigation?: OnNavigation): Row[] {
   if (!order && upsert.length <= 1) {
     const row = upsert[0];
     if (!row) return before;
@@ -20,6 +21,7 @@ function patchRows(before: Row[], { upsert, order }: ListPatch, reuse: boolean):
     if (index < 0) return before;
     const value = reuse ? shareSnapshot(before[index], row) : row;
     if (value === before[index]) return before;
+    if (onNavigation && before[index].url !== row.url) onNavigation(row.id);
     const next = before.slice();
     next[index] = value;
     return next;
@@ -37,6 +39,7 @@ function patchRows(before: Row[], { upsert, order }: ListPatch, reuse: boolean):
       pending.delete(row.id);
       const value = reuse ? shareSnapshot(old, row) : row;
       if (value === old) continue;
+      if (onNavigation && old.url !== row.url) onNavigation(row.id);
       if (next === before) next = before.slice();
       next[i] = value;
     }
@@ -60,14 +63,15 @@ export function expandSnapshot<T extends object>(current: T, patch: StatePatch):
 
 // A native patch already names every changed branch. Only compare its upserts;
 // walking the reconstructed snapshot would revisit all cached icons and rows.
-export function applySnapshotPatch<T extends object>(current: T, patch: StatePatch): void {
+export function applySnapshotPatch<T extends object>(current: T, patch: StatePatch, onNavigation?: OnNavigation): void {
   const target = current as Record<string, unknown>;
   const raw = toRaw(target);
   for (const key of patch.removed) delete target[key];
   for (const [key, value] of Object.entries(patch.fields)) target[key] = shareSnapshot(raw[key], value);
   for (const [key, changes] of Object.entries(patch.lists)) {
     const before = raw[key] as Row[];
-    const next = patchRows(before, changes, true);
+    const next = patchRows(before, changes, true,
+      key === "tabs" || key === "pins" || key === "favorites" ? onNavigation : undefined);
     if (next !== before) target[key] = next;
   }
 }

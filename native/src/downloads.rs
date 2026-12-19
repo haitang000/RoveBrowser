@@ -127,6 +127,8 @@ impl Downloads {
         let now = crate::model::now_secs();
         if let Some(item) = self.get_mut(id) {
             item.state = state;
+            // A successful completion is authoritative until the next disk refresh.
+            item.exists = state == DownloadState::Finished && !item.path.is_empty();
             item.finished = Some(now);
             item.failure = failure;
             if state == DownloadState::Finished {
@@ -155,7 +157,27 @@ impl Downloads {
         let index = self.items.iter().position(|item| item.id == id)?;
         Some(self.items.remove(index))
     }
-    /// The list as the UI sees it: `exists` refreshed from disk.
+    #[cfg(windows)]
+    pub fn file_checks(&self) -> Vec<(String, String)> {
+        self.items.iter()
+            .filter(|item| item.state == DownloadState::Finished && !item.path.is_empty())
+            .map(|item| (item.id.clone(), item.path.clone()))
+            .collect()
+    }
+    #[cfg(windows)]
+    pub fn apply_file_checks(&mut self, results: Vec<(String, String, bool)>) -> bool {
+        let mut changed = false;
+        for (id, path, exists) in results {
+            if let Some(item) = self.get_mut(&id) {
+                if item.state == DownloadState::Finished && item.path == path && item.exists != exists {
+                    item.exists = exists;
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+    #[cfg(target_os = "linux")]
     pub fn publish_items(&mut self) -> Vec<DownloadItem> {
         for item in &mut self.items {
             item.exists = !item.path.is_empty()
@@ -262,6 +284,23 @@ mod tests {
             finished: None,
             exists: false,
         }
+    }
+    #[cfg(windows)]
+    #[test]
+    fn file_checks_ignore_removed_retargeted_and_unfinished_rows() {
+        let mut downloads = Downloads::default();
+        for id in ["same", "removed", "moved", "retry"] {
+            downloads.insert(item(id, DownloadState::Finished, 1));
+        }
+        downloads.insert(item("active", DownloadState::InProgress, 2));
+        let checks = downloads.file_checks();
+        assert_eq!(checks.len(), 4);
+        downloads.remove("removed");
+        downloads.get_mut("moved").unwrap().path.push_str(".new");
+        downloads.get_mut("retry").unwrap().state = DownloadState::InProgress;
+        assert!(downloads.apply_file_checks(checks.into_iter().map(|(id, path)| (id, path, true)).collect()));
+        assert_eq!(downloads.items.iter().filter(|item| item.exists).count(), 1);
+        assert!(downloads.get("same").unwrap().exists);
     }
     #[test]
     fn new_items_go_first_and_the_list_stays_bounded() {

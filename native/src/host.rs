@@ -266,6 +266,7 @@ enum Event {
     },
     /// A new download joined the list and needs its initial state published.
     DownloadStarted,
+    DownloadFilesChecked(Vec<(String, String, bool)>),
     /// Zigzag `TabSleep`: every tick, background pages nobody has seen for a
     /// while give their memory back.
     SleepTick,
@@ -609,6 +610,8 @@ struct App {
     download_ops: Rc<RefCell<HashMap<String, ICoreWebView2DownloadOperation>>>,
     download_sources: Rc<RefCell<HashMap<String, String>>>,
     next_download_poll: Option<Instant>,
+    checking_files: Cell<bool>,
+    recheck_files: Cell<bool>,
     downloads_open: Rc<Cell<bool>>,
     download_popup_visible: bool,
     pending_download_review: Option<String>,
@@ -851,6 +854,8 @@ pub fn run(update_message: Option<String>) -> Result<(), Box<dyn std::error::Err
         download_sources: Rc::new(RefCell::new(HashMap::new())),
         web_popup_inbox: Default::default(),
         next_download_poll: None,
+        checking_files: Cell::new(false),
+        recheck_files: Cell::new(false),
         downloads_open: Rc::new(Cell::new(false)),
         download_popup_visible: false,
         pending_download_review: None,
@@ -2308,14 +2313,32 @@ impl App {
     fn publish_downloads(&self, refresh_files: bool) {
         self.download_sources.borrow_mut()
             .retain(|id, _| self.download_ops.borrow().contains_key(id));
-        // Progress ticks must not stat every completed file on the window
-        // thread, especially when old downloads point at an offline drive.
-        let items = if refresh_files {
-            self.downloads.borrow_mut().publish_items()
-        } else {
-            self.downloads.borrow().items.clone()
-        };
+        let items = self.downloads.borrow().items.clone();
         self.emit(json!({"type": "downloads", "items": items}));
+        if refresh_files {
+            self.check_download_files();
+        }
+    }
+    fn check_download_files(&self) {
+        // Bound disk work even if an old path points at an offline share.
+        if self.checking_files.get() {
+            self.recheck_files.set(true);
+            return;
+        }
+        let checks = self.downloads.borrow().file_checks();
+        if checks.is_empty() { return; }
+        self.checking_files.set(true);
+        let proxy = self.proxy.clone();
+        if let Err(error) = std::thread::Builder::new().name("rove-download-files".into()).spawn(move || {
+            let results = checks.into_iter().map(|(id, path)| {
+                let exists = std::path::Path::new(&path).is_file();
+                (id, path, exists)
+            }).collect();
+            let _ = proxy.send_event(Event::DownloadFilesChecked(results));
+        }) {
+            self.checking_files.set(false);
+            eprintln!("Rove download file check: {error}");
+        }
     }
     fn save_downloads(&mut self) {
         let items = self.downloads.borrow().items.clone();
@@ -5630,7 +5653,7 @@ impl App {
                     self.error(e);
                 }
                 self.publish();
-                self.publish_downloads(true);
+                self.publish_downloads(false);
                 self.publish_default_browser();
                 self.publish_sleep_state();
                 self.publish_reader();
@@ -5778,7 +5801,7 @@ impl App {
                 } else {
                     self.publish_extensions(None);
                 }
-                self.publish_downloads(true);
+                self.publish_downloads(false);
                 self.publish_peek();
                 self.publish_sleep_state();
                 self.sync_permissions();
@@ -7062,6 +7085,15 @@ impl ApplicationHandler<Event> for App {
                     self.save_downloads();
                 }
                 self.publish_downloads(persist);
+            }
+            Event::DownloadFilesChecked(results) => {
+                self.checking_files.set(false);
+                if self.downloads.borrow_mut().apply_file_checks(results) {
+                    self.publish_downloads(false);
+                }
+                if self.recheck_files.replace(false) {
+                    self.check_download_files();
+                }
             }
             Event::DownloadStarted => {
                 // A small/cached download may already be complete by the time

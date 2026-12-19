@@ -2,6 +2,22 @@ import { computed, effect, reactive } from "vue";
 import { expect, it } from "vitest";
 import { applySnapshot, applySnapshotPatch, expandSnapshot } from "../src/lib/state-snapshot";
 
+it("reports only navigated thumbnail sources without reading untouched URLs", () => {
+  const state = {
+    tabs: [{ id: "a", url: "same" }, { id: "b", url: "old" }, { id: "c", get url(): string { throw Error("untouched"); } }],
+    pins: [{ id: "p", url: "old" }], favorites: [{ id: "f", url: "old" }],
+    spaces: [{ id: "space", url: "old" }],
+  };
+  const changed: string[] = [];
+  const update = (id: string) => ({ id, url: "new" });
+  applySnapshotPatch(state, { type: "statePatch", fields: {}, removed: [], lists: {
+    tabs: { upsert: [{ id: "a", url: "same" }, update("b")] },
+    pins: { upsert: [update("p")] }, favorites: { upsert: [update("f")] },
+    spaces: { upsert: [update("space")] },
+  } }, id => changed.push(id));
+  expect(changed).toEqual(["b", "p", "f"]);
+});
+
 it("a tab change updates its consumers without rerunning unrelated effects", () => {
   const state = reactive({ activeTab: "a", tabs: [{ id: "a", title: "First" }, { id: "b", title: "Second" }], settings: { reduceMotion: false }, spaces: [{ id: "home", name: "Home" }] });
   const first = state.tabs[0], second = state.tabs[1], spaces = state.spaces, settings = state.settings;

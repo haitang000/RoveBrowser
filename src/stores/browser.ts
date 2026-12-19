@@ -1148,7 +1148,9 @@ export const useBrowser = defineStore("browser", () => {
       const receivedPatch = e.patch;
       let patch = receivedPatch;
       const sources = (s: typeof state.value) => new Map([...s.tabs, ...(s.pins || []), ...s.favorites].map(t => [t.id, t.url]));
-      const sourceChanges = !receivedPatch || ["tabs", "pins", "favorites"].some(key => key in receivedPatch.fields || key in receivedPatch.lists || receivedPatch.removed.includes(key));
+      // In-place replacements compare URLs while patchRows already has both rows.
+      // Only structural updates can remove IDs or move them between lists.
+      const sourceChanges = !receivedPatch || ["tabs", "pins", "favorites"].some(key => key in receivedPatch.fields || receivedPatch.lists[key]?.order || receivedPatch.removed.includes(key));
       const previous = sourceChanges && Object.keys(thumbnails.value).length ? sources(state.value) : undefined;
       // Full snapshots can contain legacy sessions. Native patches have already
       // passed model repair and must not migrate the entire library again.
@@ -1163,7 +1165,7 @@ export const useBrowser = defineStore("browser", () => {
         if (patch) patch = { ...patch, fields: { ...patch.fields, newTab }, removed: patch.removed.filter(key => key !== "newTab") };
         else incoming.newTab = newTab;
       }
-      if (patch) applySnapshotPatch(state.value, patch);
+      if (patch) applySnapshotPatch(state.value, patch, sourceChanges ? undefined : id => { delete thumbnails.value[id]; });
       else applySnapshot(state.value, incoming);
       if (pendingMotion.value && (!patch || patch.fields.settings) &&
           sameMotion(pendingMotion.value, settingsFor(state.value.settings))) {
